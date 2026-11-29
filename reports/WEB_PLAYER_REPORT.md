@@ -2110,7 +2110,7 @@ npm run build
 | Guard `/app/*` dan `VITE_ENABLE_WEB_PLAYER` | **Utuh**, tidak ada perubahan pada `src/App.tsx` / `DesktopOnlyGuard.tsx` |
 | Backend lokal `127.0.0.1:3001` | **HTTP 200** pada `/api/browse-categories?ids=charts` |
 | Konfigurasi Tauri | `npx tauri info` membaca `tauri.conf.json` dengan benar |
-| `cargo check` | **Dilewati** — `rustc` dan `cargo` belum terpasang di mesin ini |
+| `cargo check` | **Lolos** setelah toolchain Rust tersedia — lihat §21.9 |
 
 Catatan toolchain: Visual Studio Build Tools 2026 sudah tersedia dan WebView2 terdeteksi, sehingga setelah Rust dipasang langkah berikutnya tinggal `cargo check` di `src-tauri/` lalu `npm run tauri:build`. Instalasi singkat: unduh `rustup-init.exe` dari `https://rustup.rs`, jalankan dengan opsi standar, tutup/buka terminal baru, lalu cek `rustc --version` dan `cargo --version`.
 
@@ -2127,4 +2127,47 @@ npm run tauri:build
 **Diubah:** `.gitignore`, `package.json`, `package-lock.json`, `vite.config.ts`, `src/app/AppPlayer.tsx`, `src/app/components/AppIcons.tsx`, `src/app/components/Media.tsx`, `src/app/components/PlayerBar.tsx`, `src/app/components/RightPanel.tsx`, `src/app/components/Sidebar.tsx`, `src/app/lib/api.ts`, `src/app/lib/artwork.ts`, `src/app/pages/ArtistPage.tsx`, `src/app/pages/ConnectReceiverPage.tsx`, `src/app/pages/HomePage.tsx`, `src/app/pages/SearchPage.tsx`, `src/app/player/audioEngine.ts`, dan laporan ini.
 
 **Tidak diubah:** `src/App.tsx`, `src/app/DesktopOnlyGuard.tsx`, `src/app/store/playerStore.ts`, endpoint di `api/_lib/musicApi.ts`, `index.html`, dan `DESIGN_RULES.md`.
+
+---
+
+### 21.9 Tindak lanjut — toolchain Rust, `cargo check`, dan installer `.exe`
+
+Setelah Rust terpasang, `rustc 1.100.1` dan `cargo 1.100.1` terdeteksi di `%USERPROFILE%\.cargo\bin` (PATH sesi lama perlu diperbarui dengan membuka terminal baru). Beberapa penyesuaian diperlukan agar kompilasi benar-benar lolos:
+
+| File | Perbaikan |
+| --- | --- |
+| `src-tauri/src/lib.rs` | `spawn_backend(app, &backend)` diganti `spawn_backend(app.handle(), &backend)` karena `setup` menerima `&mut App`, bukan `&AppHandle`. `.build()` diganti `.build(tauri::generate_context!())` sesuai API Tauri 2.13. Fungsi tray, close-to-tray, dan lifecycle backend tidak berubah. |
+| `src-tauri/tauri.conf.json` | `bundle.resources` dari `["resources/backend/*"]` menjadi `["resources/backend"]` agar direktori resource tetap tersedia walau isinya belum dibangun; `bundle.targets` jadi `["nsis"]` karena WiX Toolset tidak terpasang di mesin ini (target `msi` dilewati, bukan dihapus dari konfigurasi rilis lain). |
+| `.gitignore` | Menambah `src-tauri/gen/schemas/` (skema ACL hasil generate Tauri). Pola backend resource diperhalus jadi `src-tauri/resources/backend/*` + pengecualian `.gitkeep`, sehingga direktori tetap ada di repo tanpa menyimpan bundle. |
+| `src-tauri/resources/backend/.gitkeep` **(baru)** | Menjaga direktori resource tetap ter-track; isinya dibuat ulang oleh `npm run backend:build` lewat `beforeDevCommand`/`beforeBuildCommand`. |
+| `src-tauri/Cargo.lock` **(baru)** | Dihasilkan cargo dengan 403 paket terkunci. Disimpan karena proyek ini adalah aplikasi, bukan library. |
+| `vite.config.ts` | Menambah `server.watch.ignored` untuk `**/src-tauri/target/**` dan `**/target/**` agar Vite tidak melakukan hot-reload saat cargo menulis artefak. Perubahan ini berasal dari workspace lokal dan tidak menyentuh `manualChunks`. |
+| `src/app/pages/WebComingSoonPage.tsx` | Penyesuaian teks kecil pada halaman coming-soon web ("akan segera hadir" → "akan hadir"); tidak menyentuh logika `VITE_ENABLE_WEB_PLAYER` maupun `DesktopOnlyGuard`. |
+
+Verifikasi akhir:
+
+```text
+$env:PATH = "$env:USERPROFILE\.cargo\bin;$env:PATH"
+cd src-tauri
+cargo check
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.28s
+
+npm run tauri:build
+    ✓ 558 modules transformed, 0 TypeScript error, 0 Vite warning
+   ✓ built in ~1.8s
+```
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `cargo check` | **Lolos, 0 error** |
+| Build installer | **Berhasil** |
+| Installer | `src-tauri/target/release/bundle/nsis/Dengerin_0.1.0_x64-setup.exe` |
+| Biner portable | `src-tauri/target/release/dengerin-desktop.exe` |
+| Uji jalankan aplikasi | Proses tetap hidup; backend otomatis listen di port **3001** |
+| Uji endpoint dari aplikasi | `GET http://127.0.0.1:3001/api/browse-categories?ids=charts` → **HTTP 200** |
+| WiX / target `msi` | **Dilewati** karena `wix` tidak ditemukan; NSIS tetap menghasilkan `.exe` |
+
+Untuk menghasilkan `.msi`, pasang WiX Toolset v3 lalu kembalikan `"targets": ["nsis", "msi"]` di `tauri.conf.json`. Untuk menjalankan versi development: `npm run tauri:dev`.
+
+Catatan: bagian "Catatan toolchain" pada §21.7 ditulis sebelum Rust terpasang; §21.9 ini merupakan hasil akhir setelah toolchain tersedia dan seluruh langkah kompilasi dijalankan.
 

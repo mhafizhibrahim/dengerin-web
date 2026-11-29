@@ -13,6 +13,8 @@ public/downloads/*.apk
 
 # Artefak build Rust Tauri tidak disimpan di repo.
 src-tauri/target/
+src-tauri/gen/schemas/
 
 # Backend lokal dihasilkan oleh `npm run backend:build` sebelum tauri dev/build.
-src-tauri/resources/backend/
+src-tauri/resources/backend/*
+!src-tauri/resources/backend/.gitkeep

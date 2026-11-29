@@ -48,7 +48,7 @@ export default function WebComingSoonPage() {
           className="dengerin-text-body animate-reveal-soft mt-5 max-w-xl text-secondary"
           style={{ animationDelay: '200ms' }}
         >
-          Dengerin Web Player akan segera hadir di browser. Sementara itu, dengarkan lewat Dengerin
+          Dengerin Web Player akan hadir di browser. Sementara itu, dengarkan lewat Dengerin
           Desktop (.exe) yang lebih cepat dan bebas buffer.
         </p>
 

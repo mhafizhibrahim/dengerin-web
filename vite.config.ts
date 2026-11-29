@@ -15,6 +15,11 @@ const api = {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), api],
+  server: {
+    watch: {
+      ignored: ['**/src-tauri/target/**', '**/target/**'],
+    },
+  },
   build: {
     rollupOptions: {
       output: {

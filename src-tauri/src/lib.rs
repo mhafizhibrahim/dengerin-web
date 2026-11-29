@@ -146,10 +146,10 @@ pub fn run() {
             }
 
             let backend = app.state::<BackendProcess>();
-            spawn_backend(app, &backend);
+            spawn_backend(app.handle(), &backend);
             Ok(())
         })
-        .build()
+        .build(tauri::generate_context!())
         .expect("gagal membangun aplikasi Dengerin")
         .run(|app, event| {
             if let RunEvent::ExitRequested { .. } = event {
