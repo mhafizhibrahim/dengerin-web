@@ -95,11 +95,11 @@ const streamCache = new Map<string, StreamMetadata>()
 let homeCacheEntry: { expiresAt: number; value: HomeResponse } | null = null
 
 /**
- * `/tmp` adalah satu-satunya direktori writable pada runtime Vercel. Cache
- * persisten dan janji sesi Innertube disimpan di `globalThis` supaya tetap
- * hangat antar-invokasi di dalam container yang sama.
+ * Cache dan janji sesi Innertube disimpan di `globalThis` supaya tetap hangat
+ * antar-invokasi di dalam container yang sama. `UniversalCache(false)` memakai
+ * direktori sementara sistem operasi, sehingga bekerja di Vercel maupun Windows
+ * tanpa jalur hard-coded `/tmp`.
  */
-const YOUTUBE_CACHE_DIR = '/tmp/dengerin-yt-cache'
 
 interface InnertubeSingleton {
   clientPromise: Promise<Innertube> | null
@@ -113,7 +113,7 @@ const globalForInnertube = globalThis as typeof globalThis & {
 const innertubeSingleton: InnertubeSingleton = globalForInnertube.__dengerinInnertube
   ?? (globalForInnertube.__dengerinInnertube = {
     clientPromise: null,
-    cache: new UniversalCache(true, YOUTUBE_CACHE_DIR),
+    cache: new UniversalCache(false),
   })
 
 const youtubeCache = innertubeSingleton.cache

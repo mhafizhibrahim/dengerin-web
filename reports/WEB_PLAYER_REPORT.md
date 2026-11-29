@@ -2176,3 +2176,68 @@ Akses mudah untuk pengguna (tidak di-commit, dibuat di mesin lokal): installer d
 
 Catatan: bagian "Catatan toolchain" pada §21.7 ditulis sebelum Rust terpasang; §21.9 ini merupakan hasil akhir setelah toolchain tersedia dan seluruh langkah kompilasi dijalankan.
 
+---
+
+## 22. Redirect desktop, streaming lokal stabil, CSP, dan folder `release/` (30 November 2026)
+
+### 22.1 Tujuan
+
+Revisi ini merapikan empat hal yang berkaitan dengan pengalaman desktop Windows:
+
+1. Aplikasi desktop yang dibuka dari rute `/` langsung masuk ke `/app`, tanpa menampilkan Landing Page lebih dulu.
+2. Cache `youtubei.js` tidak lagi memakai jalur hard-coded `/tmp`, sehingga streams lokal Windows tidak gagal saat proses backend menyiapkan sesi.
+3. Backend lokal benar-benar hidup saat aplikasi dimulai, memakai direktori kerja yang jelas, dan ikut mati saat pengguna memilih **Keluar**.
+4. Hasil build `.exe` disalin otomatis ke folder `release/` di root proyek.
+
+### 22.2 Perubahan kode
+
+| Berkas | Isi dan perilaku |
+| --- | --- |
+| `src/App.tsx` | Menambah `Navigate`. Rute `/` sekarang memakai `element={isDesktopApp ? <Navigate to="/app" replace /> : <LandingPage />}`. Deteksi `__TAURI_INTERNALS__` tetap sama, sehingga browser/Vercel masih melihat Landing Page. Rute `/app/*`, `<DesktopOnlyGuard>`, dan `VITE_ENABLE_WEB_PLAYER` tidak diubah. Redirect memakai `replace`, jadi tombol kembali tidak mengembalikan ke Landing Page di dalam aplikasi desktop. |
+| `src/app/lib/api.ts` | Audit menegaskan semua panggilan API melewati `getJson`/`postJson` → `fetch(apiPath(path), ...)`. `API_BASE` bernilai `http://127.0.0.1:3001` hanya saat desktop; di web tetap string kosong. Tidak ada perubahan tanda tangan fungsi. |
+| `src/app/player/audioEngine.ts` | Audit menegaskan `sourceFor()` dan pre-warm `/api/stream?id=...&quality=...&warm=1` memakai `apiPath(...)`. Logika `HTTP 206`, retry, resume, crossfade, dan Web Audio tidak diubah. |
+| `src/app/lib/artwork.ts` dan `src/app/pages/ConnectReceiverPage.tsx` | Audit menegaskan `/api/img` dan `/api/stream` pada halaman desktop/penerima sudah memakai `apiPath(...)`. Tidak ada URL `/api/*` desktop yang tersisa di luar helper. |
+| `api/_lib/musicApi.ts` | Konstanta `YOUTUBE_CACHE_DIR = '/tmp/dengerin-yt-cache'` dihapus. Singleton `Innertube` sekarang memakai `new UniversalCache(false)`, yang menulis ke direktori sementara sistem operasi (`os.tmpdir()/youtubei.js` pada Windows). Singleton tetap disimpan di `globalThis`. Kontrak streaming tidak diubah: cache metadata 30 menit, potongan awal 256 KB, potongan lanjutan hingga 2 MB dengan pengaman 512 KB/256 KB/128 KB, refresh URL sekali bila hulu menolak, dan byte audio di-pipe tanpa ditampung di memori. |
+| `server/standalone.ts` | Menambah rute `GET`/`HEAD /health` yang mengembalikan `200` dan `{ "ok": true, "service": "dengerin-backend" }` dengan `Cache-Control: no-store`. Header CORS dan header range tidak berubah. |
+| `src-tauri/src/lib.rs` | `spawn_backend()` kini menetapkan `current_dir()` ke direktori tempat `standalone.mjs` berada sebelum menjalankan `node` dengan `CREATE_NO_WINDOW` (`0x08000000`). Pendekatan ini tetap memakai bundle ESM `.mjs` (bukan `cmd /C`), jadi tidak bergantung pada `package.json` di folder instalasi. Pembersihan proses tetap terjadi pada menu **Keluar** dan `RunEvent::ExitRequested` lewat `kill()` + `wait()`. |
+| `src-tauri/tauri.conf.json` | `security.csp` tidak lagi bernilai `null`. Kebijakan eksplisit mengizinkan `connect-src` ke `http://127.0.0.1:3001`, IPC Tauri, WebSocket dev `ws://localhost:5173`, `https://lrclib.net`, dan endpoint GitHub; `media-src` mengizinkan audio dari `127.0.0.1:3001` serta `blob:`; `img-src` mengizinkan `127.0.0.1:3001`, `asset:`, `data:`, `blob:`, dan host sampul yang dipakai aplikasi. Font Google, `ipc:`, dan `asset:` juga dimasukkan agar tidak ada fungsi lama yang rusak. |
+| `scripts/copy-release.mjs` **(baru)** | Membuat `release/`, menyalin `src-tauri/target/release/dengerin-desktop.exe` ke `release/Dengerin.exe`, serta memilih installer NSIS `.exe` terbaru berdasarkan waktu ubah lalu menyalinnya ke `release/Dengerin-setup.exe`. Bila artefak belum ada, skrip memberi peringatan dan tetap selesai dengan sukses. |
+| `package.json` | `tauri:build` sekarang `tauri build && node scripts/copy-release.mjs`, jadi salinan `release/` terjadi otomatis setelah bundling. |
+| `.gitignore` | Menambah `release/` supaya biner hasil build tidak masuk repositori. |
+
+### 22.3 Hasil verifikasi
+
+```text
+npm run build
+✓ 558 modules transformed.
+✓ built in 1.94s
+```
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| Error TypeScript | **0** |
+| Warning Vite | **0** |
+| Grep `\bborder\b` di `src/` | **0 temuan** |
+| Grep `(?i)\b(premium\|gratis\|vip\|berbayar\|langganan\|diskon\|promo)\b` di `src/`, `api/`, `server/`, `shared/`, `index.html` | **0 temuan** |
+| `cargo check` di `src-tauri/` | `Finished dev profile ... in 1.98s`, **0 error** |
+| `npm run tauri:build` | Berhasil; NSIS `Dengerin_0.1.0_x64-setup.exe` **4,07 MiB** |
+| Auto-copy `release/` | `[release] disalin: release\Dengerin.exe, release\Dengerin-setup.exe` |
+| `GET http://127.0.0.1:3001/health` | **200**, `{"ok":true,"service":"dengerin-backend"}` |
+| `GET /api/stream?...&warm=1` | **200**, JSON metadata `AAC`, `audio/mp4`, `131 kbps`, total `3.825.574 byte` |
+| `GET /api/stream` dengan `Range: bytes=0-262143` | **206**, `Content-Range: bytes 0-262143/3825574`, `Content-Length: 262144`, `Content-Type: audio/mp4`, `X-Dengerin-Audio: aac-131` |
+| `GET /api/stream` dengan `Range: bytes=262144-` | **206**, `Content-Range: bytes 262144-786431/3825574`, `Content-Length: 524288`; tidak ada timeout pada potongan lanjutan |
+| Auto-spawn dari aplikasi terinstal | Proses `dengerin-desktop.exe` hidup dan memunculkan `node` dengan argumen `%LOCALAPPDATA%\Dengerin\resources\backend\standalone.mjs`; `/health` kembali **200** |
+| Instalasi ulang NSIS | `Dengerin-setup.exe /S` keluar dengan kode **0**; versi terpasang memakai bundle terbaru |
+
+Lagu uji memakai `id=lB8ASupNtlw` dan `quality=standard`, sama dengan lagu uji pada §19. Potongan kedua tetap memakai `Accept-Ranges: bytes` dan `Cache-Control: private, max-age=300`, sehingga perpindahan potongan tidak memicu unduhan penuh maupun jeda panjang.
+
+### 22.4 Daftar berkas yang disentuh revisi ini
+
+**Baru:** `scripts/copy-release.mjs`, folder `release/` (lokal, diabaikan git), dan bagian §22 pada laporan ini.
+
+**Diubah:** `src/App.tsx`, `api/_lib/musicApi.ts`, `server/standalone.ts`, `src-tauri/src/lib.rs`, `src-tauri/tauri.conf.json`, `package.json`, `.gitignore`, dan laporan ini.
+
+**Diaudit tanpa perubahan:** `src/app/lib/api.ts`, `src/app/player/audioEngine.ts`, `src/app/lib/artwork.ts`, `src/app/pages/ConnectReceiverPage.tsx`, `src/app/DesktopOnlyGuard.tsx`. Guard `/app/*` dan perilaku `VITE_ENABLE_WEB_PLAYER` tetap utuh persis seperti Revisi 14.
+
+Artefak di `release/` sengaja tidak di-commit. Jalankan `npm run tauri:build` untuk membangkitkan ulang `Dengerin.exe` dan `Dengerin-setup.exe` dari sumber terbaru.
+

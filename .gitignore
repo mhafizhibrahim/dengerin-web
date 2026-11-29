@@ -18,3 +18,6 @@ src-tauri/gen/schemas/
 # Backend lokal dihasilkan oleh `npm run backend:build` sebelum tauri dev/build.
 src-tauri/resources/backend/*
 !src-tauri/resources/backend/.gitkeep
+
+# Folder rilis lokal diisi otomatis oleh scripts/copy-release.mjs.
+release/

@@ -64,9 +64,15 @@ fn spawn_backend(app: &AppHandle, state: &State<'_, BackendProcess>) {
         return;
     };
 
+    let working_dir = script
+        .parent()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+
     let mut command = Command::new("node");
     command
-        .arg(script)
+        .arg(&script)
+        .current_dir(&working_dir)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());

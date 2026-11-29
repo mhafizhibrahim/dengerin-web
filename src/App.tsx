@@ -1,4 +1,4 @@
-import { Route, Routes } from 'react-router-dom'
+import { Navigate, Route, Routes } from 'react-router-dom'
 import DesktopOnlyGuard from './app/DesktopOnlyGuard'
 import WebComingSoonPage from './app/pages/WebComingSoonPage'
 import Layout from './components/Layout'
@@ -15,7 +15,7 @@ export default function App() {
   return (
     <Routes>
       <Route element={<Layout />}>
-        <Route path="/" element={<LandingPage />} />
+        <Route path="/" element={isDesktopApp ? <Navigate to="/app" replace /> : <LandingPage />} />
         <Route path="/pembaruan" element={<ChangelogPage />} />
         <Route path="/cara-pasang" element={<InstallGuidePage />} />
         <Route path="*" element={<NotFoundPage />} />

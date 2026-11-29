@@ -9,7 +9,7 @@
     "preview": "vite preview",
     "backend:build": "esbuild server/standalone.ts --bundle --platform=node --format=esm --target=node22 --outfile=src-tauri/resources/backend/standalone.mjs --log-level=warning",
     "tauri:dev": "tauri dev",
-    "tauri:build": "tauri build"
+    "tauri:build": "tauri build && node scripts/copy-release.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",

@@ -30,6 +30,15 @@ function applyLocalHeaders(req: IncomingMessage, res: ServerResponse): boolean {
 const server = createServer((req, res) => {
   if (applyLocalHeaders(req, res)) return
 
+  const pathname = new URL(req.url ?? '/', `http://${HOST}:${PORT}`).pathname
+  if (pathname === '/health' && (req.method === 'GET' || req.method === 'HEAD')) {
+    res.statusCode = 200
+    res.setHeader('Content-Type', 'application/json; charset=utf-8')
+    res.setHeader('Cache-Control', 'no-store')
+    res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ ok: true, service: 'dengerin-backend' }))
+    return
+  }
+
   api(req, res, () => {
     if (res.headersSent || res.writableEnded) return
     res.statusCode = 404
