@@ -317,6 +317,19 @@ export function MaximizeIcon({ className }: IconProps) {
   )
 }
 
+export function MinimizeIcon({ className }: IconProps) {
+  return <Stroke className={className} strokeWidth={1.85}><path d="M5 12h14" /></Stroke>
+}
+
+export function RestoreIcon({ className }: IconProps) {
+  return (
+    <Stroke className={className} strokeWidth={1.85}>
+      <path d="M9 9h10v10H9z" />
+      <path d="M15 9V5H5v10h4" />
+    </Stroke>
+  )
+}
+
 export function DeviceIcon({ className }: IconProps) {
   return (
     <Stroke className={className}>

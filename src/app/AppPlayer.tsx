@@ -1,9 +1,12 @@
 import { useEffect } from 'react'
+import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
 import { Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { useArtworkColor } from './lib/color'
+import { pageVariants, panelVariants } from './lib/motion'
 import AudioBridge from './player/AudioBridge'
 import { selectCurrentTrack, usePlayerStore } from './store/playerStore'
 import ContextMenuLayer from './components/ContextMenu'
+import DesktopTitleBar from './components/DesktopTitleBar'
 import PlayerBar from './components/PlayerBar'
 import RightPanel from './components/RightPanel'
 import Sidebar from './components/Sidebar'
@@ -79,40 +82,67 @@ export default function AppPlayer() {
   }, [location.pathname, navigate])
 
   return (
-    <div data-dengerin-shell className="fixed inset-0 h-dvh w-screen select-none flex flex-col overflow-clip bg-black">
-      <AudioBridge />
-      <ContextMenuLayer />
-      <TopBar />
+    <MotionConfig reducedMotion="user">
+      <div data-dengerin-shell className="fixed inset-0 h-dvh w-screen select-none flex flex-col overflow-clip bg-black">
+        <AudioBridge />
+        <ContextMenuLayer />
+        <DesktopTitleBar />
+        <TopBar />
 
-      <div className="flex min-h-0 flex-1 gap-2 overflow-clip px-2">
-        <Sidebar />
+        <div className="flex min-h-0 flex-1 gap-2 overflow-clip px-2">
+          <Sidebar />
 
-        <main className="dengerin-scroll relative min-w-0 flex-1 overflow-y-auto rounded-lg bg-[#121212]">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-x-0 top-0 h-72 opacity-25 transition-colors duration-700"
-            style={{ background: `linear-gradient(180deg, ${gradient} 0%, rgba(18,18,18,0) 100%)` }}
-          />
-          <div className="relative">
-            <Routes>
-              <Route index element={<HomePage />} />
-              <Route path="search" element={<SearchPage />} />
-              <Route path="category/:id" element={<CategoryPage />} />
-              <Route path="lyrics" element={<LyricsPage />} />
-              <Route path="liked" element={<CollectionPage variant="liked" />} />
-              <Route path="playlist/:id" element={<CollectionPage />} />
-              <Route path="ytm-playlist/:id" element={<YtmPlaylistPage />} />
-              <Route path="artist/:id" element={<ArtistPage />} />
-              <Route path="settings" element={<SettingsPage />} />
-              <Route path="*" element={<HomePage />} />
-            </Routes>
-          </div>
-        </main>
+          <main className="dengerin-scroll relative min-w-0 flex-1 overflow-y-auto rounded-lg bg-[#121212]">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-x-0 top-0 h-72 opacity-25 transition-colors duration-700"
+              style={{ background: `linear-gradient(180deg, ${gradient} 0%, rgba(18,18,18,0) 100%)` }}
+            />
+            <div className="relative min-h-full">
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={location.pathname}
+                  variants={pageVariants}
+                  initial="initial"
+                  animate="animate"
+                  exit="exit"
+                  className="relative"
+                >
+                  <Routes location={location}>
+                    <Route index element={<HomePage />} />
+                    <Route path="search" element={<SearchPage />} />
+                    <Route path="category/:id" element={<CategoryPage />} />
+                    <Route path="lyrics" element={<LyricsPage />} />
+                    <Route path="liked" element={<CollectionPage variant="liked" />} />
+                    <Route path="playlist/:id" element={<CollectionPage />} />
+                    <Route path="ytm-playlist/:id" element={<YtmPlaylistPage />} />
+                    <Route path="artist/:id" element={<ArtistPage />} />
+                    <Route path="settings" element={<SettingsPage />} />
+                    <Route path="*" element={<HomePage />} />
+                  </Routes>
+                </motion.div>
+              </AnimatePresence>
+            </div>
+          </main>
 
-        {panelOpen && <RightPanel />}
+          <AnimatePresence initial={false}>
+            {panelOpen && (
+              <motion.div
+                key="right-panel"
+                variants={panelVariants}
+                initial="initial"
+                animate="animate"
+                exit="exit"
+                className="flex min-h-0 shrink-0 overflow-hidden"
+              >
+                <RightPanel />
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+
+        <PlayerBar />
       </div>
-
-      <PlayerBar />
-    </div>
+    </MotionConfig>
   )
 }

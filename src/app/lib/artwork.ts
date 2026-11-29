@@ -1,3 +1,5 @@
+import { apiPath } from './api'
+
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/
 
 export type ThumbnailVariant = 'hqdefault' | 'mqdefault'
@@ -36,7 +38,7 @@ export function isYtimgArtwork(url: string): boolean {
 }
 
 export function proxyImageUrl(url: string): string {
-  return `/api/img?url=${encodeURIComponent(url)}`
+  return apiPath(`/api/img?url=${encodeURIComponent(url)}`)
 }
 
 /**

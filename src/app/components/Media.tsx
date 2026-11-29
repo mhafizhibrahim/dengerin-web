@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { motion } from 'framer-motion'
 import { Link, useNavigate } from 'react-router-dom'
+import { cardVariants, controlTap, staggerContainer } from '../lib/motion'
 import type { ApiTrack as Track } from '../../../shared/types'
 import DengerinLogo from '../../components/DengerinLogo'
 import { artworkFallbackChain, squareCropClass, youtubeArtwork } from '../lib/artwork'
@@ -101,14 +103,15 @@ export function PlayCircle({ playing, onClick, label, className = '', size = 'lg
   const isLoading = usePlayerStore((state) => state.isLoading)
   return (
     <Tooltip label={label} side="top">
-      <button
+      <motion.button
         type="button"
         aria-label={label}
         onClick={(event) => {
           event.stopPropagation()
           onClick()
         }}
-        className={`flex shrink-0 items-center justify-center rounded-full bg-[#24D065] text-black shadow-[0_8px_20px_rgba(0,0,0,0.5)] transition-all duration-200 ease-out active:scale-95 ${PLAY_SIZES[size]} ${className}`}
+        className={`flex shrink-0 items-center justify-center rounded-full bg-[#24D065] text-black shadow-[0_8px_20px_rgba(0,0,0,0.5)] ${PLAY_SIZES[size]} ${className}`}
+        {...controlTap}
       >
         {playing && isLoading ? (
           <SpinnerIcon className="h-5 w-5 animate-spin" />
@@ -117,7 +120,7 @@ export function PlayCircle({ playing, onClick, label, className = '', size = 'lg
         ) : (
           <PlayIcon className="h-5 w-5 translate-x-[1px]" />
         )}
-      </button>
+      </motion.button>
     </Tooltip>
   )
 }
@@ -380,13 +383,15 @@ export function SectionRow({ title, subtitle, tracks, onSeeAll }: SectionRowProp
         )}
       </div>
 
-      <div className="dengerin-scroll flex gap-3 overflow-x-auto px-1 pb-2">
+      <motion.div variants={staggerContainer} className="dengerin-scroll flex gap-3 overflow-x-auto px-1 pb-2">
         {tracks.map((track) => {
           const active = currentTrack?.id === track.id
           return (
-            <article
+            <motion.article
               key={`${track.id}-${title}`}
-              className="group relative w-[168px] shrink-0 cursor-pointer rounded-xl bg-panel p-3 transition-[background-color,transform] duration-200 ease-soft hover:-translate-y-0.5 hover:bg-elevated"
+              variants={cardVariants}
+              whileHover="hover"
+              className="group relative w-[168px] shrink-0 cursor-pointer rounded-xl bg-panel p-3 transition-colors duration-200 hover:bg-elevated"
               onClick={() => playQueue(tracks, tracks.indexOf(track))}
               onDoubleClick={() => navigate(`/app/artist/${encodeURIComponent(track.channelId || track.artist)}?name=${encodeURIComponent(track.artist)}`)}
               onContextMenu={(event) => openTrackContextMenu(event, track, tracks)}
@@ -403,10 +408,10 @@ export function SectionRow({ title, subtitle, tracks, onSeeAll }: SectionRowProp
               </div>
               <p className={`mt-3 truncate text-sm font-bold ${active ? 'text-accent' : 'text-ink'}`}>{track.title}</p>
               <p className="mt-0.5 truncate text-xs text-secondary">{track.artist}</p>
-            </article>
+            </motion.article>
           )
         })}
-      </div>
+      </motion.div>
     </section>
   )
 }
@@ -431,16 +436,18 @@ export function PlaylistCardRow({ playlists, title, subtitle }: PlaylistCardRowP
         <h2 className="text-xl font-bold tracking-[-0.03em] text-ink">{title}</h2>
         {subtitle && <p className="mt-0.5 text-xs text-secondary">{subtitle}</p>}
       </div>
-      <div className="dengerin-scroll flex gap-3 overflow-x-auto px-1 pb-2">
+      <motion.div variants={staggerContainer} className="dengerin-scroll flex gap-3 overflow-x-auto px-1 pb-2">
         {playlists.map((playlist) => {
           const active = Boolean(currentTrack && playlist.tracks.some((track) => track.id === currentTrack.id))
           const target = playlist.source === 'ytm' && playlist.ytmPlaylistId
             ? `/app/ytm-playlist/${encodeURIComponent(playlist.ytmPlaylistId)}`
             : `/app/playlist/${playlist.id}`
           return (
-            <article
+            <motion.article
               key={playlist.id}
-              className="group relative w-[180px] shrink-0 rounded-xl bg-panel p-3 transition-colors duration-200 ease-soft hover:bg-elevated"
+              variants={cardVariants}
+              whileHover="hover"
+              className="group relative w-[180px] shrink-0 rounded-xl bg-panel p-3 transition-colors duration-200 hover:bg-elevated"
               onContextMenu={(event) => {
                 const first = playlist.tracks[0]
                 if (first) openTrackContextMenu(event, first, playlist.tracks, playlist.id)
@@ -468,10 +475,10 @@ export function PlaylistCardRow({ playlists, title, subtitle }: PlaylistCardRowP
                 {playlist.name}
               </Link>
               <p className="mt-0.5 truncate text-xs text-secondary">Playlist • {playlist.tracks.length} lagu</p>
-            </article>
+            </motion.article>
           )
         })}
-      </div>
+      </motion.div>
     </section>
   )
 }
@@ -491,12 +498,14 @@ export function QuickGrid({ tracks, title }: QuickGridProps) {
   return (
     <section className="mt-5">
       <h2 className="mb-3 px-1 text-xl font-bold tracking-[-0.03em]">{title}</h2>
-      <div className="grid grid-cols-2 gap-2 xl:grid-cols-3">
+      <motion.div variants={staggerContainer} className="grid grid-cols-2 gap-2 xl:grid-cols-3">
         {tracks.map((track) => {
           const active = currentTrack?.id === track.id
           return (
-            <div
+            <motion.div
               key={`${track.id}-${title}`}
+              variants={cardVariants}
+              whileHover="hover"
               className="group relative flex min-w-0 items-center gap-3 overflow-hidden rounded-lg bg-panel pr-16 transition-colors duration-200 hover:bg-elevated"
               onContextMenu={(event) => openTrackContextMenu(event, track, tracks)}
             >
@@ -518,10 +527,10 @@ export function QuickGrid({ tracks, title }: QuickGridProps) {
                 onClick={() => playQueue(tracks, tracks.indexOf(track))}
                 className="absolute right-3 top-1/2 -translate-y-1/2 opacity-0 scale-95 group-hover:opacity-100 group-hover:scale-100 group-focus-within:opacity-100 group-focus-within:scale-100"
               />
-            </div>
+            </motion.div>
           )
         })}
-      </div>
+      </motion.div>
     </section>
   )
 }

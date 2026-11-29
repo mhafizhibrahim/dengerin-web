@@ -3,6 +3,7 @@ import {
   EQ_PRESETS,
   type AudioQuality,
 } from '../../../shared/types'
+import { apiPath } from '../lib/api'
 import { isPlayableId, trackNeedsResolve } from '../lib/spotify'
 import { selectCurrentTrack, usePlayerStore } from '../store/playerStore'
 import { ensureResolved } from './resolveTrack'
@@ -527,7 +528,7 @@ class AudioEngine {
   }
 
   private sourceFor(id: string, quality: AudioQuality): string {
-    return `/api/stream?id=${encodeURIComponent(id)}&quality=${quality}`
+    return apiPath(`/api/stream?id=${encodeURIComponent(id)}&quality=${quality}`)
   }
 
   private mediaId(track: Track): string {
@@ -775,7 +776,7 @@ class AudioEngine {
     if (this.warmed.has(key)) return
     this.warmed.add(key)
     // Permintaan ini hanya mengisi metadata/cached stream URL, bukan byte audio.
-    void fetch(`/api/stream?id=${encodeURIComponent(id)}&quality=${state.quality}&warm=1`, {
+    void fetch(apiPath(`/api/stream?id=${encodeURIComponent(id)}&quality=${state.quality}&warm=1`), {
       method: 'GET',
       keepalive: true,
     }).catch(() => this.warmed.delete(key))

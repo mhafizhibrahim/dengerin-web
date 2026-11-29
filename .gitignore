@@ -10,3 +10,9 @@ dist-ssr
 
 # Biner APK tidak disimpan di repo; produksi memakai aset GitHub Releases.
 public/downloads/*.apk
+
+# Artefak build Rust Tauri tidak disimpan di repo.
+src-tauri/target/
+
+# Backend lokal dihasilkan oleh `npm run backend:build` sebelum tauri dev/build.
+src-tauri/resources/backend/

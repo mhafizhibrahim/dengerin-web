@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
+import { motion } from 'framer-motion'
 import { useParams, useSearchParams } from 'react-router-dom'
+import { cardVariants, staggerContainer } from '../lib/motion'
 import type { ApiArtistDetail, ApiTrack as Track } from '../../../shared/types'
 import { fetchArtist } from '../lib/api'
 import { themeColorFor } from '../lib/format'
@@ -159,11 +161,13 @@ export default function ArtistPage() {
             <section className="mt-8">
               <h2 className="mb-3 text-2xl font-bold tracking-[-0.03em] text-white">Diskografi</h2>
               {cards.length ? (
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+                <motion.div variants={staggerContainer} initial="hidden" animate="show" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
                   {cards.map((card) => (
-                    <article
+                    <motion.article
                       key={card.key}
-                      className="group relative rounded-xl bg-panel p-3 transition-[background-color,transform] duration-200 ease-soft hover:scale-[1.02] hover:bg-elevated"
+                      variants={cardVariants}
+                      whileHover="hover"
+                      className="group relative rounded-xl bg-panel p-3 transition-colors duration-200 hover:bg-elevated"
                     >
                       <div className="relative aspect-square w-full">
                         <Cover src={card.thumbnail} videoId={card.videoId} alt="" className="aspect-square w-full rounded-lg" logoClassName="h-10 w-10" />
@@ -177,9 +181,9 @@ export default function ArtistPage() {
                       </div>
                       <p className="mt-3 truncate text-sm font-bold text-white">{card.title}</p>
                       <p className="mt-0.5 truncate text-xs text-secondary">{card.subtitle}</p>
-                    </article>
+                    </motion.article>
                   ))}
-                </div>
+                </motion.div>
               ) : (
                 <p className="text-sm text-secondary">Rilisan artis ini belum tersedia.</p>
               )}

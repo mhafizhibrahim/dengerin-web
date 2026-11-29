@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import type { ConnectOutputTarget, ConnectSession } from '../../../shared/types'
 import DengerinLogo from '../../components/DengerinLogo'
-import { fetchConnectSession, sendConnectCommand, updateConnectSession } from '../lib/api'
+import { apiPath, fetchConnectSession, sendConnectCommand, updateConnectSession } from '../lib/api'
 import { formatTime } from '../lib/format'
 import {
   CheckIcon,
@@ -83,7 +83,7 @@ export default function ConnectReceiverPage() {
     if (!audio || !session?.track?.videoId) return
 
     const phoneOutput = session.outputTarget === 'phone'
-    const src = `/api/stream?id=${encodeURIComponent(session.track.videoId)}`
+    const src = apiPath(`/api/stream?id=${encodeURIComponent(session.track.videoId)}`)
     if (audio.dataset.videoId !== session.track.videoId) {
       audio.dataset.videoId = session.track.videoId
       audio.src = src

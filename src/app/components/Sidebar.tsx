@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState, type DragEvent } from 'react'
+import { motion } from 'framer-motion'
 import { Link, useNavigate } from 'react-router-dom'
+import { SPRING_SNAPPY } from '../lib/motion'
 import type { LocalPlaylist } from '../store/playerStore'
 import { usePlayerStore } from '../store/playerStore'
 import { importSpotifyPlaylist } from '../lib/api'
@@ -400,13 +402,18 @@ export default function Sidebar() {
                 key={item.id}
                 type="button"
                 onClick={() => setFilter(item.id)}
-                className={`flex h-7 items-center rounded-full px-3 text-[11px] font-bold transition-colors duration-200 ${
-                  filter === item.id
-                    ? 'bg-white text-black'
-                    : 'bg-white/[0.08] text-white hover:bg-white/[0.14]'
+                className={`relative flex h-7 items-center overflow-hidden rounded-full px-3 text-[11px] font-bold transition-colors duration-200 ${
+                  filter === item.id ? 'text-black' : 'bg-white/[0.08] text-white hover:bg-white/[0.14]'
                 }`}
               >
-                {item.label}
+                {filter === item.id && (
+                  <motion.span
+                    layoutId="sidebar-nav-pill"
+                    className="absolute inset-0 rounded-full bg-white"
+                    transition={SPRING_SNAPPY}
+                  />
+                )}
+                <span className="relative z-10">{item.label}</span>
               </button>
             ))}
           </div>

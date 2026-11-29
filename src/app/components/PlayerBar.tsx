@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
 import { useNavigate } from 'react-router-dom'
 import { selectCurrentTrack, usePlayerStore, type PanelMode } from '../store/playerStore'
 import { formatTime } from '../lib/format'
+import { controlTap, trackSwapVariants } from '../lib/motion'
 import type { SleepTimerMode } from '../../../shared/types'
 import {
   CheckIcon,
@@ -216,45 +218,58 @@ export default function PlayerBar() {
       {pipOpen && <PiPWindow onClose={() => setPipOpen(false)} />}
       <footer className="relative z-30 grid h-[84px] shrink-0 grid-cols-[1fr_1.4fr_1fr] items-center gap-4 bg-black px-4">
         <div className="flex min-w-0 items-center gap-3">
-          <Tooltip label="Tampilan lagu saat ini" side="top">
-            <button
-              type="button"
-              aria-label="Buka tampilan lagu saat ini"
-              onClick={() => setPanel('info')}
-              className="rounded-md transition-transform duration-200 hover:scale-[1.03]"
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div
+              key={track?.id || 'empty'}
+              variants={trackSwapVariants}
+              initial="initial"
+              animate="animate"
+              exit="exit"
+              className="flex min-w-0 items-center gap-3"
             >
-              <Cover src={track?.coverUrl || track?.thumbnail} videoId={track?.videoId} alt="" className="h-14 w-14 rounded-md" logoClassName="h-7 w-7" />
-            </button>
-          </Tooltip>
-          <div className="min-w-0">
-            <button
-              type="button"
-              onClick={() => setPanel('info')}
-              className="block max-w-full cursor-pointer truncate text-left text-sm font-medium text-white hover:underline"
-            >
-              {track?.title || 'Belum ada lagu'}
-            </button>
-            <button
-              type="button"
-              onClick={openArtist}
-              className="mt-0.5 block max-w-full cursor-pointer truncate text-left text-xs text-[#B3B3B3] transition-colors duration-200 hover:text-white hover:underline"
-            >
-              {track?.artist || 'Pilih lagu untuk mulai mendengar'}
-            </button>
-          </div>
+              <Tooltip label="Tampilan lagu saat ini" side="top">
+                <motion.button
+                  type="button"
+                  aria-label="Buka tampilan lagu saat ini"
+                  onClick={() => setPanel('info')}
+                  className="rounded-md"
+                  {...controlTap}
+                >
+                  <Cover src={track?.coverUrl || track?.thumbnail} videoId={track?.videoId} alt="" className="h-14 w-14 rounded-md" logoClassName="h-7 w-7" />
+                </motion.button>
+              </Tooltip>
+              <div className="min-w-0">
+                <button
+                  type="button"
+                  onClick={() => setPanel('info')}
+                  className="block max-w-full cursor-pointer truncate text-left text-sm font-medium text-white hover:underline"
+                >
+                  {track?.title || 'Belum ada lagu'}
+                </button>
+                <button
+                  type="button"
+                  onClick={openArtist}
+                  className="mt-0.5 block max-w-full cursor-pointer truncate text-left text-xs text-[#B3B3B3] transition-colors duration-200 hover:text-white hover:underline"
+                >
+                  {track?.artist || 'Pilih lagu untuk mulai mendengar'}
+                </button>
+              </div>
+            </motion.div>
+          </AnimatePresence>
           {track && (
             <>
               <Tooltip label={isLiked ? 'Tersimpan di Disukai' : 'Tambah ke Disukai'} side="top">
-                <button
+                <motion.button
                   type="button"
                   aria-label={isLiked ? 'Hapus dari Disukai' : 'Tambah ke Disukai'}
                   onClick={() => toggleLike(track)}
-                  className={`flex h-7 w-7 items-center justify-center rounded-full transition-[color,transform] duration-200 hover:scale-105 ${
+                  className={`flex h-7 w-7 items-center justify-center rounded-full transition-colors duration-200 ${
                     isLiked ? 'text-accent' : 'text-[#B3B3B3] hover:text-white'
                   }`}
+                  {...controlTap}
                 >
                   {isLiked ? <CheckIcon className="h-4 w-4" /> : <PlusIcon className="h-4 w-4" />}
-                </button>
+                </motion.button>
               </Tooltip>
               <TrackMenu track={track} label={`Opsi lagu: ${track.title}`} />
             </>
@@ -265,35 +280,38 @@ export default function PlayerBar() {
           <div className="flex items-center justify-center gap-4">
             <div className="relative flex h-8 w-8 items-center justify-center">
               <Tooltip label={shuffle ? 'Matikan urutan acak' : 'Aktifkan urutan acak'} side="top">
-                <button
+                <motion.button
                   type="button"
                   aria-label={shuffle ? 'Matikan urutan acak' : 'Aktifkan urutan acak'}
                   onClick={toggleShuffle}
                   className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors duration-200 hover:bg-white/[0.08] ${
                     shuffle ? 'text-accent' : 'text-[#B3B3B3] hover:text-white'
                   }`}
+                  {...controlTap}
                 >
                   <ShuffleIcon className="h-[17px] w-[17px]" />
-                </button>
+                </motion.button>
               </Tooltip>
               {shuffle && <span className="absolute -bottom-0.5 h-1 w-1 rounded-full bg-accent" />}
             </div>
             <Tooltip label="Lagu sebelumnya" side="top">
-              <button
+              <motion.button
                 type="button"
                 aria-label="Lagu sebelumnya"
                 onClick={previous}
                 className="flex h-8 w-8 items-center justify-center rounded-full text-[#B3B3B3] transition-colors duration-200 hover:text-white"
+                {...controlTap}
               >
                 <PrevIcon className="h-[18px] w-[18px]" />
-              </button>
+              </motion.button>
             </Tooltip>
             <Tooltip label={isPlaying ? 'Jeda' : 'Putar'} side="top">
-              <button
+              <motion.button
                 type="button"
                 aria-label={isPlaying ? 'Jeda' : 'Putar'}
                 onClick={togglePlay}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-black transition-transform duration-200 hover:scale-105 active:scale-95"
+                className="flex h-8 w-8 items-center justify-center rounded-full bg-white text-black"
+                {...controlTap}
               >
                 {isLoading ? (
                   <SpinnerIcon className="h-[18px] w-[18px] animate-spin" />
@@ -302,30 +320,32 @@ export default function PlayerBar() {
                 ) : (
                   <PlayIcon className="h-4 w-4 translate-x-[1px]" />
                 )}
-              </button>
+              </motion.button>
             </Tooltip>
             <Tooltip label="Lagu berikutnya" side="top">
-              <button
+              <motion.button
                 type="button"
                 aria-label="Lagu berikutnya"
                 onClick={() => next()}
                 className="flex h-8 w-8 items-center justify-center rounded-full text-[#B3B3B3] transition-colors duration-200 hover:text-white"
+                {...controlTap}
               >
                 <NextIcon className="h-[18px] w-[18px]" />
-              </button>
+              </motion.button>
             </Tooltip>
             <div className="relative flex h-8 w-8 items-center justify-center">
               <Tooltip label={`Ulangi: ${repeat === 'off' ? 'mati' : repeat === 'all' ? 'semua' : 'satu lagu'}`} side="top">
-                <button
+                <motion.button
                   type="button"
                   aria-label={`Ulangi: ${repeat === 'off' ? 'mati' : repeat === 'all' ? 'semua' : 'satu lagu'}`}
                   onClick={cycleRepeat}
                   className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors duration-200 hover:bg-white/[0.08] ${
                     repeat !== 'off' ? 'text-accent' : 'text-[#B3B3B3] hover:text-white'
                   }`}
+                  {...controlTap}
                 >
                   {repeat === 'one' ? <RepeatOneIcon className="h-[17px] w-[17px]" /> : <RepeatIcon className="h-[17px] w-[17px]" />}
-                </button>
+                </motion.button>
               </Tooltip>
               {repeat !== 'off' && <span className="absolute -bottom-0.5 h-1 w-1 rounded-full bg-accent" />}
             </div>
@@ -391,50 +411,53 @@ export default function PlayerBar() {
         <div className="flex items-center justify-end gap-1.5 text-[#B3B3B3] 2xl:gap-3">
           <div className="relative flex h-8 w-8 shrink-0 items-center justify-center">
             <Tooltip label="Tampilan lagu saat ini" side="top">
-              <button
+              <motion.button
                 type="button"
                 aria-label="Tampilan lagu saat ini"
                 onClick={() => togglePanelMode('info')}
                 className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors duration-200 hover:bg-white/[0.08] ${
                   panelIs('info') ? 'text-accent' : 'hover:text-white'
                 }`}
+                {...controlTap}
               >
                 <svg viewBox="0 0 24 24" className="h-[17px] w-[17px]" fill="currentColor" aria-hidden="true">
                   <rect x="3.5" y="4" width="17" height="16" rx="2" />
                   <rect x="5.5" y="6" width="9" height="12" rx="1" fill="#121212" />
                 </svg>
-              </button>
+              </motion.button>
             </Tooltip>
             {panelIs('info') && <span className="absolute -bottom-0.5 h-1 w-1 rounded-full bg-accent" />}
           </div>
           <Tooltip label="Lirik layar penuh" side="top">
-            <button
+            <motion.button
               type="button"
               aria-label="Lirik layar penuh"
               onClick={() => navigate('/app/lyrics')}
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors duration-200 hover:bg-white/[0.08] hover:text-white"
+              {...controlTap}
             >
               <MicIcon className="h-[17px] w-[17px]" />
-            </button>
+            </motion.button>
           </Tooltip>
           <div className="relative flex h-8 w-8 shrink-0 items-center justify-center">
             <Tooltip label="Antrean" side="top">
-              <button
+              <motion.button
                 type="button"
                 aria-label="Antrean"
                 onClick={() => togglePanelMode('queue')}
                 className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors duration-200 hover:bg-white/[0.08] ${
                   panelIs('queue') ? 'text-accent' : 'hover:text-white'
                 }`}
+                {...controlTap}
               >
                 <QueueIcon className="h-[17px] w-[17px]" />
-              </button>
+              </motion.button>
             </Tooltip>
             {panelIs('queue') && <span className="absolute -bottom-0.5 h-1 w-1 rounded-full bg-accent" />}
           </div>
           <div className="relative flex h-8 w-8 shrink-0 items-center justify-center">
             <Tooltip label="Hubungkan ke perangkat" side="top">
-              <button
+              <motion.button
                 type="button"
                 aria-label="Hubungkan ke perangkat"
                 aria-expanded={panelIs('connect')}
@@ -442,9 +465,10 @@ export default function PlayerBar() {
                 className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors duration-200 hover:bg-white/[0.08] ${
                   panelIs('connect') ? 'text-[#24D065]' : 'hover:text-white'
                 }`}
+                {...controlTap}
               >
                 <ConnectDeviceIcon className="h-[18px] w-[18px]" />
-              </button>
+              </motion.button>
             </Tooltip>
             {panelIs('connect') && <span className="absolute -bottom-0.5 w-1 h-1 rounded-full bg-[#24D065]" />}
           </div>

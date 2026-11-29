@@ -14,8 +14,16 @@ import type {
   YtmPlaylistResponse,
 } from '../../../shared/types'
 
+export const isDesktopApp = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+
+export const API_BASE = isDesktopApp ? 'http://127.0.0.1:3001' : ''
+
+export function apiPath(path: string): string {
+  return `${API_BASE}${path}`
+}
+
 async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(path, { signal })
+  const response = await fetch(apiPath(path), { signal })
   if (!response.ok) {
     let message = `Permintaan gagal (${response.status})`
     try {
@@ -30,7 +38,7 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
 }
 
 async function postJson<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(path, {
+  const response = await fetch(apiPath(path), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),

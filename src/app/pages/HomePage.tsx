@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { motion } from 'framer-motion'
 import { fetchHome } from '../lib/api'
+import { SPRING_SNAPPY, staggerContainer, staggerItem } from '../lib/motion'
 import { dedupeByIdentity } from '../lib/trackKey'
 import { usePlayerStore, type LocalPlaylist } from '../store/playerStore'
 import { PlaylistCardRow, QuickGrid, SectionRow } from '../components/Media'
@@ -88,13 +90,18 @@ export default function HomePage() {
             key={item.id}
             type="button"
             onClick={() => setFilter(item.id)}
-            className={`flex h-8 items-center rounded-full px-3.5 text-[13px] font-medium transition-colors duration-200 ${
-              filter === item.id
-                ? 'bg-white font-semibold text-black'
-                : 'bg-white/[0.08] text-white hover:bg-white/[0.14]'
+            className={`relative flex h-8 items-center overflow-hidden rounded-full px-3.5 text-[13px] font-medium transition-colors duration-200 ${
+              filter === item.id ? 'font-semibold text-black' : 'bg-white/[0.08] text-white hover:bg-white/[0.14]'
             }`}
           >
-            {item.label}
+            {filter === item.id && (
+              <motion.span
+                layoutId="filter-tab-pill"
+                className="absolute inset-0 rounded-full bg-white"
+                transition={SPRING_SNAPPY}
+              />
+            )}
+            <span className="relative z-10">{item.label}</span>
           </button>
         ))}
       </div>
@@ -114,27 +121,34 @@ export default function HomePage() {
       )}
 
       {!loading && !error && (
-        <>
+        <motion.div variants={staggerContainer} initial="hidden" animate="show">
           {recentTracks.length > 0 && filter !== 'playlist' && (
-            <QuickGrid tracks={recentTracks} title="Baru Diputar" />
+            <motion.div variants={staggerItem}>
+              <QuickGrid tracks={recentTracks} title="Baru Diputar" />
+            </motion.div>
           )}
-          <QuickGrid tracks={quickTracks} title="Akses Cepat" />
+          <motion.div variants={staggerItem}>
+            <QuickGrid tracks={quickTracks} title="Akses Cepat" />
+          </motion.div>
           {myPlaylists.length > 0 && filter !== 'musik' && (
-            <PlaylistCardRow
-              playlists={myPlaylists}
-              title="Playlist Kamu"
-              subtitle={`${myPlaylists.length} playlist tersimpan di perangkat ini`}
-            />
+            <motion.div variants={staggerItem}>
+              <PlaylistCardRow
+                playlists={myPlaylists}
+                title="Playlist Kamu"
+                subtitle={`${myPlaylists.length} playlist tersimpan di perangkat ini`}
+              />
+            </motion.div>
           )}
           {visibleSections.map((section) => (
-            <SectionRow
-              key={section.id}
-              title={section.title}
-              subtitle={section.subtitle}
-              tracks={dedupeByIdentity(section.tracks)}
-            />
+            <motion.div key={section.id} variants={staggerItem}>
+              <SectionRow
+                title={section.title}
+                subtitle={section.subtitle}
+                tracks={dedupeByIdentity(section.tracks)}
+              />
+            </motion.div>
           ))}
-        </>
+        </motion.div>
       )}
     </div>
   )

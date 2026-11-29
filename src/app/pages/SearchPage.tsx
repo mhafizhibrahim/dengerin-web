@@ -1,5 +1,7 @@
 import { useEffect, useState, type MouseEvent } from 'react'
+import { motion } from 'framer-motion'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import { cardVariants, staggerContainer } from '../lib/motion'
 import type {
   ApiArtist,
   ApiTrack,
@@ -148,11 +150,13 @@ function CategoryCard({
   const showFallback = !src
 
   return (
-    <button
+    <motion.button
       type="button"
       onClick={() => onSelect(category.id)}
       style={{ backgroundColor: category.color }}
-      className="group relative aspect-[16/10] min-h-[145px] w-full cursor-pointer overflow-hidden rounded-lg p-4 text-left transition-transform duration-200 hover:brightness-110 active:scale-[0.98]"
+      variants={cardVariants}
+      whileHover="hover"
+      className="group relative aspect-[16/10] min-h-[145px] w-full cursor-pointer overflow-hidden rounded-lg p-4 text-left hover:brightness-110"
     >
       <span className="pointer-events-none absolute inset-0 bg-gradient-to-br from-black/10 via-transparent to-black/25" aria-hidden="true" />
 
@@ -187,7 +191,7 @@ function CategoryCard({
       <span className="relative z-10 block max-w-[65%] break-words text-[20px] font-extrabold leading-[1.2] tracking-[-0.03em] text-white xl:text-[22px]">
         {category.title}
       </span>
-    </button>
+    </motion.button>
   )
 }
 
@@ -217,7 +221,7 @@ function PlaylistCard({ playlist, className = 'w-[152px] shrink-0' }: { playlist
   }
 
   return (
-    <article
+    <motion.article
       role="button"
       tabIndex={0}
       onClick={open}
@@ -227,6 +231,8 @@ function PlaylistCard({ playlist, className = 'w-[152px] shrink-0' }: { playlist
           open()
         }
       }}
+      variants={cardVariants}
+      whileHover="hover"
       className={`group relative cursor-pointer rounded-xl bg-panel p-3 text-left transition-colors duration-200 hover:bg-elevated ${className}`}
     >
       <div className="relative aspect-square w-full">
@@ -250,7 +256,7 @@ function PlaylistCard({ playlist, className = 'w-[152px] shrink-0' }: { playlist
       <p className="mt-0.5 text-[11px] text-muted">
         Playlist{playlist.trackCount ? ` • ${playlist.trackCount} lagu` : ''}
       </p>
-    </article>
+    </motion.article>
   )
 }
 
@@ -479,7 +485,7 @@ export default function SearchPage() {
 
           <section className={recent.length ? 'mt-8' : ''}>
             <h2 className="mb-4 text-2xl font-bold tracking-[-0.02em] text-white">Jelajahi Semua</h2>
-            <div className="grid grid-cols-2 gap-5 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
+            <motion.div variants={staggerContainer} initial="hidden" animate="show" className="grid grid-cols-2 gap-5 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
               {browseCategories.map((category, index) => (
                 <CategoryCard
                   key={category.id}
@@ -489,7 +495,7 @@ export default function SearchPage() {
                   onRefresh={refreshCover}
                 />
               ))}
-            </div>
+            </motion.div>
             {browseLoading && (
               <p className="mt-3 text-xs text-secondary">Menyiapkan sampul kategori…</p>
             )}
@@ -578,31 +584,33 @@ export default function SearchPage() {
               {result.artists.length > 0 && (
                 <section className="mt-8">
                   <h2 className="mb-3 px-1 text-xl font-bold tracking-[-0.03em]">Artis</h2>
-                  <div className="dengerin-scroll flex gap-3 overflow-x-auto px-1 pb-2">
+                  <motion.div variants={staggerContainer} initial="hidden" animate="show" className="dengerin-scroll flex gap-3 overflow-x-auto px-1 pb-2">
                     {result.artists.map((artist) => (
-                      <button
+                      <motion.button
                         key={artist.id}
                         type="button"
                         onClick={() => navigate(`/app/artist/${artist.id}?name=${encodeURIComponent(artist.name)}`)}
+                        variants={cardVariants}
+                        whileHover="hover"
                         className="group w-[152px] shrink-0 rounded-xl bg-panel p-4 text-left transition-colors duration-200 hover:bg-elevated"
                       >
                         <Cover src={artist.thumbnail} alt="" className="aspect-square w-full rounded-full" logoClassName="h-10 w-10" />
                         <p className="mt-3 truncate text-sm font-bold">{artist.name}</p>
                         <p className="text-xs text-secondary">Artis</p>
-                      </button>
+                      </motion.button>
                     ))}
-                  </div>
+                  </motion.div>
                 </section>
               )}
 
               {result.collections.length > 0 && (
                 <section className="mt-8">
                   <h2 className="mb-3 px-1 text-xl font-bold tracking-[-0.03em]">Playlist YouTube Music</h2>
-                  <div className="dengerin-scroll flex gap-3 overflow-x-auto px-1 pb-2">
+                  <motion.div variants={staggerContainer} initial="hidden" animate="show" className="dengerin-scroll flex gap-3 overflow-x-auto px-1 pb-2">
                     {result.collections.map((collection) => (
                       <PlaylistCard key={collection.id} playlist={collection} />
                     ))}
-                  </div>
+                  </motion.div>
                 </section>
               )}
 
@@ -623,20 +631,22 @@ export default function SearchPage() {
             <section>
               <h2 className="mb-3 px-1 text-xl font-bold tracking-[-0.03em]">Artis</h2>
               {result.artists.length ? (
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+                <motion.div variants={staggerContainer} initial="hidden" animate="show" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
                   {result.artists.map((artist) => (
-                    <button
+                    <motion.button
                       key={artist.id}
                       type="button"
                       onClick={() => navigate(`/app/artist/${artist.id}?name=${encodeURIComponent(artist.name)}`)}
+                      variants={cardVariants}
+                      whileHover="hover"
                       className="rounded-xl bg-panel p-4 text-left transition-colors duration-200 hover:bg-elevated"
                     >
                       <Cover src={artist.thumbnail} alt="" className="aspect-square w-full rounded-full" logoClassName="h-10 w-10" />
                       <p className="mt-3 truncate text-sm font-bold">{artist.name}</p>
                       <p className="text-xs text-secondary">Artis</p>
-                    </button>
+                    </motion.button>
                   ))}
-                </div>
+                </motion.div>
               ) : <p className="py-10 text-center text-sm text-secondary">Belum ada artis yang cocok.</p>}
             </section>
           )}
@@ -645,11 +655,11 @@ export default function SearchPage() {
             <section>
               <h2 className="mb-3 px-1 text-xl font-bold tracking-[-0.03em]">Playlist</h2>
               {result.collections.length ? (
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
+                <motion.div variants={staggerContainer} initial="hidden" animate="show" className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-5">
                   {result.collections.map((collection) => (
                     <PlaylistCard key={collection.id} playlist={collection} className="w-full" />
                   ))}
-                </div>
+                </motion.div>
               ) : <p className="py-10 text-center text-sm text-secondary">Belum ada playlist yang cocok.</p>}
             </section>
           )}

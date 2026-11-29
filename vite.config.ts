@@ -15,4 +15,19 @@ const api = {
 
 export default defineConfig({
   plugins: [react(), tailwindcss(), api],
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          if (
+            id.includes('node_modules/framer-motion') ||
+            id.includes('node_modules/motion-dom') ||
+            id.includes('node_modules/motion-utils')
+          ) {
+            return 'motion'
+          }
+        },
+      },
+    },
+  },
 })

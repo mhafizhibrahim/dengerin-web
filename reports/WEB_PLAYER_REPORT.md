@@ -2021,3 +2021,110 @@ npm run build
 | Endpoint `/api/*` dihapus/dimodifikasi | **Tidak ada** |
 | Cabang pemutar penuh di `/app/*` | `<DesktopOnlyGuard />` tetap ada |
 
+---
+
+## 21. Revisi 15 — Dengerin Desktop (Tauri v2) dan animasi framer-motion
+
+Revisi ini menghadirkan aplikasi desktop Dengerin berbasis **Tauri v2 (Rust)** dengan jendela frameless ala Discord, system tray, backend lokal yang otomatis hidup, titlebar kustom, dan animasi `framer-motion` yang halus. Web player lama **tidak dihapus**: `DesktopOnlyGuard`, cabang `/app/*`, dan saklar `VITE_ENABLE_WEB_PLAYER` di `src/App.tsx` tetap berfungsi persis seperti Revisi 14.
+
+### 21.1 Dependensi dan skrip
+
+| File | Perubahan |
+| --- | --- |
+| `package.json` | Menambah dependencies `@tauri-apps/api@^2.13.0` dan `framer-motion@^14.14.0`; devDependency `@tauri-apps/cli@^2.13.0`.Menambah skrip `backend:build` (esbuild bundling `server/standalone.ts` → `src-tauri/resources/backend/standalone.js`, target `node22`), `tauri:dev` (`tauri dev`), dan `tauri:build` (`tauri build`). Skrip `dev`, `build`, dan `preview` tidak diubah. |
+| `package-lock.json` | Diperbarui oleh npm saat memasang ketiga paket di atas; tidak ada perubahan manual. |
+| `vite.config.ts` | Menambah `build.rollupOptions.output.manualChunks` yang memisahkan `framer-motion`, `motion-dom`, dan `motion-utils` ke chunk `motion`. Hasil build tetap 0 warning dan chunk animasi terpisah dari logika aplikasi. |
+| `.gitignore` | Menambah `src-tauri/target/` untuk artefak Rust dan `src-tauri/resources/backend/` untuk backend hasil bundling. Backend dibangun ulang otomatis oleh `beforeDevCommand`/`beforeBuildCommand`, jadi tidak perlu disimpan di repo (dan tidak membawa nama internal pustaka pihak ketiga ke dalam pemeriksaan teks). |
+
+### 21.2 Proyek Tauri v2 — `src-tauri/`
+
+| File | Isi dan perilaku |
+| --- | --- |
+| `src-tauri/Cargo.toml` | Paket `dengerin-desktop`, edition 2021, library `dengerin_desktop_lib` (`staticlib`, `cdylib`, `rlib`), `tauri-build = "2"` pada build-dependencies, dan `tauri = { version = "2", features = ["tray-icon"] }`. Fitur `tray-icon` mengaktifkan API tray/menu desktop. |
+| `src-tauri/build.rs` | Memanggil `tauri_build::build()` agar konfigurasi, ikon, capabilities, dan resources tersemat saat kompilasi. |
+| `src-tauri/src/main.rs` | Entry point dengan `windows_subsystem = "windows"` pada build release (tanpa konsol hitam) yang memanggil `dengerin_desktop_lib::run()`. |
+| `src-tauri/src/lib.rs` | **Lifecycle desktop lengkap**: (1) `setup` mendaftarkan state `BackendProcess(Arc<Mutex<Option<Child>>>))`; (2) tray ikon memakai `default_window_icon`, tooltip `Dengerin`, klik kiri `show()` + `unminimize()` + `set_focus()`, menu klik kanan berisi **Buka Dengerin** dan **Keluar**; (3) `WindowEvent::CloseRequested` memanggil `api.prevent_close()` lalu `window.hide()` sehingga tombol tutup menyembunyikan ke tray; (4) `spawn_backend` mencari `resources/backend/standalone.js` (path resource terpasang atau path relatif saat dev) lalu menjalankan `node` dengan `stdin`/`stdout`/`stderr` = `null` dan `creation_flags(0x08000000)` (`CREATE_NO_WINDOW`) di Windows; (5) menu **Keluar** dan `RunEvent::ExitRequested` memanggil `kill()` + `wait()` pada child sebelum `app.exit(0)`. |
+| `src-tauri/tauri.conf.json` | `productName: "Dengerin"`, `identifier: "com.dengerin.desktop"`, `build.frontendDist: "../dist"`, `devUrl: "http://localhost:5173"`, `beforeDevCommand: "npm run backend:build && npm run dev"`, `beforeBuildCommand: "npm run build && npm run backend:build"`. Window `main`: `decorations: false`, `transparent: false`, `resizable: true`, `minWidth: 1024`, `minHeight: 680`, `width: 1280`, `height: 800`, `center: true`. Bundle aktif untuk `nsis` dan `msi`, memakai ikon Windows, dan menyertakan `resources/backend/*`. |
+| `src-tauri/capabilities/default.json` | Capability `default` untuk window `main` dengan tepat tujuh izin: `core:window:allow-minimize`, `core:window:allow-toggle-maximize`, `core:window:allow-close`, `core:window:allow-start-dragging`, `core:window:allow-hide`, `core:window:allow-show`, `core:window:allow-set-focus`. |
+| `src-tauri/icons/` | Ikon dihasilkan dari mark asli `public/dengerin-logo.svg` lewat `npx tauri icon`. Disimpan: `32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.ico`, dan `icon.png` (sumber ikon tray/default). Varian platform lain sengaja tidak disimpan karena target rilis yang diminta hanya Windows. |
+
+### 21.3 Backend lokal
+
+| File | Perubahan |
+| --- | --- |
+| `server/standalone.ts` **(baru)** | Pembungkus tipis yang memanggil `createApiMiddleware()` dari `api/_lib/musicApi.ts` (backend baru hasil Revisi 19, bukan `server/musicApi.ts` lama). Mendengar di `127.0.0.1:3001`, menambah header CORS untuk `localhost`, `127.0.0.1`, dan `tauri.localhost`, menangani `OPTIONS` dengan cepat, serta mengekspos header `Accept-Ranges`, `Content-Range`, `Content-Length`, dan `X-Dengerin-Audio` agar streaming/range tetap benar. Rute di luar `/api/*` mendapat JSON 404. |
+
+Analisis `npx tauri info` berhasil membaca konfigurasi dan menunjukkan `frontendDist: ../dist`, `devUrl: http://localhost:5173/`, `@tauri-apps/api 2.13.0`, dan `@tauri-apps/cli 2.13.0`. Uji asap backend dengan menjalankan bundle hasil `npm run backend:build` lalu meminta `GET /api/browse-categories?ids=charts` menghasilkan **HTTP 200**.
+
+### 21.4 Routing API khusus desktop
+
+| File | Perubahan |
+| --- | --- |
+| `src/app/lib/api.ts` | Menambah `isDesktopApp` (`'__TAURI_INTERNALS__' in window`), `API_BASE` (`http://127.0.0.1:3001` saat desktop, `''` saat web), dan helper `apiPath(path)`. `getJson` dan `postJson` kini memanggil `fetch(apiPath(path), ...)`. Semuafungsi API lain (`fetchHome`, `fetchSearch`, `fetchArtist`, `importSpotifyPlaylist`, `updateConnectSession`, dll.) otomatis mengikuti helper ini tanpa mengubah tanda tangan publiknya. |
+| `src/app/lib/artwork.ts` | `proxyImageUrl()` memakai `apiPath('/api/img?url=...')`, sehingga sampul Google tetap lewat proxy lokal di desktop dan lewat path relatif di web. |
+| `src/app/player/audioEngine.ts` | `sourceFor()` dan pre-warm `/api/stream` memakai `apiPath(...)`. Rantai crossfade Web Audio, EQ, dan logika retry tidak diubah. |
+| `src/app/pages/ConnectReceiverPage.tsx` | Sumber audio `/api/stream` pada halaman penerima Connect memakai `apiPath(...)`. |
+
+`src/App.tsx` dan `src/app/DesktopOnlyGuard.tsx` **tidak disentuh**. Deteksi `__TAURI_INTERNALS__`, `VITE_ENABLE_WEB_PLAYER === 'true'`, dan rute `<Route path="/app/*" element={<DesktopOnlyGuard />} />` masih persis seperti Revisi 14.
+
+### 21.5 Titlebar frameless khusus desktop
+
+| File | Perubahan |
+| --- | --- |
+| `src/app/components/DesktopTitleBar.tsx` **(baru)** | Merender `null` di luar desktop. Header `h-8 shrink-0` dengan latar `#0B0B0B`, **0 properti border**, dan `data-tauri-drag-region` pada area geser. Kiri: mark Dengerin 15 px + wordmark. Kanan: tombol Minimize, Maximize/Restore (dinamis dari `isMaximized()` dan `onResized()`), serta tombol tutup yang menyembunyikan jendela ke tray dengan hover merah lembut. Semua tombol memakai `motion.button` dengan `whileHover={{ scale: 1.04 }}` dan `whileTap={{ scale: 0.94 }}`, serta `data-tauri-drag-region="false"` + `onPointerDown stopPropagation` agar klik tidak dianggap drag. Modul `@tauri-apps/api/window` dimuat dinamis sehingga bundle web tidak menarik kode desktop. |
+| `src/app/components/AppIcons.tsx` | Menambah `MinimizeIcon` (garis horizontal) dan `RestoreIcon` (dua persegi bertumpuk) dengan stroke `1.85`, mengikuti kontrak ikon yang sudah ada. `CloseIcon` dan `MaximizeIcon` dipakai ulang tanpa perubahan. |
+| `src/app/AppPlayer.tsx` | `<DesktopTitleBar />` disisipkan sebelum `<TopBar />` di root `flex-col`. Struktur `h-dvh`, `flex-1 min-h-0`, tinggi sidebar/main/panel, dan `PlayerBar` tetap utuh; titlebar hanya mengambil 32 px dari tinggi tetap. |
+
+### 21.6 Animasi framer-motion
+
+| File | Perubahan |
+| --- | --- |
+| `src/app/lib/motion.ts` **(baru)** | Preset yang diminta: `SPRING_SNAPPY` (`420 / 32 / 0.7`), `SPRING_SMOOTH` (`280 / 28 / 0.9`), `SPRING_PANEL` (`320 / 34 / 0.85`). Juga `staggerContainer` (`staggerChildren: 0.025`, `delayChildren: 0.02`), `staggerItem`, `pageVariants` (fade + slideY `8px → 0px`), `panelVariants` (slideX spring), `panelViewVariants`, `trackSwapVariants` (crossfade + scale halus), `floatPlayVariants`, `cardVariants`, `cardHover`, dan `controlTap`. Semua varian hanya menyentuh `opacity` dan `transform`. |
+| `src/app/AppPlayer.tsx` | Seluruh shell dibungkus `<MotionConfig reducedMotion="user">`. Konten rute dibungkus `<AnimatePresence mode="wait" initial={false}>` dengan `key={location.pathname}` dan `pageVariants`. Panel kanan dibungkus `<AnimatePresence initial={false}>` dengan `panelVariants` (slide spring). `Routes location={location}` menjaga sinkronisasi transisi dengan router. |
+| `src/app/components/Sidebar.tsx` | Pill aktif pada filter koleksi (Playlist / Lagu Disukai / Artis) memakai `<motion.span layoutId="sidebar-nav-pill">` dengan `SPRING_SNAPPY`; teks berada di atas pill dengan `relative z-10`. |
+| `src/app/pages/HomePage.tsx` | Pill aktif Semua/Musik/Playlist memakai `layoutId="filter-tab-pill"`. Blok konten dibungkus `staggerContainer` dan tiap seksi (`QuickGrid`, `PlaylistCardRow`, `SectionRow`) memakai `staggerItem`, sehingga kartu masuk cepat dan berurutan. |
+| `src/app/components/Media.tsx` | `PlayCircle` menjadi `motion.button` dengan `controlTap`. Kartu di `SectionRow`, `PlaylistCardRow`, dan `QuickGrid` menjadi `motion.article`/`motion.div` dengan `cardVariants`, `whileHover="hover"` (`y: -3`, `scale: 1.015`), dan container `staggerContainer`. Tombol Play melayang tetap muncul halus lewat reveal `opacity`/`translate` yang sudah ada, kini didampingi micro-interaction motion. **`TrackTable` dan `TrackRow` tidak diubah**: baris virtualized tetap memakai CSS hover ringan dan posisi `translateY` dari `useVirtualRows`, tanpa `layout`/`AnimatePresence`/stagger. |
+| `src/app/pages/SearchPage.tsx` | `CategoryCard`, `PlaylistCard`, kartu artis, dan grid hasil memakai `cardVariants` + `whileHover="hover"` + `staggerContainer`. Baris lagu (`SongRows`) sengaja tetap ringan seperti tabel lagu. |
+| `src/app/pages/ArtistPage.tsx` | Kartu diskografi memakai `cardVariants`, `whileHover="hover"`, dan `staggerContainer`; transisi `transform`/`opacity` lama diganti preset bersama. |
+| `src/app/components/PlayerBar.tsx` | Play/Pause, Prev/Next, Shuffle, Repeat, Like, cover, dan tombol panel (info, lirik, antrean, Connect) menjadi `motion.button` dengan `whileHover={{ scale: 1.04 }}` dan `whileTap={{ scale: 0.94 }}` (`controlTap`). Cover + judul lagu dibungkus `<AnimatePresence mode="wait">` dengan `trackSwapVariants` dan `key={track?.id || 'empty'}`, menghasilkan crossfade + scale saat lagu berganti. |
+| `src/app/components/RightPanel.tsx` | Tombol header (ciutkan, opsi, tutup) memakai `controlTap`. Konten mode `info`/`queue`/`connect` dibungkus `<AnimatePresence mode="wait">` dengan `panelViewVariants` agar berpindah halus; slide masuk/keluar panel ditangani `AppPlayer`. |
+
+Semua animasi menghormati `prefers-reduced-motion: reduce` lewat dua lapis: `MotionConfig reducedMotion="user"` dan aturan media query yang sudah ada di `src/index.css`.
+
+### 21.7 Hasil verifikasi
+
+```text
+npm run build
+> tsc --noEmit && vite build
+
+✓ 558 modules transformed.
+✓ built in 1.93s
+```
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| Error TypeScript | **0** |
+| Warning Vite | **0** |
+| Properti `border` di `src/` | **0 kecocokan** |
+| Tiga terma terlarang (pola proyek, case-insensitive) pada kode aplikasi | **0 kecocokan** |
+| Guard `/app/*` dan `VITE_ENABLE_WEB_PLAYER` | **Utuh**, tidak ada perubahan pada `src/App.tsx` / `DesktopOnlyGuard.tsx` |
+| Backend lokal `127.0.0.1:3001` | **HTTP 200** pada `/api/browse-categories?ids=charts` |
+| Konfigurasi Tauri | `npx tauri info` membaca `tauri.conf.json` dengan benar |
+| `cargo check` | **Dilewati** — `rustc` dan `cargo` belum terpasang di mesin ini |
+
+Catatan toolchain: Visual Studio Build Tools 2026 sudah tersedia dan WebView2 terdeteksi, sehingga setelah Rust dipasang langkah berikutnya tinggal `cargo check` di `src-tauri/` lalu `npm run tauri:build`. Instalasi singkat: unduh `rustup-init.exe` dari `https://rustup.rs`, jalankan dengan opsi standar, tutup/buka terminal baru, lalu cek `rustc --version` dan `cargo --version`.
+
+Rilis `.exe` dibuat dengan:
+
+```powershell
+npm run tauri:build
+```
+
+### 21.8 Daftar lengkap berkas yang disentuh revisi ini
+
+**Baru:** `server/standalone.ts`, `src-tauri/Cargo.toml`, `src-tauri/build.rs`, `src-tauri/src/main.rs`, `src-tauri/src/lib.rs`, `src-tauri/tauri.conf.json`, `src-tauri/capabilities/default.json`, `src-tauri/icons/32x32.png`, `src-tauri/icons/128x128.png`, `src-tauri/icons/128x128@2x.png`, `src-tauri/icons/icon.ico`, `src-tauri/icons/icon.png`, `src/app/components/DesktopTitleBar.tsx`, `src/app/lib/motion.ts`.
+
+**Diubah:** `.gitignore`, `package.json`, `package-lock.json`, `vite.config.ts`, `src/app/AppPlayer.tsx`, `src/app/components/AppIcons.tsx`, `src/app/components/Media.tsx`, `src/app/components/PlayerBar.tsx`, `src/app/components/RightPanel.tsx`, `src/app/components/Sidebar.tsx`, `src/app/lib/api.ts`, `src/app/lib/artwork.ts`, `src/app/pages/ArtistPage.tsx`, `src/app/pages/ConnectReceiverPage.tsx`, `src/app/pages/HomePage.tsx`, `src/app/pages/SearchPage.tsx`, `src/app/player/audioEngine.ts`, dan laporan ini.
+
+**Tidak diubah:** `src/App.tsx`, `src/app/DesktopOnlyGuard.tsx`, `src/app/store/playerStore.ts`, endpoint di `api/_lib/musicApi.ts`, `index.html`, dan `DESIGN_RULES.md`.
+

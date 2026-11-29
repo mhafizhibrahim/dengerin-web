@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
 import { QRCodeSVG } from 'qrcode.react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import type { ApiArtistDetail, ApiTrack as Track, ConnectOutputTarget } from '../../../shared/types'
@@ -8,6 +9,7 @@ import { useLyrics } from '../hooks/useLyrics'
 import { useVirtualRows } from '../hooks/useVirtualRows'
 import { useArtworkColor } from '../lib/color'
 import { formatTime, qualityDetails } from '../lib/format'
+import { controlTap, panelViewVariants } from '../lib/motion'
 import { selectCurrentTrack, usePlayerStore } from '../store/playerStore'
 import {
   BluetoothIcon,
@@ -818,14 +820,15 @@ export default function RightPanel() {
       <div className="dengerin-scroll min-h-0 flex-1 overflow-y-auto">
         <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-2 bg-[#121212]/95 px-4 backdrop-blur-md">
           <div className="flex min-w-0 items-center gap-1.5">
-            <button
+            <motion.button
               type="button"
               aria-label="Ciutkan panel"
               onClick={closePanel}
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:bg-white/[0.08] hover:text-white"
+              {...controlTap}
             >
               <ChevronLeftIcon className="h-4 w-4" />
-            </button>
+            </motion.button>
             <div className="min-w-0">
               <p className="truncate text-[11px] font-bold uppercase tracking-[0.12em] text-muted">
                 {mode === 'connect' ? 'Sambung Perangkat' : mode === 'queue' ? 'Antrean' : 'Sedang Diputar'}
@@ -834,22 +837,24 @@ export default function RightPanel() {
             </div>
           </div>
           <div className="relative flex shrink-0 items-center gap-0.5">
-            <button
+            <motion.button
               type="button"
               aria-label="Opsi panel"
               onClick={() => setMoreOpen((value) => !value)}
               className="flex h-8 w-8 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:bg-white/[0.08] hover:text-white"
+              {...controlTap}
             >
               <MoreIcon className="h-4 w-4" />
-            </button>
-            <button
+            </motion.button>
+            <motion.button
               type="button"
               aria-label="Tutup panel"
               onClick={closePanel}
               className="flex h-8 w-8 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:bg-white/[0.08] hover:text-white"
+              {...controlTap}
             >
               <CloseIcon className="h-4 w-4" />
-            </button>
+            </motion.button>
             {moreOpen && (
               <div data-overlay="true" className="animate-pop-in absolute right-0 top-10 z-30 w-52 rounded-xl bg-[#282828] p-2 shadow-[0_18px_44px_rgba(0,0,0,0.65)]">
                 <button
@@ -871,9 +876,19 @@ export default function RightPanel() {
           </div>
         </header>
 
-        {mode === 'info' && <NowPlayingView track={track} />}
-        {mode === 'queue' && <QueueView />}
-        {mode === 'connect' && <ConnectView />}
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div
+            key={mode}
+            variants={panelViewVariants}
+            initial="initial"
+            animate="animate"
+            exit="exit"
+          >
+            {mode === 'info' && <NowPlayingView track={track} />}
+            {mode === 'queue' && <QueueView />}
+            {mode === 'connect' && <ConnectView />}
+          </motion.div>
+        </AnimatePresence>
       </div>
     </aside>
   )
