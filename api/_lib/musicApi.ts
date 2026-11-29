@@ -26,16 +26,16 @@ import type {
   YtmPlaylistResponse,
   YtmPlaylistSummary,
   YtmPlaylistTrack,
-} from '../shared/types.js'
+} from './types.js'
 import type { Types } from 'youtubei.js'
-import { BROWSE_CATEGORIES, findBrowseCategory, genreArtistsFor, type BrowseCategoryDefinition } from '../shared/browseCategories.js'
-import { MAX_PLAYLIST_TRACKS } from '../shared/types.js'
+import { BROWSE_CATEGORIES, findBrowseCategory, genreArtistsFor, type BrowseCategoryDefinition } from './browseCategories.js'
+import { MAX_PLAYLIST_TRACKS } from './types.js'
 
 type LooseItem = Record<string, any>
 
 const SEARCH_TTL = 5 * 60 * 1000
 const HOME_TTL = 15 * 60 * 1000
-const STREAM_TTL = 10 * 60 * 1000
+const STREAM_TTL = 30 * 60 * 1000
 const SPOTIFY_TTL = 30 * 60 * 1000
 const RESOLVE_TTL = 30 * 60 * 1000
 const BROWSE_TTL = 24 * 60 * 60 * 1000
@@ -48,8 +48,11 @@ const SPOTIFY_PAGE_LIMIT = 100
 const SPOTIFY_EXTRA_BUDGET_MS = 18_000
 /** Batas konkurensi pencarian upstream agar tidak memicu rate-limit. */
 const UPSTREAM_CONCURRENCY = 4
+/** Potongan awal kecil agar `canplay` cepat; potongan lanjutan tebal agar tidak stall. */
 const FIRST_CHUNK_BYTES = 256 * 1024
-const NEXT_CHUNK_BYTES = 512 * 1024
+const NEXT_CHUNK_BYTES = 2 * 1024 * 1024
+/** Googlevideo menolak rentang > ~1 MB; ini batas potongan pengaman. */
+const UPSTREAM_SEGMENT_BYTES = 512 * 1024
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/
 const SPOTIFY_ID = /^[A-Za-z0-9]{22}$/
 /** Host gambar yang diizinkan masuk proxy. Tidak ada akhiran domain bebas. */
@@ -90,15 +93,30 @@ const artistCache = new Map<string, { expiresAt: number; value: ApiArtistDetail 
 const resolvedStreamCache = new Map<string, StreamInfo & { url: string }>()
 const streamCache = new Map<string, StreamMetadata>()
 let homeCacheEntry: { expiresAt: number; value: HomeResponse } | null = null
-let clientPromise: Promise<Innertube> | null = null
 
 /**
- * Cache youtubei.js sengaja tidak persisten: UniversalCache(false) menulis
- * hanya ke direktori sementara sistem (os.tmpdir(), yaitu /tmp di Vercel).
- * UniversalCache(true) akan menulis ke node_modules/.cache dan dilarang pada
- * filesystem serverless yang bersifat read-only selain /tmp.
+ * `/tmp` adalah satu-satunya direktori writable pada runtime Vercel. Cache
+ * persisten dan janji sesi Innertube disimpan di `globalThis` supaya tetap
+ * hangat antar-invokasi di dalam container yang sama.
  */
-const youtubeCache = new UniversalCache(false)
+const YOUTUBE_CACHE_DIR = '/tmp/dengerin-yt-cache'
+
+interface InnertubeSingleton {
+  clientPromise: Promise<Innertube> | null
+  cache: UniversalCache
+}
+
+const globalForInnertube = globalThis as typeof globalThis & {
+  __dengerinInnertube?: InnertubeSingleton
+}
+
+const innertubeSingleton: InnertubeSingleton = globalForInnertube.__dengerinInnertube
+  ?? (globalForInnertube.__dengerinInnertube = {
+    clientPromise: null,
+    cache: new UniversalCache(true, YOUTUBE_CACHE_DIR),
+  })
+
+const youtubeCache = innertubeSingleton.cache
 
 type InnertubeConfig = NonNullable<Parameters<typeof Innertube.create>[0]>
 
@@ -210,46 +228,52 @@ function streamKey(id: string, quality: AudioQuality, codec: 'AAC' | 'Opus'): st
  * Membatasi aliran upstream tanpa mengumpulkan chunk ke Buffer. Berguna bila
  * sumber mengabaikan header Range dan mengirim seluruh file sebagai 200.
  */
+async function* readUpstreamSlice(
+  body: WebReadableStream<Uint8Array>,
+  skip: number,
+  limit: number,
+): AsyncGenerator<Uint8Array> {
+  const source = Readable.fromWeb(body)
+  let skipped = 0
+  let sent = 0
+  for await (const piece of source) {
+    const chunk = piece as Uint8Array
+    let offset = 0
+    if (skipped < skip) {
+      const needed = skip - skipped
+      if (chunk.length <= needed) {
+        skipped += chunk.length
+        continue
+      }
+      offset = needed
+      skipped = skip
+    }
+    if (sent >= limit) break
+    const size = Math.min(limit - sent, chunk.length - offset)
+    if (size > 0) {
+      yield chunk.subarray(offset, offset + size)
+      sent += size
+    }
+    if (sent >= limit) break
+  }
+}
+
 function sliceUpstreamBody(
   body: WebReadableStream<Uint8Array>,
   skip: number,
   limit: number,
 ): Readable {
-  const source = Readable.fromWeb(body)
-  return Readable.from((async function* () {
-    let skipped = 0
-    let sent = 0
-    for await (const piece of source) {
-      const chunk = piece as Uint8Array
-      let offset = 0
-      if (skipped < skip) {
-        const needed = skip - skipped
-        if (chunk.length <= needed) {
-          skipped += chunk.length
-          continue
-        }
-        offset = needed
-        skipped = skip
-      }
-      if (sent >= limit) break
-      const size = Math.min(limit - sent, chunk.length - offset)
-      if (size > 0) {
-        yield chunk.subarray(offset, offset + size)
-        sent += size
-      }
-      if (sent >= limit) break
-    }
-  })())
+  return Readable.from(readUpstreamSlice(body, skip, limit))
 }
 
 function getClient(): Promise<Innertube> {
-  if (!clientPromise) {
-    clientPromise = createClient().catch((error) => {
-      clientPromise = null
+  if (!innertubeSingleton.clientPromise) {
+    innertubeSingleton.clientPromise = createClient().catch((error) => {
+      innertubeSingleton.clientPromise = null
       throw error
     })
   }
-  return clientPromise
+  return innertubeSingleton.clientPromise
 }
 
 function asText(value: unknown): string {
@@ -1564,6 +1588,10 @@ async function resolveStream(id: string, quality: AudioQuality, force = false): 
   const cached = resolvedStreamCache.get(key)
   if (!force && cached && cached.expiresAt > Date.now()) return cached
 
+  // URL bertanda tangan cepat basi setelah dipakai beberapa rentang. Sesi baru
+  // diperlukan supaya metadata benar-benar memuat URL yang segar.
+  if (force) innertubeSingleton.clientPromise = null
+
   let lastError: unknown
   const clients: Types.InnerTubeClient[] = ['VISIONOS', 'ANDROID_VR', 'ANDROID', 'IOS', 'YTMUSIC', 'WEB']
   for (const name of clients) {
@@ -1576,7 +1604,12 @@ async function resolveStream(id: string, quality: AudioQuality, force = false): 
       if (!url) {
         const cipher = asText(format.signature_cipher || format.cipher)
         if (!cipher) continue
-        url = await format.decipher(client.session.player)
+        try {
+          url = await format.decipher(client.session.player)
+        } catch {
+          // Evaluator JavaScript tidak tersedia pada runtime serverless.
+          continue
+        }
       }
       if (!url) continue
 
@@ -1598,6 +1631,48 @@ async function resolveStream(id: string, quality: AudioQuality, force = false): 
       return metadata
     } catch (error) {
       lastError = error
+    }
+  }
+  // Sesi bisa kehilangan player setelah banyak permintaan. Coba sekali lagi
+  // dengan sesi baru sebelum menyerah.
+  if (innertubeSingleton.clientPromise) {
+    innertubeSingleton.clientPromise = null
+    for (const name of clients) {
+      try {
+        const client = await getClient()
+        const info = await client.getBasicInfo(id, { client: name })
+        const formats = (info.streaming_data?.adaptive_formats ?? []) as unknown as LooseItem[]
+        const format = pickFormat(formats, quality)
+        let url = asText(format.url)
+        if (!url) {
+          const cipher = asText(format.signature_cipher || format.cipher)
+          if (!cipher) continue
+          try {
+            url = await format.decipher(client.session.player)
+          } catch {
+            continue
+          }
+        }
+        if (!url) continue
+        const bitrate = Number(format.bitrate || 0)
+        const durationMs = Number(format.approx_duration_ms || 0)
+        const estimatedBytes = Number(format.content_length || 0)
+          || Math.round((bitrate / 8) * (durationMs / 1000))
+        const metadata: StreamInfo & { url: string } = {
+          url,
+          quality,
+          codec: /opus/i.test(String(format.mime_type)) ? 'Opus' : 'AAC',
+          mimeType: String(format.mime_type).split(';')[0] || 'audio/mp4',
+          bitrate,
+          estimatedBytes,
+          itag: Number(format.itag || 0),
+          expiresAt: Date.now() + STREAM_TTL,
+        }
+        resolvedStreamCache.set(key, metadata)
+        return metadata
+      } catch (error) {
+        lastError = error
+      }
     }
   }
   throw lastError instanceof Error ? lastError : new Error('Audio tidak tersedia')
@@ -1908,33 +1983,56 @@ async function stream(req: IncomingMessage, res: ServerResponse, url: URL): Prom
   let total = metadata.totalSize
   let end = Math.min(range.end, range.start + chunkBytes - 1, total - 1)
   let length = end - range.start + 1
-  const upstreamHeaders = { Range: `bytes=${range.start}-${end}` }
-
-  let upstream = await fetch(metadata.url, {
-    headers: upstreamHeaders,
+  const requestUpstream = (target: string, header: string) => fetch(target, {
+    headers: { Range: header },
     signal: AbortSignal.timeout(30_000),
   })
-  if (upstream.status !== 200 && upstream.status !== 206) {
-    await upstream.body?.cancel()
+  const isUpstreamOk = (response: Response) => response.status === 200 || response.status === 206
+
+  // Googlevideo menolak rentang besar pada sebagian offset. Turunkan ukuran
+  // secara bertahap sampai upstream menerima; klien tetap mendapat 206 yang
+  // sah dan akan meminta potongan berikutnya bila diperlukan.
+  const sizes = [...new Set([
+    Math.min(chunkBytes, end - range.start + 1),
+    UPSTREAM_SEGMENT_BYTES,
+    FIRST_CHUNK_BYTES,
+    128 * 1024,
+  ])].filter((size) => size > 0).sort((a, b) => b - a)
+  let upstream: Response | null = null
+  for (const size of sizes) {
+    const candidateEnd = Math.min(end, range.start + size - 1, total - 1)
+    const candidate = await requestUpstream(metadata.url, `bytes=${range.start}-${candidateEnd}`)
+    if (isUpstreamOk(candidate)) {
+      upstream = candidate
+      end = candidateEnd
+      break
+    }
+    await candidate.body?.cancel()
+  }
+
+  // Semua ukuran ditolak: URL mungkin sudah basi. Perbarui metadata sekali
+  // lalu ulangi potongan terkecil.
+  if (!upstream) {
     try {
       resolvedStreamCache.delete(`${id}:${quality}`)
       streamCache.delete(streamKey(id, quality, metadata.codec))
       metadata = await getStreamMetadata(id, quality, true)
-      upstream = await fetch(metadata.url, {
-        headers: upstreamHeaders,
-        signal: AbortSignal.timeout(30_000),
-      })
+      total = metadata.totalSize
+      end = Math.min(range.end, range.start + FIRST_CHUNK_BYTES - 1, total - 1)
+      upstream = await requestUpstream(metadata.url, `bytes=${range.start}-${end}`)
     } catch (error) {
       sendApiError(res, 502, error, 'Audio tidak tersedia', 'STREAM_UPSTREAM_FAILED')
       return
     }
   }
-  if (upstream.status !== 200 && upstream.status !== 206) {
+
+  if (!isUpstreamOk(upstream)) {
     await upstream.body?.cancel()
     sendJson(res, 502, { error: `Sumber audio merespons ${upstream.status}`, code: 'STREAM_UPSTREAM_STATUS' })
     return
   }
 
+  length = end - range.start + 1
   const upstreamTotal = Number((upstream.headers.get('content-range') ?? '').split('/').pop() ?? 0)
   if (Number.isFinite(upstreamTotal) && upstreamTotal > 0) {
     total = upstreamTotal

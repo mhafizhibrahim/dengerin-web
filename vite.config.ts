@@ -1,7 +1,7 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
-import { createApiMiddleware } from './server/musicApi'
+import { createApiMiddleware } from './api/_lib/musicApi'
 
 const api = {
   name: 'dengerin-api',

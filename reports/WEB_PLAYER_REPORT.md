@@ -1,9 +1,12 @@
 # Laporan Teknis — Spotify Desktop Parity Overhaul (Web Player)
 
-Tanggal: 30 November 2026  
-Versi: **Revisi 12** — Perbaikan build Vercel, skema `vercel.json` modern, dan ketahanan penuh Serverless Functions.  
-Lingkup: modul `/app/*`, rute `/connect`, API impor/resolve/stream/connect-session/img, konfigurasi `vercel.json`, dan aset visual pendukung.  
-Catatan: §1–§14 adalah riwayat Revisi 1–10. **§15–§17 adalah catatan Revisi 11 dan perbaikan HTTP 500; §18 adalah catatan Revisi 12 yang menggantikan bagian lama yang bertentangan.**
+Tanggal: 30 November 2026
+
+Versi: **Revisi 13** — Perbaikan resolusi ESM di Vercel dan penghapusan jeda/tersendat audio.
+
+Lingkup: modul `/app/*`, rute `/connect`, API impor/resolve/stream/connect-session/img, konfigurasi `vercel.json`, dan aset visual pendukung.
+
+Catatan: §1–§14 adalah riwayat Revisi 1–10. §15–§17 adalah catatan Revisi 11 dan perbaikan HTTP 500; §18 adalah catatan Revisi 12. **§19 adalah catatan Revisi 13 dan menggantikan bagian lama yang bertentangan, terutama lokasi `server/musicApi.ts`, TTL 10 menit, potongan lanjutan 512 KB, dan `UniversalCache(false)`.**
 
 ---
 
@@ -1766,4 +1769,183 @@ Status GitHub berubah dari `pending` menjadi `success`; dengan demikian build de
 | `/app/` | 200 | Pemutar desktop dirender melalui rewrite SPA. |
 
 Tidak ada satu pun path yang menghasilkan HTTP 500. Status 400 dan 404 yang muncul berasal dari validasi parameter atau sesi yang memang tidak ditemukan, dan semuanya membawa badan JSON terstruktur dengan `code`.
+
+---
+
+## 19. Revisi 13 — Resolusi ESM di `api/_lib` dan Penghapusan Jeda Audio (30 November 2026)
+
+Revisi 13 menutup dua masalah produksi sekaligus:
+
+1. `Error [ERR_MODULE_NOT_FOUND]: Cannot find module '/var/task/server/musicApi' imported from /var/task/api/connect-session.js` pada Vercel.
+2. Audio yang berhenti sejenak/tersendat setelah beberapa detik saat diputar di Vercel, termasuk saat pergantian lagu.
+
+Bagian ini adalah **keadaan akhir**. Apabila §6, §17, atau §18 menyebut jalur dan nilai lama, gunakan nilai pada §19 ini.
+
+### 19.1 Akar masalah `ERR_MODULE_NOT_FOUND`
+
+Sebelum revisi ini, kesebelas wrapper `api/*.ts` mengimpor `../server/musicApi.js`, sementara backend berada di `server/musicApi.ts`. Saat Vercel mengompilasi setiap handler sebagai unit ESM mandiri, berkas di luar direktori `api/` tidak ikut ter-bundle sehingga Node gagal melakukan resolusi pada cold start. `vite.config.ts` juga masih mengarah ke `./server/musicApi`, jadi perilaku dev dan produksi bisa berbeda.
+
+Perbaikan yang dipakai:
+
+| File | Keadaan akhir |
+| --- | --- |
+| `api/_lib/musicApi.ts` | Backend tunggal; hasil pemindahan `server/musicApi.ts`. File lama dihapus. |
+| `api/_lib/types.ts` | Salinan lokal tipe runtime yang dipakai backend API. `shared/types.ts` tetap dipakai frontend. |
+| `api/_lib/browseCategories.ts` | Salinan lokal kategori runtime yang dipakai backend API. `shared/browseCategories.ts` tetap dipakai frontend. |
+| `api/*.ts` | Kesebelas wrapper kini memakai `import { handleApiRequest } from './_lib/musicApi.js'`. |
+| `vite.config.ts` | Middleware dev/preview memakai `createApiMiddleware` dari `./api/_lib/musicApi`. |
+| `tsconfig.json` | `include` mencakup `src`, `api`, `shared`, dan `vite.config.ts`. |
+
+Konsekuensi penting: **tidak ada satu pun berkas di `api/` yang mengimpor relatif ke luar `api/`**, dan setiap import relatif di `api/**/*.ts` memakai ekstensi `.js` lengkap. Contohnya `./types.js`, `./browseCategories.js`, dan `./_lib/musicApi.js`. Ini membuat hasil kompilasi ESM dapat diimpor langsung oleh Node tanpa bergantung pada resolusi ekstensi bundler.
+
+`vercel.json` tetap bersih dan tidak diubah lagi:
+
+```json
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/**/*.ts": {
+      "maxDuration": 30
+    }
+  },
+  "rewrites": [
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
+  ]
+}
+```
+
+Tidak ada `builds`, `headers`, atau `includeFiles` yang bercampur dengan `rewrites`.
+
+### 19.2 Cache Innertube dan metadata stream
+
+`api/_lib/musicApi.ts` memakai singleton pada `globalThis`:
+
+```ts
+const YOUTUBE_CACHE_DIR = '/tmp/dengerin-yt-cache'
+
+const globalForInnertube = globalThis as typeof globalThis & {
+  __dengerinInnertube?: InnertubeSingleton
+}
+
+const innertubeSingleton = globalForInnertube.__dengerinInnertube
+  ?? (globalForInnertube.__dengerinInnertube = {
+    clientPromise: null,
+    cache: new UniversalCache(true, YOUTUBE_CACHE_DIR),
+  })
+```
+
+- `UniversalCache(true, '/tmp/dengerin-yt-cache')` menyimpan cache pada direktori yang memang writable di runtime serverless. Tidak ada penulisan ke direktori proyek atau `node_modules/.cache`.
+- `clientPromise` dan instance cache bertahan di dalam container yang sama antar-invokasi.
+- `STREAM_TTL` dinaikkan dari 10 menit menjadi **30 menit** (`30 * 60 * 1000`) untuk `resolvedStreamCache` maupun `streamCache`.
+- Bila URL bertanda tangan mulai ditolak, `getStreamMetadata(..., true)` memanggil `resolveStream(..., true)`. Pada jalur `force` ini, `clientPromise` dikosongkan lebih awal supaya sesi benar-benar baru, bukan sekadar membaca metadata lama dari cache.
+- `format.decipher(...)` dibungkus `try/catch`. Jika evaluator JavaScript tidak tersedia di runtime, client berikutnya dicoba tanpa menggagalkan seluruh resolusi.
+- Urutan client audio tetap `VISIONOS → ANDROID_VR → ANDROID → IOS → YTMUSIC → WEB`, dengan satu percobaan ulang memakai sesi baru sebelum menyerah.
+
+### 19.3 Kebijakan potongan audio `Range`
+
+Konstanta akhir:
+
+```ts
+const FIRST_CHUNK_BYTES = 256 * 1024
+const NEXT_CHUNK_BYTES = 2 * 1024 * 1024
+const UPSTREAM_SEGMENT_BYTES = 512 * 1024
+```
+
+Alur `/api/stream?id=...&quality=...`:
+
+1. `Range: bytes=0-` meminta **256 KB** (`bytes 0-262143`) dari upstream.
+2. `Range: bytes=<start>-` dengan `start > 0` merencanakan hingga **2 MB**, tetapi googlevideo menolak rentang besar pada sebagian offset. Handler mencoba ukuran secara menurun: ukuran rencana → 512 KB → 256 KB → 128 KB, lalu memakai ukuran pertama yang diterima upstream.
+3. Bila semua ukuran ditolak, metadata dihapus dari cache, URL disegarkan dengan sesi baru, lalu potongan 256 KB dicoba ulang sekali.
+4. Respons tetap `206 Partial Content`, `Accept-Ranges: bytes`, `Content-Range`, dan `Content-Length` yang sesuai dengan potongan yang benar-benar dikirim. Total ukuran diambil dari `Content-Range` upstream bila tersedia.
+5. Hanya byte yang diminta yang di-pipe ke klien lewat `Readable.fromWeb(...).pipe(res)`; byte audio tidak disimpan di memori. Permintaan `HEAD` membatalkan badan upstream sebelum mengakhiri respons.
+
+Ini menggantikan catatan lama yang menyebut potongan lanjutan tetap 512 KB. 512 KB kini hanyalah **tangga fallback**, bukan batas akhir.
+
+### 19.4 Pre-warm lagu berikutnya dan anti-stall pemutar
+
+`src/app/player/audioEngine.ts` mendapat perilaku berikut:
+
+- `audio.preload = 'auto'` dan `partner.preload = 'auto'`.
+- `PREWARM_LEAD_SECONDS = 25`. Saat sisa waktu lagu mencapai 25 detik, pemutar memanggil `/api/stream?id=<nextVideoId>&quality=<quality>&warm=1`. Endpoint ini hanya menyiapkan metadata/URL stream di cache dan mengembalikan JSON `200`; tidak mengirim byte audio. Pre-warm tidak lagi digate oleh `state.preResolve`.
+- Event `waiting` hanya menyalakan indikator buffering. Event `stalled` menjadwalkan retry sumber. Keduanya **tidak pernah** menulis `isPlaying = false`, sehingga niat putar pengguna tetap menjadi sumber kebenaran.
+- `canplay`, `progress`, dan `playing` memanggil `resumeIntendedPlayback()`. Bila store masih `isPlaying === true` tetapi elemen audio sedang `paused` atau `ended`, `safePlay()` dijalankan otomatis.
+- `safePlay()` memiliki dedupe `playPending` agar `play()` tidak bertumpuk; penanda ini dibersihkan saat pergantian lagu, pause, load, dan retry.
+- `ensureContext(true)` dipanggil pada `play`, `playing`, dan seek. `AudioContext` yang ditangguhkan browser saat halaman di latar belakang karenanya di-resume sebelum pemutaran dilanjutkan.
+
+Kombinasi ini menghilangkan dua penyebab jeda: resolve lagu berikutnya yang baru berjalan saat lagu habis, dan elemen audio yang tetap `paused` setelah buffer pulih walaupun state pemutar masih meminta putar.
+
+### 19.5 Hasil verifikasi akhir
+
+Build produksi:
+
+```powershell
+npm run build
+```
+
+Hasil terakhir:
+
+```text
+> dengerin-web@0.1.0 build
+> tsc --noEmit && vite build
+
+✓ 121 modules transformed.
+dist/index.html                    1.37 kB │ gzip:   0.61 kB
+dist/assets/AppPlayer-CWyfAEqB.css  1.98 kB │ gzip:   0.57 kB
+dist/assets/index-BSWKkNb4.css     73.36 kB │ gzip:  12.28 kB
+dist/assets/AppPlayer-Da3eQ1LC.js 157.04 kB │ gzip:  39.31 kB
+dist/assets/index-CYtFSJEZ.js     402.55 kB │ gzip: 123.20 kB
+✓ built in 1.23s
+```
+
+**0 error TypeScript, 0 warning Vite.**
+
+Uji resolusi ESM nyata memakai kompilasi berkas `api/**/*.ts` ke format ESM Node, lalu mengimpor dan memanggil kesebelas handler dengan `IncomingMessage`/`ServerResponse` tiruan serta `fetch` yang sengaja dilempar error:
+
+```powershell
+npx esbuild api/*.ts api/_lib/*.ts --format=esm --platform=node --target=node22 --outdir=.esm-test --outbase=api --log-level=error
+node .esm-test/run.mjs
+```
+
+```text
+SUMMARY total=11 module_errors=0 failed=0
+```
+
+`console.error` yang muncul selama uji berasal dari `fetch` tiruan yang memang dilempar untuk memicu jalur fallback; bukan kegagalan handler.
+
+Uji `Range` terhadap server dev lokal (`http://127.0.0.1:5185`) dengan video `lB8ASupNtlw`, kualitas `standard`:
+
+| Permintaan | Status | `Content-Range` | `Content-Length` | Byte diterima |
+| --- | --- | --- | --- | --- |
+| `Range: bytes=0-` | `206` | `bytes 0-262143/3825574` | `262144` | 262.144 |
+| `Range: bytes=262144-` | `206` | `bytes 262144-786431/3825574` | `524288` | 524.288 |
+| `Range: bytes=786432-` | `206` | `bytes 786432-1048575/3825574` | `262144` | 262.144 |
+| `warm=1` | `200` | JSON metadata stream | — | — |
+
+Semua potongan audio membawa header `X-Dengerin-Audio: aac-131`.
+
+Pemeriksaan aturan akhir:
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `border` di `src/` | **0 kecocokan** |
+| Terma terlarang pada kode aplikasi | **0 kecocokan** |
+| `<Route path="/app/*" element={<DesktopOnlyGuard />} />` di `src/App.tsx` | Utuh |
+| Atribut tooltip bawaan pada elemen DOM (`<div|button|a|span|… title=`) | **0 kecocokan**; prop `title` pada komponen React bukan atribut DOM |
+| Import relatif di `api/**/*.ts` | Semua berakhiran `.js`; tidak ada yang keluar dari `api/` |
+| `vercel.json` | `$schema`, satu `functions`, satu `rewrites`; tanpa `builds`/`headers`/`includeFiles` |
+
+Artefak `.esm-test/` dihapus setelah uji selesai, sehingga tidak ikut masuk ke repositori.
+
+### 19.6 Nilai lama yang diganti
+
+| Nilai lama (§6/§17/§18) | Nilai akhir (§19) |
+| --- | --- |
+| Backend di `server/musicApi.ts` | `api/_lib/musicApi.ts` |
+| Wrapper mengimpor `../server/musicApi.js` | `./_lib/musicApi.js` |
+| `shared/types.ts` dan `shared/browseCategories.ts` diimpor langsung backend | Disalin ke `api/_lib/types.ts` dan `api/_lib/browseCategories.ts` |
+| `STREAM_TTL` 10 menit | 30 menit |
+| Cache `UniversalCache(false)` | `new UniversalCache(true, '/tmp/dengerin-yt-cache')` dengan singleton di `globalThis` |
+| Potongan lanjutan tetap 512 KB | Rencana 2 MB dengan fallback 512 KB → 256 KB → 128 KB |
+| Pre-warm bergantung pada `state.preResolve` | Pre-warm otomatis pada sisa 25 detik |
+| `waiting`/`stalled` bisa mengubah status putar | Status putar tidak diubah; auto-resume dari `canplay`/`progress`/`playing` |
 
