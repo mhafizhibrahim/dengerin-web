@@ -48,11 +48,10 @@ const SPOTIFY_PAGE_LIMIT = 100
 const SPOTIFY_EXTRA_BUDGET_MS = 18_000
 /** Batas konkurensi pencarian upstream agar tidak memicu rate-limit. */
 const UPSTREAM_CONCURRENCY = 4
-/** Potongan awal kecil agar `canplay` cepat; potongan lanjutan tebal agar tidak stall. */
+/** Potongan awal kecil agar `canplay` cepat. */
 const FIRST_CHUNK_BYTES = 256 * 1024
-const NEXT_CHUNK_BYTES = 2 * 1024 * 1024
-/** Googlevideo menolak rentang > ~1 MB; ini batas potongan pengaman. */
-const UPSTREAM_SEGMENT_BYTES = 512 * 1024
+/** Googlevideo menolak rentang > ~1 MB; 512 KB adalah batas aman lanjutan. */
+const NEXT_CHUNK_BYTES = 512 * 1024
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/
 const SPOTIFY_ID = /^[A-Za-z0-9]{22}$/
 /** Host gambar yang diizinkan masuk proxy. Tidak ada akhiran domain bebas. */
@@ -92,6 +91,8 @@ const resolveCache = new Map<string, { expiresAt: number; value: ResolvedTrack }
 const artistCache = new Map<string, { expiresAt: number; value: ApiArtistDetail }>()
 const resolvedStreamCache = new Map<string, StreamInfo & { url: string }>()
 const streamCache = new Map<string, StreamMetadata>()
+/** Ukuran potongan terakhir yang diterima hulu, dipakai untuk menghindari probe gagal. */
+const upstreamChunkHints = new Map<string, { bytes: number; expiresAt: number }>()
 let homeCacheEntry: { expiresAt: number; value: HomeResponse } | null = null
 
 /**
@@ -1932,6 +1933,14 @@ function toStreamMetadata(
   return value
 }
 
+function rememberChunkHint(key: string, bytes: number): void {
+  upstreamChunkHints.set(key, { bytes, expiresAt: Date.now() + STREAM_TTL })
+  if (upstreamChunkHints.size > 120) {
+    const oldest = upstreamChunkHints.keys().next().value
+    if (oldest) upstreamChunkHints.delete(oldest)
+  }
+}
+
 async function getStreamMetadata(id: string, quality: AudioQuality, force = false): Promise<StreamMetadata> {
   const resolved = await resolveStream(id, quality, force)
   return toStreamMetadata(id, quality, resolved, force)
@@ -1979,7 +1988,12 @@ async function stream(req: IncomingMessage, res: ServerResponse, url: URL): Prom
     return
   }
 
+  const chunkHintKey = `${id}:${quality}`
+  const chunkHint = upstreamChunkHints.get(chunkHintKey)
   const chunkBytes = range.start === 0 ? FIRST_CHUNK_BYTES : NEXT_CHUNK_BYTES
+  const preferredBytes = chunkHint && chunkHint.expiresAt > Date.now()
+    ? Math.min(chunkHint.bytes, chunkBytes)
+    : chunkBytes
   let total = metadata.totalSize
   let end = Math.min(range.end, range.start + chunkBytes - 1, total - 1)
   let length = end - range.start + 1
@@ -1989,15 +2003,17 @@ async function stream(req: IncomingMessage, res: ServerResponse, url: URL): Prom
   })
   const isUpstreamOk = (response: Response) => response.status === 200 || response.status === 206
 
-  // Googlevideo menolak rentang besar pada sebagian offset. Turunkan ukuran
-  // secara bertahap sampai upstream menerima; klien tetap mendapat 206 yang
-  // sah dan akan meminta potongan berikutnya bila diperlukan.
+  // Googlevideo menolak rentang besar pada sebagian offset. Ukuran yang sudah
+  // diterima sebelumnya dicoba lebih dulu supaya tidak ada probe gagal tiap
+  // potongan. Klien tetap mendapat 206 yang sah dan meminta potongan berikutnya
+  // bila diperlukan.
+  const remainingBytes = end - range.start + 1
   const sizes = [...new Set([
-    Math.min(chunkBytes, end - range.start + 1),
-    UPSTREAM_SEGMENT_BYTES,
+    Math.min(preferredBytes, remainingBytes),
+    Math.min(chunkBytes, remainingBytes),
     FIRST_CHUNK_BYTES,
     128 * 1024,
-  ])].filter((size) => size > 0).sort((a, b) => b - a)
+  ])].filter((size) => size > 0 && size <= chunkBytes)
   let upstream: Response | null = null
   for (const size of sizes) {
     const candidateEnd = Math.min(end, range.start + size - 1, total - 1)
@@ -2005,6 +2021,7 @@ async function stream(req: IncomingMessage, res: ServerResponse, url: URL): Prom
     if (isUpstreamOk(candidate)) {
       upstream = candidate
       end = candidateEnd
+      if (range.start > 0) rememberChunkHint(chunkHintKey, size)
       break
     }
     await candidate.body?.cancel()
@@ -2031,6 +2048,7 @@ async function stream(req: IncomingMessage, res: ServerResponse, url: URL): Prom
     sendJson(res, 502, { error: `Sumber audio merespons ${upstream.status}`, code: 'STREAM_UPSTREAM_STATUS' })
     return
   }
+  if (range.start > 0) rememberChunkHint(chunkHintKey, end - range.start + 1)
 
   length = end - range.start + 1
   const upstreamTotal = Number((upstream.headers.get('content-range') ?? '').split('/').pop() ?? 0)

@@ -20,6 +20,8 @@ interface Crossfade {
 }
 
 const RETRY_DELAYS = [500, 1500, 3000]
+/** `stalled` singkat adalah bagian dari buffering, bukan kegagalan stream. */
+const STALLED_WATCHDOG_MS = 4000
 const SLEEP_FADE_MS = 8000
 /** Metadata lagu berikutnya disiapkan lebih awal agar pergantian lagu tidak menunggu resolve. */
 const PREWARM_LEAD_SECONDS = 25
@@ -42,6 +44,7 @@ class AudioEngine {
   private token = 0
   private retryCount = 0
   private retryTimer: number | null = null
+  private stalledTimer: number | null = null
   private resumeAt = 0
   private warmed = new Set<string>()
   private recordedHistory = new Set<string>()
@@ -215,12 +218,14 @@ class AudioEngine {
     }
     const onCanPlay = () => {
       if (element !== this.audio) return
+      this.clearStalledTimer()
       const duration = Number.isFinite(element.duration) ? element.duration : 0
       if (duration > 0) this.applyResume(duration, element)
       this.resumeIntendedPlayback(element)
     }
     const onProgress = () => {
       if (element !== this.audio) return
+      this.clearStalledTimer()
       this.publishBuffered(element)
       this.resumeIntendedPlayback(element)
     }
@@ -234,6 +239,7 @@ class AudioEngine {
     }
     const onPlaying = () => {
       if (element !== this.audio) return
+      this.clearStalledTimer()
       this.ensureContext(true)
       this.retryCount = 0
       usePlayerStore.getState().setLoading(false)
@@ -243,19 +249,26 @@ class AudioEngine {
     }
     const onWaiting = () => {
       // Hanya indikator buffer. isPlaying tetap menjadi niat pengguna.
-      if (element === this.audio) usePlayerStore.getState().setLoading(true)
+      if (element !== this.audio) return
+      usePlayerStore.getState().setLoading(true)
+      this.armStalledWatchdog(element)
     }
     const onStalled = () => {
-      // Coba ulang sumber tanpa mengubah isPlaying; auto-resume berikutnya
-      // dijalankan dari canplay/progress bila browser menghentikan elemen.
-      if (element === this.audio) this.scheduleRetry()
+      // `stalled` wajar saat browser menunggu potongan Range berikutnya.
+      // Memuat ulang src di sini yang menyebabkan suara patah-patah.
+      if (element !== this.audio) return
+      usePlayerStore.getState().setLoading(true)
+      this.armStalledWatchdog(element)
     }
     const onError = () => {
       if (this.transition?.to === element) {
         this.cancelCrossfade()
         return
       }
-      if (element === this.audio && element.currentSrc) this.scheduleRetry()
+      if (element === this.audio && element.currentSrc) {
+        this.clearStalledTimer()
+        this.scheduleRetry()
+      }
     }
     const onEnded = () => {
       if (element !== this.audio) return
@@ -291,6 +304,7 @@ class AudioEngine {
       element.removeEventListener('stalled', onStalled)
       element.removeEventListener('error', onError)
       element.removeEventListener('ended', onEnded)
+      this.clearStalledTimer()
       this.bound.delete(element)
     })
   }
@@ -550,6 +564,7 @@ class AudioEngine {
     this.playPending = null
     if (this.retryTimer !== null) window.clearTimeout(this.retryTimer)
     this.retryTimer = null
+    this.clearStalledTimer()
     this.retryCount = 0
     const id = this.mediaId(track)
     const loadKey = track && id ? `${track.id}:${id}:${quality}` : ''
@@ -730,7 +745,39 @@ class AudioEngine {
     }
   }
 
+  private clearStalledTimer(): void {
+    if (this.stalledTimer === null) return
+    window.clearTimeout(this.stalledTimer)
+    this.stalledTimer = null
+  }
+
+  private hasBufferedAhead(element: HTMLAudioElement): boolean {
+    const target = element.currentTime + 0.5
+    for (let index = 0; index < element.buffered.length; index += 1) {
+      if (element.buffered.start(index) <= target && element.buffered.end(index) > target) {
+        return true
+      }
+    }
+    return false
+  }
+
+  /**
+   * Hanya bereaksi bila buffer benar-benar habis beberapa detik. `stalled` yang
+   * singkat dibiarkan selesai dengan sendirinya supaya tidak ada jeda audio.
+   */
+  private armStalledWatchdog(element: HTMLAudioElement): void {
+    if (element !== this.audio || this.stalledTimer !== null) return
+    this.stalledTimer = window.setTimeout(() => {
+      this.stalledTimer = null
+      const audio = this.audio
+      if (!audio || !usePlayerStore.getState().isPlaying) return
+      if (audio.readyState >= 3 || this.hasBufferedAhead(audio)) return
+      this.scheduleRetry()
+    }, STALLED_WATCHDOG_MS)
+  }
+
   private scheduleRetry(): void {
+    this.clearStalledTimer()
     if (this.retryTimer !== null || this.retryCount >= RETRY_DELAYS.length) {
       usePlayerStore.getState().setLoading(false)
       return

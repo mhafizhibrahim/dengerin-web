@@ -2278,3 +2278,55 @@ Catatan operasional: salinan pertama ke `release/Dengerin.exe` sempat gagal deng
 
 Perbaikan ini hanya menyentuh permintaan CORS pada elemen audio. Tidak ada perubahan pada backend, CSP, routing, atau perilaku web/Vercel.
 
+---
+
+## 24. Streaming desktop tanpa jeda antar potongan (30 November 2026)
+
+### 24.1 Tujuan dan penyebab
+
+Playback di aplikasi desktop masih terasa pause–buffer–patah meskipun suara sudah kembali setelah §23. Web sekarang menampilkan Coming Soon, jadi yang dijadikan patokan adalah perilaku lokal sebelum rute `/app/*` disembunyikan, bukan UI web yang sedang aktif.
+
+Tiga penyebab ditemukan:
+
+1. Event `stalled` dianggap kegagalan. Setiap kali browser menunggu potongan `Range` berikutnya, `scheduleRetry()` langsung menjalankan `pause()` → hapus `src` → `load()` → pasang `src` lagi. Tindakan itulah yang menghasilkan jeda yang terdengar.
+2. Untuk range lanjutan, backend mengirim percobaan 2 MB lebih dulu. Googlevideo biasanya menolak ukuran itu, sehingga setiap potongan membayar satu round trip gagal sebelum akhirnya memakai 512 KB.
+3. Server lokal memakai `keepAliveTimeout` bawaan 5 detik, sehingga koneksi antarpermintaan potongan mudah terputus dan dibuka ulang.
+
+### 24.2 Perubahan kode
+
+| Berkas | Isi dan perilaku |
+| --- | --- |
+| `src/app/player/audioEngine.ts` | Menambah `STALLED_WATCHDOG_MS = 4000`, `stalledTimer`, `clearStalledTimer()`, `hasBufferedAhead()`, dan `armStalledWatchdog()`. Event `waiting`/`stalled` kini hanya menyalakan indikator buffer dan memasang pengawas 4 detik; tidak lagi membuang `src`. `canplay`, `progress`, `playing`, `error`, `load()`, dan cleanup membersihkan pengawas. Retry sungguhan tetap terjadi pada `error`, atau bila setelah 4 detik `readyState < 3` dan tidak ada buffer di depan posisi putar. Atribut `crossOrigin = 'anonymous'` dari §23 tetap dipertahankan. |
+| `api/_lib/musicApi.ts` | `NEXT_CHUNK_BYTES` diturunkan dari 2 MB menjadi **512 KB**; konstanta `UPSTREAM_SEGMENT_BYTES` dihapus karena tidak lagi dipakai. Ditambah `upstreamChunkHints` (maksimal 120 entri, TTL 30 menit) untuk menyimpan ukuran potongan terakhir yang diterima hulu. Urutan percobaan sekarang: ukuran tersimpan → ukuran rencana → 256 KB → 128 KB. Hint hanya disimpan untuk `range.start > 0`, supaya potongan awal 256 KB tidak menurunkan ukuran semua potongan berikutnya. Jika semua ukuran ditolak, alur lama tetap berlaku: hapus cache metadata, perbarui URL dengan sesi baru, lalu coba 256 KB sekali. |
+| `server/standalone.ts` | Menetapkan `server.keepAliveTimeout = 65_000` dan `server.headersTimeout = 70_000`, sehingga beberapa permintaan `Range` berurutan memakai koneksi yang sama. Header CORS dan eksposur header range tidak berubah. |
+
+### 24.3 Hasil verifikasi
+
+```text
+npm run build
+✓ 558 modules transformed.
+✓ built in 1.85–2.22s
+```
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| Error TypeScript / warning Vite | **0 / 0** |
+| Grep `\bborder\b` di `src/` | **0 temuan** |
+| Grep istilah terlarang di `src/`, `api/`, `server/`, `shared/`, `index.html` | **0 temuan** |
+| `cargo check` | `Finished dev profile ... in 2.06s`, **0 error** |
+| `npm run tauri:build` | Berhasil; `release/Dengerin.exe` dan `release/Dengerin-setup.exe` diperbarui |
+| Instalasi ulang NSIS | Kode keluar **0**; backend otomatis hidup dari `%LOCALAPPDATA%\Dengerin\resources\backend\standalone.mjs` |
+| `GET /health` | **200**, `{"ok":true,"service":"dengerin-backend"}` |
+| `warm=1` pada lagu uji `dQw4w9WgXcQ` | **200** dalam **0,086 s** |
+| `Range: bytes=0-262143` | **206**, 262.144 byte, **0,405 s** |
+| `Range: bytes=262144-786431` | **206**, 524.288 byte, **0,645 s** — tidak ada lagi probe 2 MB yang gagal |
+| `Range: bytes=786432-1048575` | **206**, 262.144 byte, `Content-Range` sesuai, `Access-Control-Allow-Origin: http://tauri.localhost`, `Keep-Alive: timeout=65` |
+
+Bila hulu menolak rentang pada offset tertentu, backend tetap melakukan refresh URL sekali seperti sebelumnya dan mengembalikan `{ error, code }` terstruktur. Perubahan ini hanya menyentuh penanganan jeda buffering di desktop; guard `/app/*`, `VITE_ENABLE_WEB_PLAYER`, Coming Soon, CSP, dan konfigurasi Vercel tidak diubah.
+
+### 24.4 Berkas yang disentuh
+
+**Diubah:** `src/app/player/audioEngine.ts`, `api/_lib/musicApi.ts`, `server/standalone.ts`, dan laporan ini.
+
+**Tidak diubah:** `src/App.tsx`, `src/app/DesktopOnlyGuard.tsx`, `src-tauri/src/lib.rs`, `src-tauri/tauri.conf.json`, serta seluruh berkas `api/*.ts` dan `vercel.json`.
+

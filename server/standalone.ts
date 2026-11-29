@@ -47,6 +47,10 @@ const server = createServer((req, res) => {
   })
 })
 
+// Potongan audio berikutnya memakai koneksi yang sama; kurangi jeda antar Range.
+server.keepAliveTimeout = 65_000
+server.headersTimeout = 70_000
+
 server.listen(PORT, HOST, () => {
   console.log(`[dengerin] backend lokal aktif di http://${HOST}:${PORT}`)
 })
