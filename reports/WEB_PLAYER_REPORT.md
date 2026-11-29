@@ -2241,3 +2241,40 @@ Lagu uji memakai `id=lB8ASupNtlw` dan `quality=standard`, sama dengan lagu uji p
 
 Artefak di `release/` sengaja tidak di-commit. Jalankan `npm run tauri:build` untuk membangkitkan ulang `Dengerin.exe` dan `Dengerin-setup.exe` dari sumber terbaru.
 
+---
+
+## 23. Perbaikan suara senyap pada Web Audio desktop (30 November 2026)
+
+### 23.1 Penyebab
+
+Backend lokal sudah terbukti mengirim `HTTP 206` dengan header range yang benar, tetapi aplikasi desktop tetap senyap. Akar masalahnya ada di sisi Web Audio:
+
+- Halaman aplikasi berasal dari origin Tauri `http://tauri.localhost`.
+- Audio berasal dari `http://127.0.0.1:3001`, sehingga termasuk sumber lintas origin.
+- `audioEngine.ts` membuat elemen `new Audio()` tanpa atribut `crossOrigin`, lalu memasukkannya ke graf Web Audio melalui `createMediaElementSource()`.
+- Web Audio akan menghasilkan keluaran senyap untuk media lintas origin yang tidak diminta dengan CORS, meskipun server sudah mengirim `Access-Control-Allow-Origin`.
+
+Dengan kata lain, stream sampai ke browser dan progres bisa berjalan, tetapi sinyal yang masuk ke `AudioContext` dibungkam oleh aturan keamanan browser.
+
+### 23.2 Perubahan
+
+| Berkas | Isi dan perilaku |
+| --- | --- |
+| `src/app/player/audioEngine.ts` | Menetapkan `audio.crossOrigin = 'anonymous'` dan `partner.crossOrigin = 'anonymous'` di dalam `attach()`, sebelum `loadCurrent()` memasang `src`. Berlaku untuk elemen lagu aktif maupun elemen cadangan crossfade. Graf EQ, gain, volume, retry, dan kontrak `/api/stream` tidak diubah. |
+
+### 23.3 Verifikasi
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run build` | **0 error TypeScript, 0 warning Vite**, 558 modul |
+| `npm run tauri:build` | Berhasil; NSIS 4,07 MiB dan salinan `release/` diperbarui |
+| Grep `\bborder\b` di `src/` | **0 temuan** |
+| Grep istilah terlarang di `src/` | **0 temuan** |
+| `GET /health` dari backend terpasang | **200**, `{"ok":true,"service":"dengerin-backend"}` |
+| `GET /api/stream` dengan `Origin: http://tauri.localhost` dan `Range: bytes=0-262143` | **206**, `Access-Control-Allow-Origin: http://tauri.localhost`, `Vary: Origin`, `Content-Range: bytes 0-262143/3825574`, `Content-Length: 262144` |
+| Auto-spawn backend setelah instalasi ulang | `node` berjalan dari `%LOCALAPPDATA%\Dengerin\resources\backend\standalone.mjs` |
+
+Catatan operasional: salinan pertama ke `release/Dengerin.exe` sempat gagal dengan `EBUSY` karena berkas tersebut sedang dibuka sebagai proses aplikasi. Proses ditutup, lalu `node scripts/copy-release.mjs` dijalankan ulang dan berhasil menyalin `Dengerin.exe` serta `Dengerin-setup.exe`.
+
+Perbaikan ini hanya menyentuh permintaan CORS pada elemen audio. Tidak ada perubahan pada backend, CSP, routing, atau perilaku web/Vercel.
+

@@ -71,6 +71,10 @@ class AudioEngine {
 
     const audio = this.audio ?? new Audio()
     const partner = this.partner ?? new Audio()
+    // Sumber desktop berada di origin lain (127.0.0.1:3001). Tanpa permintaan
+    // CORS, Web Audio menganggap media tercemar dan keluarannya menjadi senyap.
+    audio.crossOrigin = 'anonymous'
+    partner.crossOrigin = 'anonymous'
     audio.preload = 'auto'
     partner.preload = 'auto'
     this.audio = audio
