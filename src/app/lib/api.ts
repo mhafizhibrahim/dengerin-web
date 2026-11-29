@@ -1,3 +1,4 @@
+import type { AudioQuality } from '../../../shared/types'
 import type {
   ApiArtistDetail,
   BrowseCategoriesResponse,
@@ -20,6 +21,12 @@ export const API_BASE = isDesktopApp ? 'http://127.0.0.1:3001' : ''
 
 export function apiPath(path: string): string {
   return `${API_BASE}${path}`
+}
+
+/** Audio desktop selalu memakai backend lokal, bukan origin Vercel/Wispbyte. */
+export function streamPath(id: string, quality: AudioQuality): string {
+  const base = isDesktopApp ? 'http://127.0.0.1:3001' : ''
+  return `${base}/api/stream?id=${encodeURIComponent(id)}&quality=${quality}`
 }
 
 async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {

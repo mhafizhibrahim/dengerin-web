@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useNavigate } from 'react-router-dom'
 import { selectCurrentTrack, usePlayerStore, type PanelMode } from '../store/playerStore'
+import { useProgressBuffered, useProgressTime } from '../player/playbackProgress'
 import { formatTime } from '../lib/format'
 import { controlTap, trackSwapVariants } from '../lib/motion'
 import type { SleepTimerMode } from '../../../shared/types'
@@ -114,12 +115,99 @@ function PiPWindow({ onClose }: { onClose: () => void }) {
   )
 }
 
+/**
+ * Seekbar berlangganan store progres di luar React agar `timeupdate` tidak
+ * merender ulang tombol-tombol bermotion di PlayerBar.
+ */
+function SeekBar({ duration }: { duration: number }) {
+  const seek = usePlayerStore((state) => state.seek)
+  const position = useProgressTime()
+  const bufferedRatio = useProgressBuffered()
+  const seekRef = useRef<HTMLDivElement>(null)
+  const [dragging, setDragging] = useState(false)
+  const [preview, setPreview] = useState<number | null>(null)
+
+  const ratioFromX = (clientX: number) => {
+    const rect = seekRef.current?.getBoundingClientRect()
+    if (!rect || rect.width <= 0) return 0
+    return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
+  }
+
+  const startSeek = (clientX: number) => {
+    if (!duration) return
+    const value = ratioFromX(clientX) * duration
+    setPreview(value)
+    seek(value)
+  }
+
+  const current = preview ?? Math.min(position, duration)
+  const progress = duration > 0 ? Math.max(0, Math.min(100, (current / duration) * 100)) : 0
+  const buffered = Math.max(progress, Math.min(100, bufferedRatio * 100))
+
+  return (
+    <div className="flex w-full items-center gap-2">
+      <span className="w-10 text-right text-[11px] tabular-nums text-[#A7A7A7]">{formatTime(current)}</span>
+      <div
+        ref={seekRef}
+        onPointerDown={(event) => {
+          event.currentTarget.setPointerCapture(event.pointerId)
+          setDragging(true)
+          startSeek(event.clientX)
+        }}
+        onPointerMove={(event) => {
+          if (dragging) startSeek(event.clientX)
+        }}
+        onPointerUp={(event) => {
+          if (dragging) {
+            setPreview(null)
+            setDragging(false)
+            event.currentTarget.releasePointerCapture(event.pointerId)
+          }
+        }}
+        onPointerCancel={() => {
+          setPreview(null)
+          setDragging(false)
+        }}
+        role="slider"
+        tabIndex={0}
+        aria-label="Posisi lagu"
+        aria-valuemin={0}
+        aria-valuemax={Math.round(duration)}
+        aria-valuenow={Math.round(current)}
+        onKeyDown={(event) => {
+          if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+            event.preventDefault()
+            event.stopPropagation()
+            seek(usePlayerStore.getState().currentTime + (event.key === 'ArrowLeft' ? -5 : 5))
+          }
+        }}
+        className="group relative h-4 flex-1 cursor-pointer touch-none"
+      >
+        <div className="absolute left-0 right-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-white/15">
+          <div
+            className="absolute inset-y-0 left-0 rounded-full bg-white/30 transition-[width] duration-300"
+            style={{ width: `${buffered}%` }}
+          />
+          <div
+            className={`absolute inset-y-0 left-0 rounded-full transition-colors duration-200 group-hover:bg-[#24D065] ${dragging ? 'bg-[#24D065]' : 'bg-white'}`}
+            style={{ width: `${progress}%` }}
+          />
+        </div>
+        <span
+          className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white opacity-0 shadow-[0_1px_6px_rgba(0,0,0,0.55)] transition-opacity duration-200 group-hover:opacity-100"
+          style={{ left: `${progress}%`, opacity: dragging ? 1 : undefined }}
+        />
+      </div>
+      <span className="w-10 text-[11px] tabular-nums text-[#A7A7A7]">{formatTime(duration)}</span>
+    </div>
+  )
+}
+
 export default function PlayerBar() {
   const navigate = useNavigate()
   const track = usePlayerStore(selectCurrentTrack)
   const isPlaying = usePlayerStore((state) => state.isPlaying)
   const isLoading = usePlayerStore((state) => state.isLoading)
-  const currentTime = usePlayerStore((state) => state.currentTime)
   const duration = usePlayerStore((state) => state.duration)
   const volume = usePlayerStore((state) => state.volume)
   const muted = usePlayerStore((state) => state.muted)
@@ -128,7 +216,6 @@ export default function PlayerBar() {
   const panelMode = usePlayerStore((state) => state.panelMode)
   const panelOpen = usePlayerStore((state) => state.panelOpen)
   const liked = usePlayerStore((state) => state.liked)
-  const bufferedRatio = usePlayerStore((state) => state.bufferedRatio)
   const sleepMode = usePlayerStore((state) => state.sleepTimerMode)
   const setSleepTimer = usePlayerStore((state) => state.setSleepTimer)
   const clearSleepTimer = usePlayerStore((state) => state.clearSleepTimer)
@@ -136,7 +223,6 @@ export default function PlayerBar() {
   const togglePlay = usePlayerStore((state) => state.togglePlay)
   const previous = usePlayerStore((state) => state.previous)
   const next = usePlayerStore((state) => state.next)
-  const seek = usePlayerStore((state) => state.seek)
   const setVolume = usePlayerStore((state) => state.setVolume)
   const toggleMute = usePlayerStore((state) => state.toggleMute)
   const toggleShuffle = usePlayerStore((state) => state.toggleShuffle)
@@ -145,18 +231,12 @@ export default function PlayerBar() {
   const setPanel = usePlayerStore((state) => state.setPanel)
   const closePanel = usePlayerStore((state) => state.closePanel)
 
-  const seekRef = useRef<HTMLDivElement>(null)
   const menuRef = useRef<HTMLDivElement>(null)
-  const [dragging, setDragging] = useState(false)
-  const [preview, setPreview] = useState<number | null>(null)
   const [fullscreen, setFullscreen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [pipOpen, setPipOpen] = useState(false)
   const sleep = useSleepCountdown()
   const total = Math.max(duration || 0, track?.duration || 0)
-  const position = preview ?? currentTime
-  const progress = total > 0 ? Math.max(0, Math.min(100, (position / total) * 100)) : 0
-  const buffered = Math.max(progress, Math.min(100, bufferedRatio * 100))
   const isLiked = track ? liked.some((item) => item.id === track.id) : false
   const level = volumeLevel(muted, volume)
   const panelIs = (mode: PanelMode) => panelOpen && panelMode === mode
@@ -183,19 +263,6 @@ export default function PlayerBar() {
       window.removeEventListener('keydown', onKeyDown)
     }
   }, [menuOpen])
-
-  const ratioFromX = (clientX: number) => {
-    const rect = seekRef.current?.getBoundingClientRect()
-    if (!rect || rect.width <= 0) return 0
-    return Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
-  }
-
-  const startSeek = (clientX: number) => {
-    if (!total) return
-    const value = ratioFromX(clientX) * total
-    setPreview(value)
-    seek(value)
-  }
 
   const togglePanelMode = (mode: PanelMode) => {
     if (panelIs(mode)) closePanel()
@@ -351,61 +418,7 @@ export default function PlayerBar() {
             </div>
           </div>
 
-          <div className="flex w-full items-center gap-2">
-            <span className="w-10 text-right text-[11px] tabular-nums text-[#A7A7A7]">{formatTime(position)}</span>
-            <div
-              ref={seekRef}
-              onPointerDown={(event) => {
-                event.currentTarget.setPointerCapture(event.pointerId)
-                setDragging(true)
-                startSeek(event.clientX)
-              }}
-              onPointerMove={(event) => {
-                if (dragging) startSeek(event.clientX)
-              }}
-              onPointerUp={(event) => {
-                if (dragging) {
-                  setPreview(null)
-                  setDragging(false)
-                  event.currentTarget.releasePointerCapture(event.pointerId)
-                }
-              }}
-              onPointerCancel={() => {
-                setPreview(null)
-                setDragging(false)
-              }}
-              role="slider"
-              tabIndex={0}
-              aria-label="Posisi lagu"
-              aria-valuemin={0}
-              aria-valuemax={Math.round(total)}
-              aria-valuenow={Math.round(position)}
-              onKeyDown={(event) => {
-                if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-                  event.preventDefault()
-                  event.stopPropagation()
-                  seek(currentTime + (event.key === 'ArrowLeft' ? -5 : 5))
-                }
-              }}
-              className="group relative h-4 flex-1 cursor-pointer touch-none"
-            >
-              <div className="absolute left-0 right-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-white/15">
-                <div
-                  className="absolute inset-y-0 left-0 rounded-full bg-white/30 transition-[width] duration-300"
-                  style={{ width: `${buffered}%` }}
-                />
-                <div
-                  className={`absolute inset-y-0 left-0 rounded-full transition-colors duration-200 group-hover:bg-[#24D065] ${dragging ? 'bg-[#24D065]' : 'bg-white'}`}
-                  style={{ width: `${progress}%` }}
-                />
-              </div>
-              <span
-                className="absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white opacity-0 shadow-[0_1px_6px_rgba(0,0,0,0.55)] transition-opacity duration-200 group-hover:opacity-100"
-                style={{ left: `${progress}%`, opacity: dragging ? 1 : undefined }}
-              />
-            </div>
-            <span className="w-10 text-[11px] tabular-nums text-[#A7A7A7]">{formatTime(total)}</span>
-          </div>
+          <SeekBar duration={total} />
         </div>
 
         <div className="flex items-center justify-end gap-1.5 text-[#B3B3B3] 2xl:gap-3">

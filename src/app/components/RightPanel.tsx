@@ -10,6 +10,7 @@ import { useVirtualRows } from '../hooks/useVirtualRows'
 import { useArtworkColor } from '../lib/color'
 import { formatTime, qualityDetails } from '../lib/format'
 import { controlTap, panelViewVariants } from '../lib/motion'
+import { useProgressTime } from '../player/playbackProgress'
 import { selectCurrentTrack, usePlayerStore } from '../store/playerStore'
 import {
   BluetoothIcon,
@@ -39,6 +40,10 @@ type SelectableMediaDevices = MediaDevices & {
   selectAudioOutput?: (options?: { deviceId?: string }) => Promise<MediaDeviceInfo>
 }
 
+function ConnectElapsed() {
+  return <span className="shrink-0 text-[11px] tabular-nums text-secondary">{formatTime(useProgressTime())}</span>
+}
+
 function ConnectView() {
   const code = usePlayerStore((state) => state.connectCode)
   const hostName = usePlayerStore((state) => state.connectHostName)
@@ -50,7 +55,6 @@ function ConnectView() {
   const setSink = usePlayerStore((state) => state.setConnectSink)
   const track = usePlayerStore(selectCurrentTrack)
   const isPlaying = usePlayerStore((state) => state.isPlaying)
-  const currentTime = usePlayerStore((state) => state.currentTime)
   const navigate = useNavigate()
 
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
@@ -143,7 +147,7 @@ function ConnectView() {
               <p className="truncate text-xs font-bold text-white">{track.title}</p>
               <p className="truncate text-[11px] text-secondary">{track.artist}</p>
             </div>
-            <span className="shrink-0 text-[11px] tabular-nums text-secondary">{formatTime(currentTime)}</span>
+            <ConnectElapsed />
           </div>
         ) : (
           <p className="mt-4 rounded-xl bg-black/30 p-3 text-xs text-secondary">Putar lagu untuk mulai menyambungkan perangkat.</p>

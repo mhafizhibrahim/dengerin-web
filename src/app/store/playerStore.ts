@@ -705,7 +705,6 @@ export const usePlayerStore = create<PlayerState>()(
       partialize: (state) => ({
         queue: state.queue,
         index: state.index,
-        currentTime: state.currentTime,
         resumeTime: state.resumeTime,
         duration: state.duration,
         volume: state.volume,

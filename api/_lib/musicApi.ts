@@ -35,7 +35,8 @@ type LooseItem = Record<string, any>
 
 const SEARCH_TTL = 5 * 60 * 1000
 const HOME_TTL = 15 * 60 * 1000
-const STREAM_TTL = 30 * 60 * 1000
+/** URL langsung googlevideo dipakai ulang sampai 3,5 jam selama proses hidup. */
+const DIRECT_URL_TTL = 3.5 * 60 * 60 * 1000
 const SPOTIFY_TTL = 30 * 60 * 1000
 const RESOLVE_TTL = 30 * 60 * 1000
 const BROWSE_TTL = 24 * 60 * 60 * 1000
@@ -1626,7 +1627,7 @@ async function resolveStream(id: string, quality: AudioQuality, force = false): 
         bitrate,
         estimatedBytes,
         itag: Number(format.itag || 0),
-        expiresAt: Date.now() + STREAM_TTL,
+        expiresAt: Date.now() + DIRECT_URL_TTL,
       }
       resolvedStreamCache.set(key, metadata)
       return metadata
@@ -1667,7 +1668,7 @@ async function resolveStream(id: string, quality: AudioQuality, force = false): 
           bitrate,
           estimatedBytes,
           itag: Number(format.itag || 0),
-          expiresAt: Date.now() + STREAM_TTL,
+          expiresAt: Date.now() + DIRECT_URL_TTL,
         }
         resolvedStreamCache.set(key, metadata)
         return metadata
@@ -1923,7 +1924,7 @@ function toStreamMetadata(
     totalSize: Math.max(1, resolved.estimatedBytes),
     bitrateKbps: Math.round(resolved.bitrate / 1000),
     itag: resolved.itag,
-    expiresAt: Date.now() + STREAM_TTL,
+    expiresAt: Date.now() + DIRECT_URL_TTL,
   }
   streamCache.set(key, value)
   if (streamCache.size > 120) {
@@ -1934,7 +1935,7 @@ function toStreamMetadata(
 }
 
 function rememberChunkHint(key: string, bytes: number): void {
-  upstreamChunkHints.set(key, { bytes, expiresAt: Date.now() + STREAM_TTL })
+  upstreamChunkHints.set(key, { bytes, expiresAt: Date.now() + DIRECT_URL_TTL })
   if (upstreamChunkHints.size > 120) {
     const oldest = upstreamChunkHints.keys().next().value
     if (oldest) upstreamChunkHints.delete(oldest)
@@ -2102,6 +2103,174 @@ async function stream(req: IncomingMessage, res: ServerResponse, url: URL): Prom
     if (!res.writableEnded) res.destroy()
   })
   body.pipe(res)
+}
+
+/**
+ * Jalur desktop murni. Range dari browser diteruskan apa adanya ke googlevideo,
+ * sehingga tidak ada potongan paksa 256/512 KB, probe rentang yang gagal, atau
+ * byte audio yang ditampung di memori. Ini satu-satunya jalur yang dipakai
+ * backend lokal `127.0.0.1:3001`; runtime Vercel tetap memakai `stream()`.
+ */
+async function streamLocal(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+  const id = url.searchParams.get('id')?.trim() ?? ''
+  if (!VIDEO_ID.test(id)) {
+    sendJson(res, 400, { error: 'ID audio tidak valid', code: 'INVALID_STREAM_ID' })
+    return
+  }
+  const quality: AudioQuality = url.searchParams.get('quality') === 'saver' ? 'saver' : 'standard'
+  const warm = url.searchParams.get('warm') === '1'
+
+  let metadata: StreamMetadata
+  try {
+    metadata = await getStreamMetadata(id, quality)
+  } catch (error) {
+    sendApiError(res, 502, error, 'Gagal menyiapkan audio', 'STREAM_UNAVAILABLE')
+    return
+  }
+
+  if (warm) {
+    sendJson(res, 200, {
+      quality: metadata.quality,
+      codec: metadata.codec,
+      mimeType: metadata.contentType,
+      bitrate: metadata.bitrateKbps * 1000,
+      bitrateKbps: metadata.bitrateKbps,
+      estimatedBytes: metadata.totalSize,
+      totalSize: metadata.totalSize,
+      itag: metadata.itag,
+      expiresAt: metadata.expiresAt,
+      warm: true,
+    })
+    return
+  }
+
+  const rangeHeader = req.headers.range
+  const hasRange = typeof rangeHeader === 'string' && rangeHeader.length > 0
+  const range = parseByteRange(rangeHeader, metadata.totalSize)
+  if (!range) {
+    res.statusCode = 416
+    res.setHeader('Content-Range', `bytes */${metadata.totalSize}`)
+    res.setHeader('Cache-Control', 'no-store')
+    res.end()
+    return
+  }
+
+  const controller = new AbortController()
+  const onEarlyClose = () => controller.abort()
+  res.once('close', onEarlyClose)
+
+  const requestUpstream = (target: string): Promise<Response> => {
+    const connectTimer = setTimeout(() => controller.abort(), 15_000)
+    return fetch(target, {
+      headers: hasRange ? { Range: rangeHeader as string } : undefined,
+      signal: controller.signal,
+    }).finally(() => clearTimeout(connectTimer))
+  }
+
+  let upstream: Response
+  try {
+    upstream = await requestUpstream(metadata.url)
+    if (upstream.status !== 200 && upstream.status !== 206) {
+      await upstream.body?.cancel()
+      metadata = await getStreamMetadata(id, quality, true)
+      upstream = await requestUpstream(metadata.url)
+    }
+  } catch (error) {
+    res.off('close', onEarlyClose)
+    if (!res.destroyed) sendApiError(res, 502, error, 'Sumber audio tidak dapat dijangkau', 'STREAM_UPSTREAM_FAILED')
+    return
+  }
+
+  if (upstream.status !== 200 && upstream.status !== 206) {
+    await upstream.body?.cancel()
+    res.off('close', onEarlyClose)
+    sendJson(res, 502, { error: `Sumber audio merespons ${upstream.status}`, code: 'STREAM_UPSTREAM_STATUS' })
+    return
+  }
+
+  const contentRange = upstream.headers.get('content-range')
+  const match = upstream.status === 206 && contentRange
+    ? /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(contentRange.trim())
+    : null
+  let start = range.start
+  let end = range.end
+  let total = metadata.totalSize
+  if (match) {
+    start = Number(match[1])
+    end = Number(match[2])
+    if (match[3] !== '*') total = Number(match[3])
+  } else if (upstream.status === 200) {
+    // Hulu mengabaikan Range: kirim seluruh respons sebagai 200 yang sah.
+    start = 0
+    end = Math.max(0, total - 1)
+  }
+
+  const upstreamLength = Number(upstream.headers.get('content-length') ?? 0)
+  const length = Number.isFinite(upstreamLength) && upstreamLength > 0
+    ? upstreamLength
+    : Math.max(0, end - start + 1)
+  if (length <= 0 || !upstream.body) {
+    await upstream.body?.cancel()
+    res.off('close', onEarlyClose)
+    res.statusCode = 416
+    res.setHeader('Content-Range', `bytes */${total}`)
+    res.setHeader('Cache-Control', 'no-store')
+    res.end()
+    return
+  }
+
+  const partial = Boolean(match)
+  res.statusCode = partial ? 206 : 200
+  res.setHeader('Content-Type', upstream.headers.get('content-type')?.split(';')[0] || metadata.contentType)
+  res.setHeader('Accept-Ranges', 'bytes')
+  if (partial) res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`)
+  res.setHeader('Content-Length', String(length))
+  res.setHeader('Cache-Control', 'private, max-age=300')
+  const etag = upstream.headers.get('etag')
+  if (etag) res.setHeader('ETag', etag)
+  res.setHeader('X-Dengerin-Audio', `${metadata.codec.toLowerCase()}-${metadata.bitrateKbps}`)
+
+  if (req.method === 'HEAD') {
+    await upstream.body.cancel()
+    res.off('close', onEarlyClose)
+    res.end()
+    return
+  }
+
+  const body = Readable.fromWeb(upstream.body as unknown as WebReadableStream<Uint8Array>)
+  res.once('close', () => {
+    controller.abort()
+    body.destroy()
+  })
+  body.on('error', () => {
+    if (!res.writableEnded) res.destroy()
+  })
+  body.pipe(res)
+}
+
+/** Middleware lokal: hanya `/api/stream` yang memakai jalur pipe murni. */
+export function createLocalApiMiddleware() {
+  return (req: IncomingMessage, res: ServerResponse, next: () => void): void => {
+    const base = 'http://127.0.0.1:3001'
+    const url = new URL(req.url ?? '/', base)
+    if (url.pathname !== '/api/stream') {
+      next()
+      return
+    }
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.setHeader('Allow', 'GET, HEAD')
+      sendJson(res, 405, { error: 'Metode tidak didukung', code: 'METHOD_NOT_ALLOWED' })
+      return
+    }
+    void streamLocal(req, res, url).catch((error: unknown) => {
+      console.error('[dengerin-api] local stream', error)
+      if (!res.writableEnded && !res.headersSent) {
+        sendJson(res, 500, { error: 'Layanan audio lokal terganggu', code: 'LOCAL_STREAM_FAILED' })
+      } else if (!res.writableEnded) {
+        res.end()
+      }
+    })
+  }
 }
 
 export async function handleApiRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {

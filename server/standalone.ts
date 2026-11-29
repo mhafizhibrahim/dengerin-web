@@ -1,10 +1,11 @@
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { createApiMiddleware } from '../api/_lib/musicApi.js'
+import { createApiMiddleware, createLocalApiMiddleware } from '../api/_lib/musicApi.js'
 
 const HOST = '127.0.0.1'
 const PORT = 3001
 const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|tauri\.localhost)(:\d+)?$/i
 
+const localApi = createLocalApiMiddleware()
 const api = createApiMiddleware()
 
 function applyLocalHeaders(req: IncomingMessage, res: ServerResponse): boolean {
@@ -15,7 +16,7 @@ function applyLocalHeaders(req: IncomingMessage, res: ServerResponse): boolean {
   } else {
     res.setHeader('Access-Control-Allow-Origin', '*')
   }
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS')
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Range')
   res.setHeader('Access-Control-Expose-Headers', 'Accept-Ranges, Content-Range, Content-Length, X-Dengerin-Audio')
 
@@ -39,11 +40,13 @@ const server = createServer((req, res) => {
     return
   }
 
-  api(req, res, () => {
-    if (res.headersSent || res.writableEnded) return
-    res.statusCode = 404
-    res.setHeader('Content-Type', 'application/json; charset=utf-8')
-    res.end(JSON.stringify({ error: 'Rute tidak ditemukan', code: 'ROUTE_NOT_FOUND' }))
+  localApi(req, res, () => {
+    api(req, res, () => {
+      if (res.headersSent || res.writableEnded) return
+      res.statusCode = 404
+      res.setHeader('Content-Type', 'application/json; charset=utf-8')
+      res.end(JSON.stringify({ error: 'Rute tidak ditemukan', code: 'ROUTE_NOT_FOUND' }))
+    })
   })
 })
 

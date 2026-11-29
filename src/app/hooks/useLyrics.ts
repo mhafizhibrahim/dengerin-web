@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { ApiTrack as Track } from '../../../shared/types'
 import { fetchLyrics, type LyricLine } from '../lib/lyrics'
-import { usePlayerStore } from '../store/playerStore'
+import { getProgressTime } from '../player/playbackProgress'
 
 export function useLyrics(track: Track | null, autoScroll = true) {
   const [lines, setLines] = useState<LyricLine[]>([])
@@ -47,7 +47,7 @@ export function useLyrics(track: Track | null, autoScroll = true) {
     if (!hasTiming || !lines.length) return
     let frame = 0
     const tick = () => {
-      const current = usePlayerStore.getState().currentTime + offset
+      const current = getProgressTime() + offset
       let found = -1
       for (let index = 0; index < lines.length; index += 1) {
         if (lines[index].time > current) break

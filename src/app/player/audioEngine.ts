@@ -3,9 +3,10 @@ import {
   EQ_PRESETS,
   type AudioQuality,
 } from '../../../shared/types'
-import { apiPath } from '../lib/api'
+import { streamPath } from '../lib/api'
 import { isPlayableId, trackNeedsResolve } from '../lib/spotify'
 import { selectCurrentTrack, usePlayerStore } from '../store/playerStore'
+import { publishPlaybackProgress, resetPlaybackProgress } from './playbackProgress'
 import { ensureResolved } from './resolveTrack'
 
 type Cleanup = () => void
@@ -19,12 +20,9 @@ interface Crossfade {
   durationMs: number
 }
 
-const RETRY_DELAYS = [500, 1500, 3000]
-/** `stalled` singkat adalah bagian dari buffering, bukan kegagalan stream. */
-const STALLED_WATCHDOG_MS = 4000
 const SLEEP_FADE_MS = 8000
-/** Metadata lagu berikutnya disiapkan lebih awal agar pergantian lagu tidak menunggu resolve. */
-const PREWARM_LEAD_SECONDS = 25
+/** Store Zustand dipersistenkan; progres ditulis hanya pada laju rendah. */
+const STORE_TIME_INTERVAL_MS = 250
 
 /**
  * Satu graf Web Audio dipakai dua elemen audio: satu lagu aktif dan satu
@@ -42,15 +40,12 @@ class AudioEngine {
   private partner: HTMLAudioElement | null = null
   private refCount = 0
   private token = 0
-  private retryCount = 0
-  private retryTimer: number | null = null
-  private stalledTimer: number | null = null
   private resumeAt = 0
-  private warmed = new Set<string>()
   private recordedHistory = new Set<string>()
   private resolvingNext = new Set<string>()
   private listenedMs = 0
   private lastTime = 0
+  private lastStoredTimeAt = 0
   private cleanups: Cleanup[] = []
   private pendingLoadKey = ''
   private bound = new Set<HTMLAudioElement>()
@@ -153,10 +148,14 @@ class AudioEngine {
     if (!audio) return
     if (Number.isFinite(audio.duration) && audio.duration > 0) {
       audio.currentTime = Math.min(target, audio.duration)
+      publishPlaybackProgress(audio.currentTime, 0)
+      this.lastStoredTimeAt = 0
       if (usePlayerStore.getState().isPlaying && (audio.paused || audio.ended)) void this.safePlay()
       return
     }
     this.resumeAt = target
+    publishPlaybackProgress(target, 0)
+    this.lastStoredTimeAt = 0
   }
 
   /** Menyambung efek store (EQ, crossfade, timer tidur) ke graf audio. */
@@ -189,8 +188,6 @@ class AudioEngine {
     if (this.sleepTimer !== null) window.clearInterval(this.sleepTimer)
     this.sleepTimer = null
     for (const cleanup of this.cleanups.splice(0)) cleanup()
-    if (this.retryTimer !== null) window.clearTimeout(this.retryTimer)
-    this.retryTimer = null
     this.removeMediaActions()
     if (this.ctx?.state === 'running') void this.ctx.suspend().catch(() => {})
     if (stop) {
@@ -214,19 +211,18 @@ class AudioEngine {
       const duration = Number.isFinite(element.duration) ? element.duration : 0
       usePlayerStore.getState().setDuration(duration)
       this.applyResume(duration, element)
-      this.publishBuffered(element)
+      this.publishProgress(element)
     }
     const onCanPlay = () => {
       if (element !== this.audio) return
-      this.clearStalledTimer()
       const duration = Number.isFinite(element.duration) ? element.duration : 0
       if (duration > 0) this.applyResume(duration, element)
+      this.publishProgress(element)
       this.resumeIntendedPlayback(element)
     }
     const onProgress = () => {
       if (element !== this.audio) return
-      this.clearStalledTimer()
-      this.publishBuffered(element)
+      this.publishProgress(element)
       this.resumeIntendedPlayback(element)
     }
     const onTimeUpdate = () => {
@@ -239,36 +235,24 @@ class AudioEngine {
     }
     const onPlaying = () => {
       if (element !== this.audio) return
-      this.clearStalledTimer()
       this.ensureContext(true)
-      this.retryCount = 0
       usePlayerStore.getState().setLoading(false)
       this.maybeResolveNext(usePlayerStore.getState())
       this.resumeIntendedPlayback(element)
       this.syncMediaState()
     }
     const onWaiting = () => {
-      // Hanya indikator buffer. isPlaying tetap menjadi niat pengguna.
+      // Buffer sementara bukan kegagalan; elemen native yang memulihkan sendiri.
       if (element !== this.audio) return
       usePlayerStore.getState().setLoading(true)
-      this.armStalledWatchdog(element)
     }
     const onStalled = () => {
-      // `stalled` wajar saat browser menunggu potongan Range berikutnya.
-      // Memuat ulang src di sini yang menyebabkan suara patah-patah.
       if (element !== this.audio) return
       usePlayerStore.getState().setLoading(true)
-      this.armStalledWatchdog(element)
     }
     const onError = () => {
-      if (this.transition?.to === element) {
-        this.cancelCrossfade()
-        return
-      }
-      if (element === this.audio && element.currentSrc) {
-        this.clearStalledTimer()
-        this.scheduleRetry()
-      }
+      // Tidak ada reload src: itu yang dulu memotong suara di tengah lagu.
+      if (this.transition?.to === element) this.cancelCrossfade()
     }
     const onEnded = () => {
       if (element !== this.audio) return
@@ -304,7 +288,6 @@ class AudioEngine {
       element.removeEventListener('stalled', onStalled)
       element.removeEventListener('error', onError)
       element.removeEventListener('ended', onEnded)
-      this.clearStalledTimer()
       this.bound.delete(element)
     })
   }
@@ -313,8 +296,12 @@ class AudioEngine {
     const audio = this.audio
     if (!audio) return
     const state = usePlayerStore.getState()
-    state.setCurrentTime(audio.currentTime)
-    this.publishBuffered(audio)
+    this.publishProgress(audio)
+    const now = Date.now()
+    if (now - this.lastStoredTimeAt >= STORE_TIME_INTERVAL_MS) {
+      state.setCurrentTime(audio.currentTime)
+      this.lastStoredTimeAt = now
+    }
     const delta = audio.currentTime - this.lastTime
     if (delta > 0 && delta < 2) this.listenedMs += delta * 1000
     this.lastTime = audio.currentTime
@@ -330,7 +317,6 @@ class AudioEngine {
     const duration = Number.isFinite(audio.duration) ? audio.duration : current.duration
     if (duration > 0) this.maybeStartCrossfade(current, duration - audio.currentTime)
     this.maybeResolveNext(current)
-    this.maybeWarmNext(current)
   }
 
   private maybeStartCrossfade(state: ReturnType<typeof usePlayerStore.getState>, remaining: number): void {
@@ -425,9 +411,11 @@ class AudioEngine {
     this.recordedHistory.clear()
     this.listenedMs = 0
     this.lastTime = 0
+    this.lastStoredTimeAt = 0
+    publishPlaybackProgress(to.currentTime, 0)
     const duration = Number.isFinite(to.duration) ? to.duration : to.currentTime
     usePlayerStore.getState().advanceForCrossfade(Math.min(to.currentTime, duration))
-    this.publishBuffered(to)
+    this.publishProgress(to)
     this.applyVolume()
   }
 
@@ -498,8 +486,8 @@ class AudioEngine {
     this.applyVolume()
   }
 
-  /** Ujung rentang yang sudah ter-buffer, dipakai sebagai buffered bar seekbar. */
-  private publishBuffered(element: HTMLAudioElement | null = this.audio): void {
+  /** Progres dan buffer ditulis ke store ringan di luar pohon React. */
+  private publishProgress(element: HTMLAudioElement | null = this.audio): void {
     if (!element) return
     const duration = Number.isFinite(element.duration) ? element.duration : 0
     let end = 0
@@ -514,7 +502,7 @@ class AudioEngine {
       if (!end && element.buffered.length) end = element.buffered.end(0)
     }
     const ratio = duration > 0 && end > 0 ? Math.max(0, Math.min(1, end / duration)) : 0
-    usePlayerStore.getState().setBufferedRatio(ratio)
+    publishPlaybackProgress(element.currentTime, ratio)
   }
 
   private applyResume(duration: number, element: HTMLAudioElement | null = this.audio): void {
@@ -546,7 +534,7 @@ class AudioEngine {
   }
 
   private sourceFor(id: string, quality: AudioQuality): string {
-    return apiPath(`/api/stream?id=${encodeURIComponent(id)}&quality=${quality}`)
+    return streamPath(id, quality)
   }
 
   private mediaId(track: Track): string {
@@ -562,10 +550,6 @@ class AudioEngine {
     this.cancelCrossfade()
     this.token += 1
     this.playPending = null
-    if (this.retryTimer !== null) window.clearTimeout(this.retryTimer)
-    this.retryTimer = null
-    this.clearStalledTimer()
-    this.retryCount = 0
     const id = this.mediaId(track)
     const loadKey = track && id ? `${track.id}:${id}:${quality}` : ''
     const isSameTrack = loadKey !== '' && loadKey === this.pendingLoadKey
@@ -578,7 +562,8 @@ class AudioEngine {
     this.recordedHistory.clear()
     this.listenedMs = 0
     this.lastTime = 0
-    usePlayerStore.getState().setBufferedRatio(0)
+    this.lastStoredTimeAt = 0
+    resetPlaybackProgress()
     if (!track || !id) {
       // Lagu impor masih menunggu resolusi: indikator loading tetap menyala.
       usePlayerStore.getState().setLoading(Boolean(track && (autoplay || this.resumeAt > 0)))
@@ -617,10 +602,6 @@ class AudioEngine {
       } catch {
         // Percobaan lama sudah digantikan lagu/sumber baru; abaikan.
         if (attempt !== this.token) return
-        if (audio.error) {
-          this.scheduleRetry()
-          return
-        }
         // play() dibatalkan buffer atau perpindahan sumber. Pertahankan niat
         // bermain dan biarkan spinner sampai peristiwa playing benar-benar terjadi.
         usePlayerStore.getState().setLoading(true)
@@ -745,92 +726,12 @@ class AudioEngine {
     }
   }
 
-  private clearStalledTimer(): void {
-    if (this.stalledTimer === null) return
-    window.clearTimeout(this.stalledTimer)
-    this.stalledTimer = null
-  }
-
-  private hasBufferedAhead(element: HTMLAudioElement): boolean {
-    const target = element.currentTime + 0.5
-    for (let index = 0; index < element.buffered.length; index += 1) {
-      if (element.buffered.start(index) <= target && element.buffered.end(index) > target) {
-        return true
-      }
-    }
-    return false
-  }
-
-  /**
-   * Hanya bereaksi bila buffer benar-benar habis beberapa detik. `stalled` yang
-   * singkat dibiarkan selesai dengan sendirinya supaya tidak ada jeda audio.
-   */
-  private armStalledWatchdog(element: HTMLAudioElement): void {
-    if (element !== this.audio || this.stalledTimer !== null) return
-    this.stalledTimer = window.setTimeout(() => {
-      this.stalledTimer = null
-      const audio = this.audio
-      if (!audio || !usePlayerStore.getState().isPlaying) return
-      if (audio.readyState >= 3 || this.hasBufferedAhead(audio)) return
-      this.scheduleRetry()
-    }, STALLED_WATCHDOG_MS)
-  }
-
-  private scheduleRetry(): void {
-    this.clearStalledTimer()
-    if (this.retryTimer !== null || this.retryCount >= RETRY_DELAYS.length) {
-      usePlayerStore.getState().setLoading(false)
-      return
-    }
-    const state = usePlayerStore.getState()
-    const track = selectCurrentTrack(state)
-    const id = this.mediaId(track)
-    if (!track || !id || !this.audio) return
-    this.resumeAt = this.audio.currentTime || state.currentTime
-    const delay = RETRY_DELAYS[this.retryCount]
-    this.retryCount += 1
-    this.retryTimer = window.setTimeout(() => {
-      this.retryTimer = null
-      this.token += 1
-      this.playPending = null
-      const audio = this.audio
-      if (!audio) return
-      audio.pause()
-      audio.removeAttribute('src')
-      audio.load()
-      audio.src = this.sourceFor(id, state.quality)
-      audio.load()
-      usePlayerStore.getState().setBufferedRatio(0)
-      usePlayerStore.getState().setLoading(true)
-      void this.safePlay()
-    }, delay)
-  }
-
   private maybeResolveNext(state: ReturnType<typeof usePlayerStore.getState>): void {
     if (!state.preResolve) return
     const next = state.queue[state.index + 1]
     if (!next || !trackNeedsResolve(next) || this.resolvingNext.has(next.id)) return
     this.resolvingNext.add(next.id)
     void ensureResolved(next).finally(() => this.resolvingNext.delete(next.id))
-  }
-
-  private maybeWarmNext(state: ReturnType<typeof usePlayerStore.getState>): void {
-    const next = state.queue[state.index + 1]
-    if (!next) return
-    const id = this.mediaId(next)
-    if (!id) return
-    const total = state.duration || this.audio?.duration || 0
-    if (!total) return
-    const remaining = total - (this.audio?.currentTime ?? state.currentTime)
-    if (remaining <= 0 || remaining > PREWARM_LEAD_SECONDS) return
-    const key = `${id}:${state.quality}`
-    if (this.warmed.has(key)) return
-    this.warmed.add(key)
-    // Permintaan ini hanya mengisi metadata/cached stream URL, bukan byte audio.
-    void fetch(apiPath(`/api/stream?id=${encodeURIComponent(id)}&quality=${state.quality}&warm=1`), {
-      method: 'GET',
-      keepalive: true,
-    }).catch(() => this.warmed.delete(key))
   }
 
   private installKeyboard(): Cleanup {

@@ -2218,7 +2218,7 @@ npm run build
 | Error TypeScript | **0** |
 | Warning Vite | **0** |
 | Grep `\bborder\b` di `src/` | **0 temuan** |
-| Grep `(?i)\b(premium\|gratis\|vip\|berbayar\|langganan\|diskon\|promo)\b` di `src/`, `api/`, `server/`, `shared/`, `index.html` | **0 temuan** |
+| Grep pola istilah terlarang di `src/`, `api/`, `server/`, `shared/`, `index.html` | **0 temuan** |
 | `cargo check` di `src-tauri/` | `Finished dev profile ... in 1.98s`, **0 error** |
 | `npm run tauri:build` | Berhasil; NSIS `Dengerin_0.1.0_x64-setup.exe` **4,07 MiB** |
 | Auto-copy `release/` | `[release] disalin: release\Dengerin.exe, release\Dengerin-setup.exe` |
@@ -2329,4 +2329,77 @@ Bila hulu menolak rentang pada offset tertentu, backend tetap melakukan refresh 
 **Diubah:** `src/app/player/audioEngine.ts`, `api/_lib/musicApi.ts`, `server/standalone.ts`, dan laporan ini.
 
 **Tidak diubah:** `src/App.tsx`, `src/app/DesktopOnlyGuard.tsx`, `src-tauri/src/lib.rs`, `src-tauri/tauri.conf.json`, serta seluruh berkas `api/*.ts` dan `vercel.json`.
+
+## 25. Revisi 25 — Pemulihan streaming lokal murni untuk `.exe` (30 November 2026)
+
+### 25.1 Tujuan dan hasil audit git
+
+Tujuan revisi ini adalah menghilangkan suara patah-patah pada Dengerin Desktop dengan memisahkan mesin streaming lokal dari handler serverless, bukan dengan menambah workaround baru. Audit `git log -n 25 --oneline` menunjukkan repo hanya memiliki 12 commit dan **tidak ada commit "pra-Vercel"** yang bisa dipakai sebagai baseline bebas potongan:
+
+- `601a1c4` (commit awal, sudah berlabel *ready for Vercel*) memakai `FIRST_CHUNK_BYTES = 256 KB`, `NEXT_CHUNK_BYTES = 512 KB`, `end = Math.min(...)` dengan `body.pipe(res)`, dan `stalled → scheduleRetry()`. Jadi potongan dan reload `src` sudah ada sejak awal.
+- `fd7953e` memindahkan backend `server/musicApi.ts` → `api/_lib/musicApi.ts`, menaikkan TTL metadata 10 → 30 menit, memperkenalkan probe urutan 2 MB/512 KB/256 KB/128 KB, dan menambah pre-warm 25 detik di klien.
+- `ee2303f` menambah Tauri v2, `API_BASE = http://127.0.0.1:3001`, dan CSP untuk origin lokal. Sejak saat itu **desktop memakai handler Vercel yang sama**, termasuk probe 2 MB dan TTL 30 menit.
+- `7b016be` mengubah cache menjadi `UniversalCache(false)`, `645f786` menambah `crossOrigin='anonymous'` agar Web Audio tidak senyap, dan `b5805f8` menurunkan probe 2 MB menjadi 512 KB serta menambah watchdog 4 detik.
+
+`b5805f8` hanya menutup gejala. Kompromi arsitektur Vercel tetap terbawa ke `.exe`.
+
+### 25.2 Akar masalah
+
+1. **Jalur audio lokal bukan jalur murni.** `server/standalone.ts` meneruskan seluruh `/api/*`, termasuk `/api/stream`, ke `handleApiRequest()` yang memotong `Range` menjadi 256 KB/512 KB, menjalankan probe `fetch()` berurutan, memakai `AbortSignal.timeout(30_000)` yang juga berlaku saat body sedang mengalir, dan hanya menghancurkan `Readable` sisi server saat klien menutup koneksi (upstream tidak dibatalkan).
+2. **Pemulihan agresif di klien.** `stalled`/`waiting` memasang watchdog; setelah 4 detik `scheduleRetry()` menjalankan `pause() → removeAttribute('src') → load() → pasang src lagi → load()`. Itu menciptakan jeda yang terdengar tiap kali buffer singkat. `error` pada `play()` juga memicu retry yang sama.
+3. **Workaround serverless di desktop.** `maybeWarmNext()` mengirim `warm=1` 25 detik sebelum lagu selesai hanya untuk menghangatkan fungsi Vercel; tidak ada gunanya pada backend lokal yang terus hidup.
+4. **Progres membebani main thread.** Setiap `timeupdate` memanggil `setCurrentTime()` dan `setBufferedRatio()`. Karena store dibungkus `persist`, setiap `set()` menyerialisasi state besar ke `localStorage` dan merender ulang `PlayerBar`/`RightPanel` yang penuh `motion.*` dan `AnimatePresence`.
+
+### 25.3 Perbaikan backend
+
+- `api/_lib/musicApi.ts` mengekspor `createLocalApiMiddleware()`. Middleware ini hanya mengambil alih `/api/stream`; rute API lain tetap diteruskan ke `createApiMiddleware()`.
+- Fungsi baru `streamLocal()`:
+  - `Range` dari browser **diteruskan apa adanya** ke googlevideo (`bytes=start-end`, `bytes=start-`, maupun suffix). Tidak ada `FIRST_CHUNK_BYTES`, `NEXT_CHUNK_BYTES`, `upstreamChunkHints`, atau loop probe.
+  - Aliran byte memakai **`Readable.fromWeb(upstream.body).pipe(res)`**. Tidak ada `await upstream.arrayBuffer()` atau penampungan byte audio di memori.
+  - `AbortController` dipasang pada `req`/`res close`, sehingga seek atau tutup koneksi langsung membatalkan `fetch` upstream. Timeout 15 detik hanya untuk sampai ke header dan dihapus setelah `fetch` teratasi.
+  - Status dan header diambil dari respons hulu: `206` bila hulu mengembalikan rentang, `200` bila hulu mengabaikan `Range`; `Content-Type`, `Content-Length`, `Content-Range`, `Accept-Ranges: bytes`, `ETag`, dan `X-Dengerin-Audio` ikut diteruskan. `HEAD` mengembalikan header tanpa byte.
+  - URL langsung yang basi di-refresh sekali dengan `getStreamMetadata(..., true)` bila status hulu bukan 200/206.
+- Konstanta `STREAM_TTL` diganti `DIRECT_URL_TTL = 3,5 jam`, dipakai bersama oleh cache URL langsung dan metadata. Singleton `Innertube` tetap berada di `globalThis` via `UniversalCache(false)`.
+- `server/standalone.ts` menyusun `localApi(req, res, () => api(req, res, ...))`, menambah `HEAD` ke `Access-Control-Allow-Methods`, dan mempertahankan `keepAliveTimeout = 65 detik`.
+- Handler Vercel `handleApiRequest()`/`api/stream.ts` dan `vercel.json` tidak diubah, sehingga deployment web dan feature flag tetap berfungsi.
+
+### 25.4 Perbaikan frontend
+
+- `src/app/lib/api.ts` menambah `streamPath(id, quality)`. Bila `isDesktopApp === true`, `<audio>` selalu memakai `http://127.0.0.1:3001/api/stream?...`, bukan origin Vercel/Wispbyte; di browser tetap memakai path relatif same-origin.
+- `src/app/player/audioEngine.ts`:
+  - `RETRY_DELAYS`, `STALLED_WATCHDOG_MS`, `retryTimer`, `retryCount`, `stalledTimer`, `scheduleRetry()`, `armStalledWatchdog()`, `hasBufferedAhead()`, dan `clearStalledTimer()` dihapus. `waiting`/`stalled` hanya menghidupkan indikator buffer; `error` tidak pernah memuat ulang `src`.
+  - `PREWARM_LEAD_SECONDS`, `warmed`, dan `maybeWarmNext()` dihapus; tidak ada lagi permintaan `warm=1`.
+  - Elemen tetap native HTML5 `<audio>` dengan `preload="auto"`. `crossOrigin='anonymous'` dan graf Web Audio (EQ, volume, crossfade) dipertahankan karena diperlukan Web Audio pada origin lokal.
+  - `timeupdate` kini menulis ke `playbackProgress` di luar React. Store Zustand hanya menerima `currentTime` setiap 250 ms; penulisan ini tidak lagi masuk `localStorage`.
+- `src/app/player/playbackProgress.ts` (baru) menyimpan `currentTime` dan `bufferedRatio` sebagai dua penyimpanan `useSyncExternalStore` terpisah, sehingga pembaruan progres tidak merender ulang komponen lain.
+- `src/app/components/PlayerBar.tsx`: seekbar diekstrak menjadi komponen `SeekBar` kecil yang berlangganan `useProgressTime()`/`useProgressBuffered()`. Tombol dan animasi Framer Motion di `PlayerBar` tidak lagi ikut render tiap `timeupdate`.
+- `src/app/components/RightPanel.tsx`: durasi tampilan sambung perangkat memakai komponen `ConnectElapsed`; `ConnectView` tidak berlangganan `currentTime`.
+- `src/app/hooks/useLyrics.ts` membaca `getProgressTime()` pada loop `requestAnimationFrame`, sehingga sorotan lirik tetap halus tanpa store persist.
+- `src/app/player/AudioBridge.tsx` mengambil `currentTime` lewat `getState()` saat `seekToken` berubah, bukan lewat selector.
+- `src/app/store/playerStore.ts`: `currentTime` dihapus dari `partialize`; `resumeTime` tetap dipersistenkan dan logika `merge`/`migrate` tidak berubah.
+
+### 25.5 Hasil verifikasi
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run build` | `tsc --noEmit` 0 error; Vite 559 modul, 0 warning, `✓ built in 1.87s`. |
+| `npm run backend:build` | Bundel ESM `src-tauri/resources/backend/standalone.mjs` terbentuk tanpa peringatan. |
+| `cargo check` di `src-tauri/` | 0 error, selesai dalam 1,24 s. |
+| Grep `border` di `src/` | 0 temuan. |
+| Grep istilah terlarang di `src/`, `api/`, `server/` | 0 temuan. |
+| `GET /health` lokal | 200. |
+| `Range: bytes=0-1048575` | **206**, `Content-Range: bytes 0-1048575/3449447`, `Content-Length: 1048576`, `audio/mp4`, `Accept-Ranges: bytes`; 1.048.576 byte dalam 63 potongan, 1,996 s, jeda antar potongan maksimal 173 ms. |
+| `Range: bytes=1048576-` (open-ended) | **206**, `bytes 1048576-3449446/3449447`, 2.400.871 byte dikirim utuh dalam 147 potongan, jeda maksimal 340 ms — membuktikan tidak ada potongan paksa 512 KB. |
+| `HEAD` dengan `Range: bytes=2097152-2097279` | **206**, `Content-Length: 128`, `Content-Range` sesuai, 0 byte body. |
+| `npm run tauri:build` | Build release Rust sukses (25,20 s), NSIS `Dengerin_0.1.0_x64-setup.exe` 4,07 MiB, disalin ke `release/Dengerin.exe` (11.243.520 byte) dan `release/Dengerin-setup.exe` (4.270.208 byte). |
+| Isi bundel backend | `createLocalApiMiddleware`, `DIRECT_URL_TTL = 3.5 * 60 * 60 * 1e3`, dan `LOCAL_STREAM_FAILED` hadir di `standalone.mjs`. |
+
+### 25.6 Dampak dan batas
+
+- Jalur streaming lokal sekarang benar-benar zero-copy: `Range` diteruskan, byte mengalir langsung, koneksi dibatalkan saat klien pergi, dan cache URL langsung bertahan 3,5 jam.
+- Tidak ada lagi reload `src`, retry bertingkat, watchdog `stalled`, atau permintaan hangat serverless di desktop.
+- Progres UI dipisah dari state persisten dan dari komponen bermotion, sehingga `timeupdate` tidak memicu render ulang tree React/Framer Motion.
+- Tidak ada perubahan pada `src/App.tsx`, `src-tauri/src/lib.rs`, `src-tauri/tauri.conf.json`, `api/*.ts`, `vercel.json`, atau konfigurasi animasi. Guard `/app/*`, `VITE_ENABLE_WEB_PLAYER`, CSP, dan lifecycle tray tetap utuh.
+
+**Diubah:** `api/_lib/musicApi.ts`, `server/standalone.ts`, `src/app/lib/api.ts`, `src/app/player/audioEngine.ts`, `src/app/player/AudioBridge.tsx`, `src/app/player/playbackProgress.ts` (baru), `src/app/components/PlayerBar.tsx`, `src/app/components/RightPanel.tsx`, `src/app/hooks/useLyrics.ts`, `src/app/store/playerStore.ts`, `src-tauri/resources/backend/standalone.mjs` (generated), `release/Dengerin.exe`, `release/Dengerin-setup.exe`, dan laporan ini.
 

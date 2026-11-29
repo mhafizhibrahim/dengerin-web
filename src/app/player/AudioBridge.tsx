@@ -21,7 +21,6 @@ export default function AudioBridge() {
   const quality = usePlayerStore((state) => state.quality)
   const isPlaying = usePlayerStore((state) => state.isPlaying)
   const seekToken = usePlayerStore((state) => state.seekToken)
-  const position = usePlayerStore((state) => state.currentTime)
   const volume = usePlayerStore((state) => state.volume)
   const muted = usePlayerStore((state) => state.muted)
   const eqEnabled = usePlayerStore((state) => state.eqEnabled)
@@ -60,7 +59,7 @@ export default function AudioBridge() {
   }, [isPlaying])
 
   useEffect(() => {
-    audioEngine.seekTo(position)
+    audioEngine.seekTo(usePlayerStore.getState().currentTime)
   }, [seekToken])
 
   useEffect(() => {
