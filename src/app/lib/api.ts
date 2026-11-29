@@ -29,8 +29,53 @@ export function streamPath(id: string, quality: AudioQuality): string {
   return `${base}/api/stream?id=${encodeURIComponent(id)}&quality=${quality}`
 }
 
+/** React bisa render lebih cepat daripada proses Node lokal selesai booting. */
+const STARTUP_RETRY_DELAYS = [200, 300, 400, 500, 600, 700, 800, 900, 1000, 1100]
+const STARTUP_RETRY_BUDGET_MS = 4000
+
+function isStartupNetworkError(error: unknown): boolean {
+  if (error instanceof TypeError) return true
+  return error instanceof Error && /failed to fetch|networkerror|load failed/i.test(error.message)
+}
+
+function waitForStartup(delay: number, signal?: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(new DOMException('Aborted', 'AbortError'))
+      return
+    }
+    const finish = (abortError?: DOMException) => {
+      window.clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
+      if (abortError) reject(abortError)
+      else resolve()
+    }
+    const timer = window.setTimeout(() => finish(), delay)
+    const onAbort = () => finish(new DOMException('Aborted', 'AbortError'))
+    signal?.addEventListener('abort', onAbort, { once: true })
+  })
+}
+
+async function fetchWithStartupRetry(
+  url: string,
+  init: RequestInit,
+  signal?: AbortSignal,
+): Promise<Response> {
+  const startedAt = Date.now()
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await fetch(url, init)
+    } catch (error) {
+      if (!isDesktopApp || !isStartupNetworkError(error) || signal?.aborted) throw error
+      const delay = STARTUP_RETRY_DELAYS[attempt]
+      if (delay === undefined || Date.now() - startedAt + delay > STARTUP_RETRY_BUDGET_MS) throw error
+      await waitForStartup(delay, signal)
+    }
+  }
+}
+
 async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(apiPath(path), { signal })
+  const response = await fetchWithStartupRetry(apiPath(path), { signal }, signal)
   if (!response.ok) {
     let message = `Permintaan gagal (${response.status})`
     try {
@@ -45,12 +90,12 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
 }
 
 async function postJson<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(apiPath(path), {
+  const response = await fetchWithStartupRetry(apiPath(path), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(body),
     signal,
-  })
+  }, signal)
   if (!response.ok) {
     let message = `Permintaan gagal (${response.status})`
     try {

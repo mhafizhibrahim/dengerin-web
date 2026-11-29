@@ -6,6 +6,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const releaseDir = path.join(root, 'release')
 const portableSource = path.join(root, 'src-tauri', 'target', 'release', 'dengerin-desktop.exe')
 const nsisDir = path.join(root, 'src-tauri', 'target', 'release', 'bundle', 'nsis')
+const backendSource = path.join(root, 'src-tauri', 'resources', 'backend', 'standalone.mjs')
 
 function newestExecutable(directory) {
   if (!existsSync(directory)) return null
@@ -37,6 +38,17 @@ if (installerSource) {
   copied.push(path.relative(root, target))
 } else {
   console.warn('[release] installer NSIS tidak ditemukan; lewati salinan installer')
+}
+
+// Versi portabel memakai backend di sebelah executable, bukan resources NSIS.
+if (existsSync(backendSource)) {
+  const backendDir = path.join(releaseDir, 'resources', 'backend')
+  const target = path.join(backendDir, 'standalone.mjs')
+  mkdirSync(backendDir, { recursive: true })
+  copyFileSync(backendSource, target)
+  copied.push(path.relative(root, target))
+} else {
+  console.warn('[release] bundel backend tidak ditemukan; lewati salinan backend')
 }
 
 console.log(

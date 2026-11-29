@@ -1,6 +1,8 @@
+use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
@@ -10,29 +12,38 @@ use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent}
 use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
 
 const MAIN_WINDOW: &str = "main";
+const BACKEND_PORT: u16 = 3001;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 struct BackendProcess(Arc<Mutex<Option<Child>>>);
 
+/// Cari bundel backend dari lokasi terinstal, portabel, lalu development.
 fn backend_script(app: &AppHandle) -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+
     if let Ok(root) = app.path().resource_dir() {
-        for relative in ["backend/standalone.mjs", "resources/backend/standalone.mjs"] {
-            let candidate = root.join(relative);
-            if candidate.is_file() {
-                return Some(candidate);
-            }
+        candidates.push(root.join("resources/backend/standalone.mjs"));
+        // NSIS menyimpan isi `resources` langsung di folder resource_dir.
+        candidates.push(root.join("backend/standalone.mjs"));
+    }
+
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join("resources/backend/standalone.mjs"));
+            candidates.push(dir.join("backend/standalone.mjs"));
         }
     }
 
-    for candidate in [
-        PathBuf::from("src-tauri/resources/backend/standalone.mjs"),
-        PathBuf::from("resources/backend/standalone.mjs"),
-    ] {
-        if candidate.is_file() {
-            return Some(candidate);
-        }
-    }
-    None
+    candidates.push(PathBuf::from("src-tauri/resources/backend/standalone.mjs"));
+    candidates.push(PathBuf::from("resources/backend/standalone.mjs"));
+
+    candidates.into_iter().find(|candidate| candidate.is_file())
+}
+
+/// Hindari EADDRINUSE bila instance lama masih menyimpan port lokal.
+fn backend_port_ready() -> bool {
+    let address = SocketAddr::from(([127, 0, 0, 1], BACKEND_PORT));
+    TcpStream::connect_timeout(&address, Duration::from_millis(150)).is_ok()
 }
 
 fn terminate_backend(state: &BackendProcess) {
@@ -57,6 +68,10 @@ fn spawn_backend(app: &AppHandle, state: &State<'_, BackendProcess>) {
             }
         }
         *guard = None;
+    }
+
+    if backend_port_ready() {
+        return;
     }
 
     let Some(script) = backend_script(app) else {

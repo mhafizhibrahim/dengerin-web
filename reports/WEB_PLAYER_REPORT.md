@@ -2403,3 +2403,46 @@ Tujuan revisi ini adalah menghilangkan suara patah-patah pada Dengerin Desktop d
 
 **Diubah:** `api/_lib/musicApi.ts`, `server/standalone.ts`, `src/app/lib/api.ts`, `src/app/player/audioEngine.ts`, `src/app/player/AudioBridge.tsx`, `src/app/player/playbackProgress.ts` (baru), `src/app/components/PlayerBar.tsx`, `src/app/components/RightPanel.tsx`, `src/app/hooks/useLyrics.ts`, `src/app/store/playerStore.ts`, `src-tauri/resources/backend/standalone.mjs` (generated), `release/Dengerin.exe`, `release/Dengerin-setup.exe`, dan laporan ini.
 
+## 26. Revisi 26 — Menghilangkan `Failed to fetch` saat startup desktop (30 November 2026)
+
+### 26.1 Akar masalah
+
+`Failed to fetch` muncul bukan karena handler API, melainkan karena klien memanggil backend sebelum backend tersedia:
+
+1. **Versi portabel tidak membawa backend.** `scripts/copy-release.mjs` hanya menyalin `Dengerin.exe` dan `Dengerin-setup.exe`. Bundel `standalone.mjs` hanya ikut ke dalam installer NSIS lewat `bundle.resources`. Saat `release/Dengerin.exe` dijalankan langsung, `backend_script()` tidak menemukan berkas di dekat executable dan hanya menemukan path development bila direktori kerja kebetulan benar.
+2. **Pencarian path Rust terlalu sempit.** Fungsi lama hanya memeriksa `resource_dir/backend` dan `resource_dir/resources/backend`, lalu dua path relatif development. Tidak ada pemeriksaan terhadap direktori executable, sehingga layout portabel `exe_dir/resources/backend/standalone.mjs` dan `exe_dir/backend/standalone.mjs` terlewat.
+3. **Balapan startup.** Proses WebView merender `HomePage` dan memanggil `/api/home` lebih cepat daripada `node` selesai mendengarkan `127.0.0.1:3001` (~0,5–1 detik). `fetch` melempar `TypeError` sehingga UI menampilkan kotak gagal, padahal backend beberapa ratus milidetik kemudian sudah siap.
+4. **Bentrok port.** Bila masih ada instance lama yang menyimpan port 3001, spawn `node` baru kena `EADDRINUSE` dan proses baru tidak pernah melayani permintaan.
+
+### 26.2 Perbaikan
+
+- `scripts/copy-release.mjs` kini menyalin `src-tauri/resources/backend/standalone.mjs` ke `release/resources/backend/standalone.mjs` dengan `mkdirSync(..., { recursive: true })`. Portabel dan installer keduanya membawa backend dengan versi identik.
+- `src-tauri/src/lib.rs`:
+  - `backend_script()` mencari secara berurutan: `resource_dir/resources/backend/standalone.mjs`, `resource_dir/backend/standalone.mjs` (layout NSIS yang terpasang), `exe_dir/resources/backend/standalone.mjs`, `exe_dir/backend/standalone.mjs`, lalu path development `src-tauri/resources/backend/standalone.mjs` dan `resources/backend/standalone.mjs`.
+  - `backend_port_ready()` memakai `TcpStream::connect_timeout` 150 ms ke `127.0.0.1:3001`. `spawn_backend()` kembali lebih awal bila port sudah hidup, sehingga tidak ada `EADDRINUSE`.
+  - Proses `node` tetap dijalankan dengan `CREATE_NO_WINDOW` (`0x0800_0000`), `stdin`/`stdout`/`stderr` null, dan `current_dir` pada folder tempat `standalone.mjs` berada.
+- `src/app/lib/api.ts`: `getJson()` dan `postJson()` memakai `fetchWithStartupRetry()` hanya saat `isDesktopApp === true`. Retry chỉ terjadi untuk `TypeError`/network error (`Failed to fetch`, `NetworkError`, `Load failed`) dan bila `signal` belum dibatalkan. Jeda bertahap `200, 300, 400, 500, 600, 700, 800, 900, 1000, 1100 ms` dengan anggaran total 4 detik; permintaan yang dibatalkan pengguna tetap berhenti segera. Di browser (Vercel) perilaku tidak berubah.
+- Streaming zero-copy §25 tidak disentuh: `streamLocal()`, `Range` passthrough, `Readable.fromWeb(...).pipe(res)`, `AbortController`, singleton `Innertube`, cache URL 3,5 jam, dan `playbackProgress` tetap seperti sebelumnya.
+
+### 26.3 Hasil verifikasi
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run build` | 0 error TypeScript, 559 modul, 0 warning Vite, `✓ built in 1.87s`. |
+| `cargo check` di `src-tauri/` | 0 error, `Finished dev profile ... in 1.20s`. |
+| Grep `border` di `src/` | 0 temuan. |
+| Grep istilah terlarang di `src/`, `scripts/` | 0 temuan. |
+| `npm run tauri:build` | Sukses; NSIS 4,07 MiB; log `[release] disalin: release\Dengerin.exe, release\Dengerin-setup.exe, release\resources\backend\standalone.mjs`. |
+| Artefak `release/` | `Dengerin.exe` 11.250.688 byte, `Dengerin-setup.exe` 4.271.958 byte, `resources/backend/standalone.mjs` 1.426.444 byte — semuanya ada. |
+| Uji `release/Dengerin.exe` | Dijalankan, ditunggu 2 detik: `GET /health` **200**, `GET /api/home` **200**. |
+| Install ulang `release/Dengerin-setup.exe /S` | `INSTALL_EXIT=0`; `%LOCALAPPDATA%\Dengerin\resources\backend\standalone.mjs` ikut terbarui (1.426.444 byte); pintasan Desktop `Dengerin.lnk` diperbarui. |
+| Uji executable terinstal | Dijalankan, ditunggu 2 detik: `GET /health` **200**, `GET /api/home` **200**. |
+
+### 26.4 Dampak dan batas
+
+- Baik executable portabel maupun hasil installer kini memiliki backend di lokasi yang dicari Rust, sehingga backend lokal pasti menyala sebelum UI membutuhkannya.
+- Retry startup hanya menutup jendela balapan beberapa ratus milidetik; tidak menyembunyikan kegagalan permanen. Setelah 10 percobaan atau 4 detik, error asli tetap dilempar ke pemanggil.
+- Tidak ada perubahan pada `src/App.tsx`, guard `/app/*`, flag `VITE_ENABLE_WEB_PLAYER`, CSP, konfigurasi animasi, `api/*.ts`, atau `vercel.json`.
+
+**Diubah:** `scripts/copy-release.mjs`, `src-tauri/src/lib.rs`, `src/app/lib/api.ts`, `src-tauri/resources/backend/standalone.mjs` (generated), `release/Dengerin.exe`, `release/Dengerin-setup.exe`, `release/resources/backend/standalone.mjs` (baru), dan laporan ini.
+
