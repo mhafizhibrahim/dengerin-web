@@ -16,7 +16,7 @@ struct BackendProcess(Arc<Mutex<Option<Child>>>);
 
 fn backend_script(app: &AppHandle) -> Option<PathBuf> {
     if let Ok(root) = app.path().resource_dir() {
-        for relative in ["backend/standalone.js", "resources/backend/standalone.js"] {
+        for relative in ["backend/standalone.mjs", "resources/backend/standalone.mjs"] {
             let candidate = root.join(relative);
             if candidate.is_file() {
                 return Some(candidate);
@@ -25,8 +25,8 @@ fn backend_script(app: &AppHandle) -> Option<PathBuf> {
     }
 
     for candidate in [
-        PathBuf::from("src-tauri/resources/backend/standalone.js"),
-        PathBuf::from("resources/backend/standalone.js"),
+        PathBuf::from("src-tauri/resources/backend/standalone.mjs"),
+        PathBuf::from("resources/backend/standalone.mjs"),
     ] {
         if candidate.is_file() {
             return Some(candidate);
