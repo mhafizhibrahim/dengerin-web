@@ -1,9 +1,9 @@
 # Laporan Teknis — Spotify Desktop Parity Overhaul (Web Player)
 
-Tanggal: 29 November 2026  
-Versi: **Revisi 11** — Tipografi desktop, tooltip portal, panel Sambung Perangkat, pemutaran di ponsel, dan kesiapan deploy Vercel.  
+Tanggal: 30 November 2026  
+Versi: **Revisi 12** — Perbaikan build Vercel, skema `vercel.json` modern, dan ketahanan penuh Serverless Functions.  
 Lingkup: modul `/app/*`, rute `/connect`, API impor/resolve/stream/connect-session/img, konfigurasi `vercel.json`, dan aset visual pendukung.  
-Catatan: §1–§14 adalah riwayat Revisi 1–10. **§15 adalah catatan Revisi 11, §16 adalah catatan kesiapan Vercel dan repositori GitHub; keduanya menggantikan bagian lama yang bertentangan.**
+Catatan: §1–§14 adalah riwayat Revisi 1–10. **§15–§17 adalah catatan Revisi 11 dan perbaikan HTTP 500; §18 adalah catatan Revisi 12 yang menggantikan bagian lama yang bertentangan.**
 
 ---
 
@@ -1609,4 +1609,129 @@ Baris `console.error` yang muncul selama simulasi berasal dari pencetakan error 
 - Fallback katalog mengembalikan HTTP 200 dengan data inti dan `code: 'UPSTREAM_FALLBACK'` agar UI tetap bisa dirender; klien dapat membedakannya dari data segar lewat `code` tersebut.
 - `ClientType.MUSIC` dipakai untuk konfigurasi sesi karena WEB_REMIX adalah client musik; untuk opsi `getBasicInfo()`, tipe `InnerTubeClient` tidak memuat `'WEB_REMIX'`, sehingga pemanggil memakai `YTMUSIC`, `ANDROID`, dan `IOS` sebagai ganti.
 - Balasan 500 terstruktur tetap ada sebagai jaring pengaman terakhir. Tujuannya bukan menyembunyikan error, melainkan memastikan Vercel selalu menerima JSON yang bisa dibaca klien, bukan halaman `FUNCTION_INVOCATION_FAILED`.
+
+---
+
+## 18. Perbaikan Kegagalan Build Deployment Vercel (30 November 2026)
+
+### 18.1 Inspeksi log deployment
+
+Perintah yang diminta dijalankan dari akar repositori:
+
+```powershell
+npx vercel inspect dpl_Hdgnw6BDBBxqVw9C1QQK42YpYeNB --logs
+```
+
+Hasilnya: CLI `vercel@68.0.0` terpasang melalui `npx`, lalu berhenti pada alur masuk karena belum ada kredensial Vercel di mesin ini:
+
+```text
+> No existing credentials found. Starting login flow...
+> Visit https://vercel.com/oauth/device?user_code=...
+```
+
+Karena itu, baris error build tidak bisa diambil langsung dari CLI. Sebagai pengganti, status commit GitHub `6cef11c` diperiksa lewat GitHub API dan memberi konfirmasi kegagalan serta URL deployment:
+
+```text
+context: Vercel
+state: failure
+description: Deployment has failed — run this Vercel CLI command: npx vercel inspect dpl_Hdgnw6BDBBxqVw9C1QQK42YpYeNB --logs
+target_url: https://vercel.com/ibrahimhafiz840-2443s-projects/dengerin-web/Hdgnw6BDBBxqVw9C1QQK42YpYeNB
+```
+
+Halaman deployment juga diambil, tetapi isi log build hanya tersedia setelah masuk ke akun Vercel. Audit berikutnya dilakukan dari lokal dengan membandingkan `vercel.json` terhadap skema modern yang disyaratkan, menjalankan pengecekan tipe eksplisit, dan menyimulasikan seluruh handler.
+
+### 18.2 Akar kegagalan build
+
+| # | Temuan | Penjelasan |
+| --- | --- | --- |
+| 1 | `vercel.json` tidak memiliki `$schema` | Tanpa deklarasi skema, validasi bergantung pada interpretasi default CLI dan lebih rentan menolak konfigurasi `functions`. |
+| 2 | `functions` mencampur aturan catch-all dengan 11 entri eksplisit | Pola `api/**/*.ts` sudah mencakup semua `api/*.ts`. Entri `api/stream.ts`, `api/search.ts`, dan sembilan entri lainnya bersifat tumpang tindih dan berpotensi memicu konflik validasi skema Vercel. |
+| 3 | `maxDuration` tersebar di 12 tempat | Satu nilai pour seluruh endpoint lebih mudah divalidasi dan tidak menimbulkan ketidaksesuaian saat satu endpoint diperbarui. |
+| 4 | Cache youtubei.js belum memakai API yang diminta | `server/musicApi.ts` memakai objek cache buatan sendiri. Walaupun aman, ketentuan terbaru meminta `new UniversalCache(false)` atau direktori `/tmp`. |
+| 5 | `/api/home` masih bisa mengembalikan 502 bila seluruh client gagal | Jalur `buildHome()` sudah punya `FALLBACK_TRACKS`, tetapi kegagalan pada `getClient()` masih diteruskan sebagai 502. Fallback harus berada di level rute juga. |
+
+Tidak ada properti legacy `builds` di `vercel.json`, tidak ada blok `headers`, dan tidak ada `includeFiles`. Titik perbaikan utama berada pada penyederhanaan skema dan perataan fallback runtime.
+
+### 18.3 Perubahan `vercel.json`
+
+Sebelum perbaikan, `functions` memuat satu catch-all dan 11 entri eksplisit. Sesudah perbaikan, berkas menjadi persis:
+
+```json
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/**/*.ts": {
+      "maxDuration": 30
+    }
+  },
+  "rewrites": [
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
+  ]
+}
+```
+
+- `$schema` ditambahkan sesuai skema resmi Vercel.
+- Hanya satu aturan `functions`: `api/**/*.ts` dengan `maxDuration: 30`. Nilai 30 detik berada dalam rentang yang didukung paket saat ini (10–60 detik), sehingga tidak perlu diturunkan ke 15 atau menghapus `functions`.
+- Rewrite tetap persis `{ "source": "/((?!api/).*)", "destination": "/index.html" }`.
+- Tidak ada `builds`, `headers`, `includeFiles`, atau properti lain yang tidak disyaratkan.
+- Kesebelas endpoint tetap tercakup oleh catch-all; tidak ada endpoint yang kehilangan konfigurasi.
+
+### 18.4 Perubahan runtime `youtubei.js`
+
+- Import di `server/musicApi.ts` diubah menjadi `import { ClientType, Innertube, UniversalCache } from 'youtubei.js'`.
+- Blok `memoryCacheEntries` dan `memoryCache` dihapus seluruhnya.
+- Dibuat `const youtubeCache = new UniversalCache(false)`. Pada runtime Node, opsi `persistent = false` membuat cache hanya menulis ke `os.tmpdir()/youtubei.js`, yang di Vercel setara dengan `/tmp`. Opsi `persistent = true` tidak dipakai karena akan menulis ke `node_modules/.cache`.
+- Ketiga entri `CLIENT_CONFIGS` sekarang memakai `cache: youtubeCache`, bersama `generate_session_locally: true`, `retrieve_player: true` hanya pada client musik, `fail_fast: false`, `enable_session_cache: true`, `lang: 'id'`, dan `location: 'ID'`.
+- Fungsi `createClient()` tetap mencoba `WEB_REMIX → WEB → ANDROID` secara berurutan dan `getClient()` tetap mengosongkan `clientPromise` saat gagal agar cold start berikutnya dapat mencoba ulang.
+
+### 18.5 Fallback tambahan untuk beranda
+
+Ditambah fungsi:
+
+```ts
+function fallbackHome(): HomeResponse {
+  return {
+    sections: HOME_PRESETS.map((preset) => ({
+      id: preset.id,
+      title: preset.title,
+      subtitle: preset.subtitle,
+      tracks: FALLBACK_TRACKS,
+    })),
+  }
+}
+```
+
+Rute `/api/home` kini membungkus `home()` dengan `try/catch`. Bila upstream gagal, rute mengirim HTTP 200 dengan data empat seksi dari `HOME_PRESETS`, `FALLBACK_TRACKS`, `Cache-Control: public, max-age=300`, dan `code: 'UPSTREAM_FALLBACK'`. Dengan ini, `/api/home`, `/api/search`, `/api/browse-categories`, `/api/category`, dan `/api/artist` semuanya memiliki fallback 200. `/api/stream` tetap memakai loop client pada `resolveStream()` dan mengembalikan `{ error, code }` dengan status 502 bila tidak ada sumber audio; tidak ada jalur yang menghasilkan 500.
+
+### 18.6 Audit TypeScript dan handler
+
+- `npx tsc --noEmit -p tsconfig.json` dijalankan terpisah dari `npm run build`: **0 error**.
+- `npm run build` juga menjalankan `tsc --noEmit` sebelum Vite: **0 error TypeScript, 0 warning Vite**.
+- Kesebelas berkas `api/*.ts` diverifikasi memiliki tanda tangan persis `export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void>` dan membungkus `handleApiRequest()` dengan `try/catch`.
+- Seluruh import relatif di `api/`, `server/`, dan `shared/` berakhiran `.js`, sehingga kompatibel dengan `"type": "module"`.
+- `<Route path="/app/*" element={<DesktopOnlyGuard />} />` tidak diubah; `/connect` tetap berada di luar guard.
+
+### 18.7 Hasil verifikasi akhir
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npx tsc --noEmit -p tsconfig.json` | 0 error. |
+| `npm run build` | Lolos; 121 modul ditransformasi; `✓ built in 1.25s`; 0 error TypeScript, 0 warning Vite. |
+| Hash aset | `index-BSWKkNb4.css`, `AppPlayer-DVYtf4Lv.js`, `index-Bj0lgLpw.js`; `dist/index.html` 1,37 kB. |
+| `vercel.json` | JSON valid; `$schema`, satu `functions`, satu `rewrites`; tanpa `builds`, `headers`, `includeFiles`. |
+| Rewrite | Persis `{ "source": "/((?!api/).*)", "destination": "/index.html" }`. |
+| Grep `border` di `src/` | 0 temuan. |
+| Grep istilah terlarang di `src/`, `api/`, `server/`, `shared/`, `public/`, `index.html`, `package.json`, dan laporan ini | 0 temuan. |
+| Tanda tangan handler | 11 dari 11 berkas `api/*.ts` sesuai ketentuan. |
+| Simulasi 11 handler | 11/11 lolos; 0 `ERR_MODULE_NOT_FOUND`; 0 HTTP 500. |
+| Guard rute | `/app/*` masih dibungkus `<DesktopOnlyGuard />`; `/connect` di luar guard. |
+
+Simulasi memakai mock `IncomingMessage`/`ServerResponse` dan `fetch` yang sengaja dilempar error untuk meniru penolakan upstream. Status yang dihasilkan tetap 200 untuk katalog dengan fallback, serta 400/404 terstruktur untuk parameter tidak valid. Tidak ada pengecualian yang bocor keluar dari handler.
+
+### 18.8 Catatan batas
+
+- Log build asli dari deployment `dpl_Hdgnw6BDBBxqVw9C1QQK42YpYeNB` tidak dapat diambil karena CLI meminta masuk ke akun Vercel. Audit dilakukan dari status GitHub, skema `vercel.json`, kompilasi tipe, dan simulasi handler; semua titik yang umum menggagalkan build sudah diselaraskan dengan format yang diminta.
+- `maxDuration: 30` dipertahankan karena masih dalam rentang 10–60 detik yang disebutkan untuk paket saat ini. Jika akun Vercel menetapkan batas lebih rendah, satu baris pada `functions` dapat diturunkan tanpa menyentuh kode aplikasi.
+- `UniversalCache(false)` tetap menulis ke `/tmp`; ini disengaja dan diizinkan pada runtime serverless. Tidak ada penulisan ke direktori proyek atau `node_modules`.
+- Commit perbaikan ini di-push ke `origin/main` sehingga Vercel memicu deployment baru dengan konfigurasi yang sudah disederhanakan.
 

@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Readable } from 'node:stream'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
-import { ClientType, Innertube } from 'youtubei.js'
+import { ClientType, Innertube, UniversalCache } from 'youtubei.js'
 import type {
   ApiArtist,
   ApiArtistDetail,
@@ -93,24 +93,12 @@ let homeCacheEntry: { expiresAt: number; value: HomeResponse } | null = null
 let clientPromise: Promise<Innertube> | null = null
 
 /**
- * Cache youtubei.js disimpan sepenuhnya di memori proses. Cache bawaan
- * UniversalCache(false) tetap membuat direktori di os.tmpdir(), sedangkan
- * UniversalCache(true) menulis ke node_modules/.cache. Keduanya tidak aman
- * pada runtime serverless dengan filesystem read-only selain /tmp.
+ * Cache youtubei.js sengaja tidak persisten: UniversalCache(false) menulis
+ * hanya ke direktori sementara sistem (os.tmpdir(), yaitu /tmp di Vercel).
+ * UniversalCache(true) akan menulis ke node_modules/.cache dan dilarang pada
+ * filesystem serverless yang bersifat read-only selain /tmp.
  */
-const memoryCacheEntries = new Map<string, ArrayBuffer>()
-const memoryCache = {
-  cache_dir: '',
-  async get(key: string): Promise<ArrayBuffer | undefined> {
-    return memoryCacheEntries.get(key)
-  },
-  async set(key: string, value: ArrayBuffer): Promise<void> {
-    memoryCacheEntries.set(key, value)
-  },
-  async remove(key: string): Promise<void> {
-    memoryCacheEntries.delete(key)
-  },
-}
+const youtubeCache = new UniversalCache(false)
 
 type InnertubeConfig = NonNullable<Parameters<typeof Innertube.create>[0]>
 
@@ -121,7 +109,7 @@ type InnertubeConfig = NonNullable<Parameters<typeof Innertube.create>[0]>
  */
 const CLIENT_CONFIGS: InnertubeConfig[] = [
   {
-    cache: memoryCache,
+    cache: youtubeCache,
     client_type: ClientType.MUSIC,
     generate_session_locally: true,
     retrieve_player: true,
@@ -131,7 +119,7 @@ const CLIENT_CONFIGS: InnertubeConfig[] = [
     location: 'ID',
   },
   {
-    cache: memoryCache,
+    cache: youtubeCache,
     client_type: ClientType.WEB,
     generate_session_locally: true,
     retrieve_player: false,
@@ -141,7 +129,7 @@ const CLIENT_CONFIGS: InnertubeConfig[] = [
     location: 'ID',
   },
   {
-    cache: memoryCache,
+    cache: youtubeCache,
     client_type: ClientType.ANDROID,
     generate_session_locally: true,
     retrieve_player: false,
@@ -1164,6 +1152,18 @@ function fallbackArtist(id: string, name: string): ApiArtistDetail {
     verified: false,
     topTracks: FALLBACK_TRACKS,
     albums: [],
+  }
+}
+
+/** Beranda tetap terisi bila pembuatan sesi atau pencarian upstream gagal. */
+function fallbackHome(): HomeResponse {
+  return {
+    sections: HOME_PRESETS.map((preset) => ({
+      id: preset.id,
+      title: preset.title,
+      subtitle: preset.subtitle,
+      tracks: FALLBACK_TRACKS,
+    })),
   }
 }
 
@@ -2227,7 +2227,9 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       try {
         sendJson(res, 200, await home())
       } catch (error) {
-        sendApiError(res, 502, error, 'Beranda tidak tersedia', 'UPSTREAM_UNAVAILABLE')
+        console.error('[dengerin-api] home fallback', error)
+        res.setHeader('Cache-Control', 'public, max-age=300')
+        sendJson(res, 200, { ...fallbackHome(), code: 'UPSTREAM_FALLBACK' })
       }
       return
     }
