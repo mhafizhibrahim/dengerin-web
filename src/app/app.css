@@ -1,0 +1,113 @@
+.dengerin-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.22) transparent;
+}
+
+.dengerin-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.dengerin-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.dengerin-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+  clip-path: inset(0 round 999px);
+}
+
+.dengerin-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.34);
+}
+
+.dengerin-no-scroll {
+  scrollbar-width: none;
+}
+
+.dengerin-no-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+.dengerin-range {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 4px;
+  clip-path: inset(0 round 999px);
+  background: linear-gradient(
+    to right,
+    #ffffff 0 var(--dengerin-fill, 0%),
+    #4d4d4d var(--dengerin-fill, 0%) 100%
+  );
+  cursor: pointer;
+  outline: none;
+  transition: background 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dengerin-range:hover,
+.dengerin-range:focus-visible {
+  background: linear-gradient(
+    to right,
+    #24d065 0 var(--dengerin-fill, 0%),
+    #4d4d4d var(--dengerin-fill, 0%) 100%
+  );
+}
+
+.dengerin-range::-webkit-slider-thumb {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 12px;
+  height: 12px;
+  clip-path: circle(50%);
+  background: #ffffff;
+  opacity: 0;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+  transition: opacity 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.dengerin-range::-moz-range-thumb {
+  width: 12px;
+  height: 12px;
+  clip-path: circle(50%);
+  background: #ffffff;
+  opacity: 0;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.45);
+}
+
+.dengerin-range:hover::-webkit-slider-thumb,
+.dengerin-range:focus-visible::-webkit-slider-thumb {
+  opacity: 1;
+}
+
+.dengerin-range:hover::-moz-range-thumb,
+.dengerin-range:focus-visible::-moz-range-thumb {
+  opacity: 1;
+}
+
+.dengerin-vertical {
+  writing-mode: vertical-lr;
+  direction: rtl;
+  width: 14px;
+  height: 84px;
+  background: linear-gradient(
+    to top,
+    #ffffff 0 var(--dengerin-fill, 50%),
+    #4d4d4d var(--dengerin-fill, 50%) 100%
+  );
+}
+
+.dengerin-vertical::-webkit-slider-thumb,
+.dengerin-vertical::-moz-range-thumb {
+  opacity: 1;
+}
+
+.dengerin-lift {
+  transition: transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dengerin-range::-webkit-slider-thumb,
+  .dengerin-lift {
+    transition: none;
+  }
+}

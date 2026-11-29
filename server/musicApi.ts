@@ -1,0 +1,2108 @@
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { Readable } from 'node:stream'
+import type { ReadableStream as WebReadableStream } from 'node:stream/web'
+import { Innertube } from 'youtubei.js'
+import type {
+  ApiArtist,
+  ApiArtistDetail,
+  ApiCollection,
+  ApiTrack,
+  AudioQuality,
+  BrowseCategoriesResponse,
+  ConnectCommandType,
+  ConnectOutputTarget,
+  ConnectSession,
+  ConnectSessionTrack,
+  BrowseCategory,
+  CategoryTracksResponse,
+  HomeResponse,
+  HomeSection,
+  ResolvedTrack,
+  SearchResponse,
+  SearchResult,
+  SpotifyPlaylist,
+  SpotifyTrack,
+  StreamInfo,
+  YtmPlaylistResponse,
+  YtmPlaylistSummary,
+  YtmPlaylistTrack,
+} from '../shared/types'
+import type { Types } from 'youtubei.js'
+import { BROWSE_CATEGORIES, findBrowseCategory, genreArtistsFor, type BrowseCategoryDefinition } from '../shared/browseCategories'
+import { MAX_PLAYLIST_TRACKS } from '../shared/types'
+
+type LooseItem = Record<string, any>
+
+const SEARCH_TTL = 5 * 60 * 1000
+const HOME_TTL = 15 * 60 * 1000
+const STREAM_TTL = 10 * 60 * 1000
+const SPOTIFY_TTL = 30 * 60 * 1000
+const RESOLVE_TTL = 30 * 60 * 1000
+const BROWSE_TTL = 24 * 60 * 60 * 1000
+const CATEGORY_TTL = 60 * 60 * 1000
+const YTM_PLAYLIST_TTL = 30 * 60 * 1000
+const YTM_PLAYLIST_MAX_PAGES = 100
+/** Anggaran waktu total untuk kontinuitas playlist besar (ms). */
+const YTM_PLAYLIST_BUDGET_MS = 25_000
+const SPOTIFY_PAGE_LIMIT = 100
+const SPOTIFY_EXTRA_BUDGET_MS = 18_000
+/** Batas konkurensi pencarian upstream agar tidak memicu rate-limit. */
+const UPSTREAM_CONCURRENCY = 4
+const FIRST_CHUNK_BYTES = 256 * 1024
+const NEXT_CHUNK_BYTES = 512 * 1024
+const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/
+const SPOTIFY_ID = /^[A-Za-z0-9]{22}$/
+/** Host gambar yang diizinkan masuk proxy. Tidak ada akhiran domain bebas. */
+const ALLOWED_IMAGE_HOSTS = new Set([
+  'lh3.googleusercontent.com',
+  'yt3.googleusercontent.com',
+  'i.ytimg.com',
+  'i.scdn.co',
+  'mosaic.scdn.co',
+])
+const IMAGE_CACHE_TTL = 12 * 60 * 60 * 1000
+const IMAGE_CACHE_MAX = 250
+const IMAGE_FETCH_TIMEOUT = 6000
+const IMAGE_CACHE_CONTROL = 'public, max-age=604800, s-maxage=604800, immutable'
+/** Sesi sambung perangkat living di memori dan kedaluwarsa setelah dua jam. */
+const CONNECT_TTL = 2 * 60 * 60 * 1000
+const CONNECT_CODE = /^\d{6}$/
+const CONNECT_COMMANDS = new Set<ConnectCommandType>(['play', 'pause', 'next', 'prev', 'seek'])
+
+/** Metadata stream disimpan, byte audio tidak pernah ditampung di memori. */
+interface StreamMetadata {
+  url: string
+  quality: AudioQuality
+  codec: 'AAC' | 'Opus'
+  contentType: string
+  totalSize: number
+  bitrateKbps: number
+  itag: number
+  expiresAt: number
+}
+
+const searchCache = new Map<string, { expiresAt: number; value: SearchResponse }>()
+const ytmPlaylistCache = new Map<string, { expiresAt: number; value: YtmPlaylistResponse }>()
+const ytmPlaylistPending = new Map<string, Promise<YtmPlaylistResponse>>()
+const spotifyCache = new Map<string, { expiresAt: number; value: SpotifyPlaylist }>()
+const resolveCache = new Map<string, { expiresAt: number; value: ResolvedTrack }>()
+const artistCache = new Map<string, { expiresAt: number; value: ApiArtistDetail }>()
+const resolvedStreamCache = new Map<string, StreamInfo & { url: string }>()
+const streamCache = new Map<string, StreamMetadata>()
+let homeCacheEntry: { expiresAt: number; value: HomeResponse } | null = null
+let clientPromise: Promise<Innertube> | null = null
+
+interface CoverEntry {
+  coverUrl: string
+  coverFallbackUrl: string
+  expiresAt: number
+}
+
+const coverCache = new Map<string, CoverEntry>()
+const coverPending = new Map<string, Promise<CoverEntry>>()
+const categoryCache = new Map<string, { expiresAt: number; value: CategoryTracksResponse }>()
+const categoryPending = new Map<string, Promise<CategoryTracksResponse>>()
+
+interface CachedImage {
+  body: Buffer
+  contentType: string
+  expiresAt: number
+}
+
+const imageCache = new Map<string, CachedImage>()
+const inFlightImages = new Map<string, Promise<CachedImage>>()
+
+let activeUpstream = 0
+const upstreamWaiters: Array<() => void> = []
+
+/** Maksimal empat pencarian upstream berjalan bersamaan. */
+async function withUpstreamLimit<T>(work: () => Promise<T>): Promise<T> {
+  if (activeUpstream >= UPSTREAM_CONCURRENCY) {
+    await new Promise<void>((resolve) => upstreamWaiters.push(resolve))
+  }
+  activeUpstream += 1
+  try {
+    return await work()
+  } finally {
+    activeUpstream -= 1
+    upstreamWaiters.shift()?.()
+  }
+}
+
+/** Menghentikan penungguan halaman lanjutan bila sumber tidak merespons. */
+async function withTimeout<T>(work: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      work.finally(() => { if (timer !== undefined) clearTimeout(timer) }),
+      new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), Math.max(1, ms)) }),
+    ])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+}
+
+function streamKey(id: string, quality: AudioQuality, codec: 'AAC' | 'Opus'): string {
+  return `${id}:${quality}:${codec}`
+}
+
+/**
+ * Membatasi aliran upstream tanpa mengumpulkan chunk ke Buffer. Berguna bila
+ * sumber mengabaikan header Range dan mengirim seluruh file sebagai 200.
+ */
+function sliceUpstreamBody(
+  body: WebReadableStream<Uint8Array>,
+  skip: number,
+  limit: number,
+): Readable {
+  const source = Readable.fromWeb(body)
+  return Readable.from((async function* () {
+    let skipped = 0
+    let sent = 0
+    for await (const piece of source) {
+      const chunk = piece as Uint8Array
+      let offset = 0
+      if (skipped < skip) {
+        const needed = skip - skipped
+        if (chunk.length <= needed) {
+          skipped += chunk.length
+          continue
+        }
+        offset = needed
+        skipped = skip
+      }
+      if (sent >= limit) break
+      const size = Math.min(limit - sent, chunk.length - offset)
+      if (size > 0) {
+        yield chunk.subarray(offset, offset + size)
+        sent += size
+      }
+      if (sent >= limit) break
+    }
+  })())
+}
+
+function getClient(): Promise<Innertube> {
+  if (!clientPromise) clientPromise = Innertube.create()
+  return clientPromise
+}
+
+function asText(value: unknown): string {
+  if (!value) return ''
+  if (typeof value === 'string') return value
+  if (typeof value === 'object' && 'text' in value) return String((value as LooseItem).text ?? '')
+  return String(value)
+}
+
+function parseClock(value: string): number {
+  const parts = value
+    .split(':')
+    .map((part) => Number.parseInt(part.trim(), 10))
+    .filter((part) => Number.isFinite(part))
+  if (!parts.length) return 0
+  return parts.reduce((total, part) => total * 60 + part, 0)
+}
+
+function coverFor(id: string): string {
+  return `https://i.ytimg.com/vi/${id}/hqdefault.jpg`
+}
+
+function imageUrl(value: unknown): string {
+  if (typeof value === 'string') return /^https?:\/\//.test(value) ? value : ''
+  if (!value || typeof value !== 'object') return ''
+  const node = value as LooseItem
+  const candidate = asText(node.url) || asText(node.src)
+  if (/^https?:\/\//.test(candidate)) return candidate
+  const sources = Array.isArray(node.sources) ? node.sources : []
+  for (const source of sources) {
+    const url = imageUrl(source)
+    if (url) return url
+  }
+  return ''
+}
+
+interface ArtworkEntry {
+  url: string
+  width: number
+  height: number
+}
+
+function artworkEntries(value: unknown): ArtworkEntry[] {
+  const list = Array.isArray(value) ? value : []
+  return list
+    .map((item) => {
+      const node = item as LooseItem
+      return {
+        url: imageUrl(node),
+        width: Number(node?.width) || 0,
+        height: Number(node?.height) || 0,
+      }
+    })
+    .filter((entry) => Boolean(entry.url))
+}
+
+/**
+ * Pertahankan URL Google apa adanya. Mengubah parameter ukuran memicu resize
+ * dinamis di Google dan menghasilkan HTTP 429. Proxy `/api/img` yang menangani
+ * cache serta header permintaan.
+ */
+function crispArtwork(url: string): string {
+  return imageUrl(url)
+}
+
+function isGenericArtwork(url: string): boolean {
+  return /artist_avatar|default_avatar|no_image|blank/i.test(url)
+    || /gstatic\.com\/youtube\/media\/ytm\/images\//i.test(url)
+}
+
+/** Sampul lagu selalu memakai CDN statis bila videoId tersedia. */
+function squareArtwork(value: unknown, videoId = ''): string {
+  if (VIDEO_ID.test(videoId)) return coverFor(videoId)
+  const ranked = artworkEntries(value)
+    .filter((entry) => !isGenericArtwork(entry.url))
+    .map((entry) => {
+      const width = entry.width || 1
+      const height = entry.height || 1
+      const aspect = Math.abs(Math.log(width / height))
+      const squareHint = /square|s544|h544/i.test(entry.url) ? 4 : 1
+      return { ...entry, score: width * height * squareHint / (1 + aspect * 4) }
+    })
+    .sort((left, right) => right.score - left.score)
+  return crispArtwork(ranked[0]?.url ?? '')
+}
+
+function artistImage(url?: string): string {
+  if (!url) return '/dengerin-logo.svg'
+  return crispArtwork(url)
+}
+
+/** Sampul milik satu lagu. Hanya membaca cabang gambar pada item lagu,
+ * sehingga sampul playlist tidak pernah menimpa sampul individual.
+ */
+function spotifyTrackCover(item: LooseItem): string {
+  const found: Array<{ url: string; area: number }> = []
+  const consider = (value: unknown): void => {
+    if (!value || typeof value !== 'object') return
+    const node = value as LooseItem
+    const url = imageUrl(node)
+    if (url) {
+      const area = (Number(node.width) || 0) * (Number(node.height) || 0)
+      found.push({ url, area })
+    }
+    for (const [key, child] of Object.entries(node)) {
+      if (!/image|thumb|cover|art/i.test(key)) continue
+      if (Array.isArray(child)) child.forEach(consider)
+      else consider(child)
+    }
+  }
+  for (const key of ['album', 'track', 'images', 'image', 'coverArt', 'artwork', 'thumbnails']) {
+    const value = item?.[key]
+    if (Array.isArray(value)) value.forEach(consider)
+    else consider(value)
+  }
+  found.sort((left, right) => right.area - left.area)
+  return found[0]?.url ?? ''
+}
+
+function splitSubtitle(subtitle: string): string[] {
+  return subtitle
+    .split('•')
+    .map((part) => part.trim())
+    .filter(Boolean)
+}
+
+function artistFromTitle(title: string): string {
+  const parts = title.split(/\s+[-–—]\s+/)
+  return parts.length > 1 ? parts[0].trim() : 'Dengerin'
+}
+
+function normalizeText(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}
+
+function tokenOverlap(left: string, right: string): number {
+  const leftTokens = new Set(left.split(' ').filter(Boolean))
+  const rightTokens = new Set(right.split(' ').filter(Boolean))
+  if (!leftTokens.size || !rightTokens.size) return 0
+  const shared = [...rightTokens].filter((token) => leftTokens.has(token)).length
+  return shared / Math.max(leftTokens.size, rightTokens.size)
+}
+
+function spotifyPlaylistId(raw: string): string {
+  const value = raw.trim()
+  const uri = /^spotify:playlist:([A-Za-z0-9]+)$/.exec(value)
+  if (uri) return SPOTIFY_ID.test(uri[1]) ? uri[1] : ''
+  try {
+    const url = new URL(value)
+    if (!/(^|\.)spotify\.com$/.test(url.hostname)) return ''
+    const match = /^\/(?:embed\/)?playlist\/([A-Za-z0-9]+)/.exec(url.pathname)
+    if (!match || !SPOTIFY_ID.test(match[1])) return ''
+    return match[1]
+  } catch {
+    return ''
+  }
+}
+
+function dedupeTracks(tracks: ApiTrack[]): ApiTrack[] {
+  const seen = new Set<string>()
+  return tracks.filter((track) => {
+    if (seen.has(track.id)) return false
+    seen.add(track.id)
+    return true
+  })
+}
+
+function collectItems(result: LooseItem): LooseItem[] {
+  const items: LooseItem[] = []
+  for (const node of result?.contents ?? []) {
+    if (node?.type === 'MusicResponsiveListItem') items.push(node)
+    for (const child of node?.contents ?? []) {
+      if (child?.type === 'MusicResponsiveListItem') items.push(child)
+    }
+  }
+  return items
+}
+
+function trackFromItem(item: LooseItem): ApiTrack | null {
+  const id = item?.id
+  if (typeof id !== 'string' || !VIDEO_ID.test(id)) return null
+  const title = asText(item.title) || asText(item.flex_columns?.[0]?.text)
+  if (!title) return null
+  const names = (Array.isArray(item.artists) && item.artists.length
+    ? item.artists
+    : Array.isArray(item.authors) ? item.authors : [])
+    .map((entry: LooseItem) => asText(entry?.name))
+    .filter(Boolean)
+  const artist = names[0] || artistFromTitle(title)
+  const duration = item.duration?.seconds || parseClock(asText(item.duration?.text))
+  const channelId = item.artists?.[0]?.channel_id ?? item.authors?.[0]?.channel_id
+  return {
+    id,
+    title,
+    artist,
+    artists: names.length ? names : [artist],
+    album: item.album?.name ? asText(item.album.name) : undefined,
+    duration: Number.isFinite(duration) ? duration : 0,
+    thumbnail: squareArtwork(item.thumbnails, id),
+    channelId,
+  }
+}
+
+function trackFromVideo(video: LooseItem): ApiTrack | null {
+  const id = video?.video_id
+  if (typeof id !== 'string' || !VIDEO_ID.test(id)) return null
+  const title = asText(video?.title)
+  if (!title) return null
+  const artist = artistFromTitle(title)
+  const duration = video.duration?.seconds || parseClock(asText(video.duration?.text))
+  return {
+    id,
+    title,
+    artist,
+    artists: [artist],
+    duration: Number.isFinite(duration) ? duration : 0,
+    thumbnail: squareArtwork(video.thumbnails, id),
+  }
+}
+
+function artistFromItem(item: LooseItem): ApiArtist | null {
+  const id = item?.id
+  if (typeof id !== 'string' || !id) return null
+  const name = asText(item.name) || asText(item.title)
+  if (!name) return null
+  const subtitle = asText(item.subtitle?.text).replace(/^Artist\s*•\s*/i, '')
+  return {
+    id,
+    name,
+    thumbnail: artistImage(item.thumbnails?.at(-1)?.url),
+    audience: subtitle || undefined,
+  }
+}
+
+function collectionFromItem(item: LooseItem): ApiCollection | null {
+  const id = item?.id
+  if (typeof id !== 'string' || !id) return null
+  const title = asText(item.title)
+  if (!title) return null
+  return {
+    id,
+    title,
+    thumbnail: artistImage(item.thumbnails?.at(-1)?.url),
+    kind: item.item_type === 'album' ? 'album' : 'playlist',
+  }
+}
+
+/** Kartu playlist YouTube Music hasil `music.search`, tanpa data sumber lain. */
+function ytmPlaylistFromItem(item: LooseItem): YtmPlaylistSummary | null {
+  const id = asText(item?.endpoint?.payload?.browseId) || item?.id
+  if (typeof id !== 'string' || !id) return null
+  const title = asText(item.title)
+  if (!title) return null
+  const subtitle = asText(item.subtitle?.text ?? item.subtitle)
+  const parts = splitSubtitle(subtitle)
+  const author = asText(item.author?.name)
+    || asText(item.authors?.[0]?.name)
+    || parts.find((part) => !/^\d/.test(part) && !/^(playlist|album|lagu)$/i.test(part))
+    || 'YouTube Music'
+  const rawCount = asText(item.item_count ?? item.song_count)
+  const subtitleCount = /(\d[\d.,]*)\s*(?:tracks?|lagu|songs?)/i.exec(subtitle)?.[1] ?? ''
+  const trackCount = Number((rawCount || subtitleCount).replace(/[^\d]/g, '')) || 0
+  const playlistId = asText(item.overlay?.content?.endpoint?.payload?.playlistId) || id
+  return {
+    id,
+    playlistId,
+    title,
+    author,
+    trackCount,
+    coverUrl: squareArtwork(item.thumbnails),
+    source: 'ytm',
+  }
+}
+
+const SPOTIFY_WEB_HEADERS = {
+  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36',
+  'Accept-Language': 'en-US,en;q=0.9',
+}
+
+function spotifyTrackFingerprint(title: string, artist: string, durationMs: number): string {
+  return `${normalizeText(title)}|${normalizeText(artist)}|${Math.round(durationMs / 1000)}`
+}
+
+/** Token anonim web untuk membaca halaman lanjutan playlist publik. */
+async function spotifyWebToken(timeoutMs: number): Promise<string> {
+  const response = await fetch('https://open.spotify.com/get_access_token?reason=transport&productType=web_player', {
+    headers: { ...SPOTIFY_WEB_HEADERS, Accept: 'application/json' },
+    signal: AbortSignal.timeout(Math.max(1, timeoutMs)),
+  })
+  if (!response.ok) return ''
+  const payload = await response.json() as LooseItem
+  return typeof payload.accessToken === 'string' && payload.accessToken ? payload.accessToken : ''
+}
+
+/**
+ * Embed memberi 100 lagu pertama secara instan. Bila token anonim web tersedia,
+ * halaman berikutnya diambil bertahap sampai habis atau batas kapas tercapai.
+ * Kegagalan di tengah jalan tidak membuang lagu yang sudah berhasil dibaca.
+ */
+async function appendSpotifyPages(
+  id: string,
+  initial: SpotifyTrack[],
+  playlistCover: string,
+  deadline: number,
+): Promise<SpotifyTrack[]> {
+  const tracks = [...initial]
+  if (tracks.length >= MAX_PLAYLIST_TRACKS) return tracks.slice(0, MAX_PLAYLIST_TRACKS)
+  let token = ''
+  try {
+    token = await spotifyWebToken(Math.min(6000, Math.max(1, deadline - Date.now())))
+  } catch {
+    return tracks
+  }
+  if (!token) return tracks
+
+  const seen = new Set(tracks.map((track) => spotifyTrackFingerprint(track.title, track.artist, track.durationMs)))
+  let offset = tracks.length >= SPOTIFY_PAGE_LIMIT ? tracks.length : 0
+  let total = MAX_PLAYLIST_TRACKS
+  while (offset < total && offset < MAX_PLAYLIST_TRACKS && tracks.length < MAX_PLAYLIST_TRACKS) {
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) break
+    try {
+      const response = await fetch(
+        `https://api.spotify.com/v1/playlists/${encodeURIComponent(id)}/tracks?limit=${SPOTIFY_PAGE_LIMIT}&offset=${offset}`,
+        {
+          headers: { ...SPOTIFY_WEB_HEADERS, Authorization: `Bearer ${token}`, Accept: 'application/json' },
+          signal: AbortSignal.timeout(Math.min(6000, remaining)),
+        },
+      )
+      if (!response.ok) break
+      const payload = await response.json() as LooseItem
+      const reported = Number(payload.total)
+      if (Number.isFinite(reported) && reported > 0) total = Math.min(reported, MAX_PLAYLIST_TRACKS)
+      const items = Array.isArray(payload.items) ? payload.items as LooseItem[] : []
+      if (!items.length) break
+      for (const item of items) {
+        if (tracks.length >= MAX_PLAYLIST_TRACKS) break
+        const track = item?.track as LooseItem | undefined
+        if (!track || (track.type && track.type !== 'track')) continue
+        const title = asText(track.name).trim()
+        const artist = (Array.isArray(track.artists) ? track.artists as LooseItem[] : [])
+          .map((person) => asText(person.name))
+          .filter(Boolean)
+          .join(', ')
+          .trim()
+        const durationMs = Number(track.duration_ms || 0)
+        if (!title || !artist || !Number.isFinite(durationMs)) continue
+        const key = spotifyTrackFingerprint(title, artist, durationMs)
+        if (seen.has(key)) continue
+        seen.add(key)
+        const individual = spotifyTrackCover({ album: track.album, images: track.images, coverArt: track.coverArt })
+        tracks.push({
+          title,
+          artist,
+          durationMs,
+          coverUrl: individual && individual !== playlistCover ? individual : '',
+        })
+      }
+      offset = payload.next ? offset + SPOTIFY_PAGE_LIMIT : total
+    } catch {
+      break
+    }
+  }
+  return tracks
+}
+
+async function buildSpotifyPlaylist(id: string): Promise<SpotifyPlaylist> {
+  const response = await fetch(`https://open.spotify.com/embed/playlist/${id}`, {
+    headers: {
+      'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36',
+      'Accept-Language': 'en-US,en;q=0.9',
+    },
+    signal: AbortSignal.timeout(30_000),
+  })
+  if (!response.ok) throw new Error('Playlist tidak dapat diakses. Periksa kembali tautan yang dimasukkan.')
+  const html = await response.text()
+  const match = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/)
+  if (!match) throw new Error('Metadata playlist tidak dapat dibaca. Coba tautan playlist publik lainnya.')
+  let next: LooseItem
+  try {
+    next = JSON.parse(match[1]) as LooseItem
+  } catch {
+    throw new Error('Metadata playlist tidak dapat dibaca. Coba tautan playlist publik lainnya.')
+  }
+  const entity = next?.props?.pageProps?.state?.data?.entity as LooseItem | undefined
+  if (!entity || entity.type !== 'playlist') {
+    throw new Error('Playlist tidak ditemukan atau tidak dapat diakses.')
+  }
+
+  const coverUrl = asText(entity.coverArt?.sources?.at(-1)?.url)
+    || asText(entity.coverArt?.sources?.[0]?.url)
+    || ''
+  const rawTracks = Array.isArray(entity.trackList) ? entity.trackList as LooseItem[] : []
+  const tracks: SpotifyTrack[] = []
+  for (const item of rawTracks.slice(0, MAX_PLAYLIST_TRACKS)) {
+    const title = asText(item.title).trim()
+    const artist = asText(item.subtitle).replace(/\u00a0/g, ' ').trim()
+    const durationMs = Number(item.duration || 0)
+    if (!title || !artist || !Number.isFinite(durationMs)) continue
+    const individualCover = spotifyTrackCover(item)
+    tracks.push({ title, artist, durationMs, coverUrl: individualCover && individualCover !== coverUrl ? individualCover : '' })
+  }
+  if (!tracks.length) throw new Error('Playlist ini tidak memiliki lagu yang dapat diimpor.')
+
+  const subtitle = asText(entity.subtitle)
+  const enriched = await appendSpotifyPages(
+    id,
+    tracks,
+    coverUrl,
+    Date.now() + SPOTIFY_EXTRA_BUDGET_MS,
+  )
+  return {
+    id,
+    name: asText(entity.name) || asText(entity.title) || 'Playlist Dengerin',
+    coverUrl,
+    source: 'spotify_import',
+    description: subtitle && subtitle.toLowerCase() !== 'spotify' ? subtitle : undefined,
+    tracks: enriched,
+  }
+}
+
+async function importSpotify(rawUrl: string): Promise<SpotifyPlaylist> {
+  const id = spotifyPlaylistId(rawUrl)
+  if (!id) throw new Error('Tautan playlist tidak valid. Gunakan tautan playlist yang didukung.')
+  const cached = spotifyCache.get(id)
+  if (cached && cached.expiresAt > Date.now()) return cached.value
+  const value = await buildSpotifyPlaylist(id)
+  spotifyCache.set(id, { expiresAt: Date.now() + SPOTIFY_TTL, value })
+  return value
+}
+
+function nonSongPenalty(title: string, wanted: string): number {
+  const lower = normalizeText(title)
+  const wantedLower = normalizeText(wanted)
+  const markers = ['1 hour', 'hour loop', 'slowed', 'reverb', 'reaction', 'reaksi', 'interview', 'wawancara', 'karaoke', 'instrumental']
+  for (const marker of markers) {
+    if (lower.includes(marker) && !wantedLower.includes(marker)) return 45
+  }
+  return 0
+}
+
+function scoreCandidate(track: ApiTrack, title: string, artist: string, durationMs: number): number {
+  const wantedTitle = normalizeText(title)
+  const wantedArtist = normalizeText(artist)
+  const foundTitle = normalizeText(track.title)
+  const foundArtist = normalizeText([track.artist, ...track.artists].join(' '))
+  let score = 0
+
+  if (foundTitle === wantedTitle) score += 50
+  else if (foundTitle.includes(wantedTitle)) score += 38
+  else if (wantedTitle.includes(foundTitle) && foundTitle.length > 3) score += 26
+  else score += Math.round(tokenOverlap(wantedTitle, foundTitle) * 24)
+
+  if (foundArtist === wantedArtist) score += 34
+  else if (foundArtist.includes(wantedArtist) || wantedArtist.includes(foundArtist)) score += 26
+  else score += Math.round(tokenOverlap(wantedArtist, foundArtist) * 14)
+
+  if (/topic|vevo|official/i.test(`${track.artist} ${track.artists.join(' ')}`)) score += 6
+  score -= nonSongPenalty(track.title, title)
+
+  if (durationMs > 0 && track.duration > 0) {
+    const delta = Math.abs(track.duration - durationMs / 1000)
+    if (delta <= 15) score += 32
+    else if (delta <= 30) score += 12
+    else if (delta > 60) score -= 24
+  }
+  return score
+}
+
+async function findMatchingTrack(title: string, artist: string, durationMs: number): Promise<ApiTrack | null> {
+  const client = await getClient()
+  const queries = [`${artist} - ${title} official audio`, `${artist} ${title}`]
+  const candidates: ApiTrack[] = []
+  for (const query of queries) {
+    try {
+      const result = await withUpstreamLimit(() => client.music.search(query, { type: 'song' })) as unknown as LooseItem
+      candidates.push(...collectItems(result).map(trackFromItem).filter((track): track is ApiTrack => Boolean(track)))
+      if (candidates.length < 4) {
+        const general = await withUpstreamLimit(() => client.search(query, { type: 'video' }))
+        candidates.push(
+          ...general.results
+            .filter((node) => node.type === 'Video')
+            .map((node) => trackFromVideo(node as unknown as LooseItem))
+            .filter((track): track is ApiTrack => Boolean(track)),
+        )
+      }
+      if (candidates.length >= 4) break
+    } catch {
+      // Kueri berikutnya tetap dicoba bila satu bentuk kueri gagal.
+    }
+  }
+  if (!candidates.length) return null
+  const unique = dedupeTracks(candidates)
+  unique.sort((left, right) => scoreCandidate(right, title, artist, durationMs) - scoreCandidate(left, title, artist, durationMs))
+  return unique[0] ?? null
+}
+
+async function resolveSpotifyTrack(title: string, artist: string, durationMs: number): Promise<ResolvedTrack> {
+  const key = `${normalizeText(artist)}|${normalizeText(title)}|${Math.round(durationMs / 1000)}`
+  const cached = resolveCache.get(key)
+  if (cached && cached.expiresAt > Date.now()) return cached.value
+  const track = await findMatchingTrack(title, artist, durationMs)
+  if (!track || !VIDEO_ID.test(track.id)) throw new Error('Audio YouTube untuk lagu ini tidak ditemukan.')
+  const value: ResolvedTrack = {
+    videoId: track.id,
+    title: track.title,
+    artist: track.artist,
+    duration: track.duration,
+    thumbnail: track.thumbnail,
+  }
+  resolveCache.set(key, { expiresAt: Date.now() + RESOLVE_TTL, value })
+  return value
+}
+
+function topResultFromSearch(result: LooseItem, songs: ApiTrack[], artists: ApiArtist[], query: string): SearchResult {
+  const wanted = normalizeText(query)
+  const exactArtist = artists.find((artist) => normalizeText(artist.name) === wanted)
+  if (exactArtist) return exactArtist
+
+  const card = (result?.contents ?? []).find((node: LooseItem) => node?.type === 'MusicCardShelf')
+  const cardTitle = asText(card?.title)
+  const artistBrowseId = asText(card?.title?.runs?.[0]?.endpoint?.payload?.browseId)
+    || asText(card?.endpoint?.payload?.browseId)
+  const cardPageType = asText(card?.title?.runs?.[0]?.endpoint?.payload
+    ?.browseEndpointContextSupportedConfigs?.browseEndpointContextMusicConfig?.pageType)
+    || asText(card?.endpoint?.payload
+      ?.browseEndpointContextSupportedConfigs?.browseEndpointContextMusicConfig?.pageType)
+  if (normalizeText(cardTitle) === wanted && /ARTIST/i.test(cardPageType) && artistBrowseId) {
+    const parts = splitSubtitle(asText(card?.subtitle))
+    return {
+      id: artistBrowseId,
+      name: cardTitle,
+      thumbnail: artistImage(asText(card?.thumbnail?.contents?.at(-1)?.url)),
+      audience: parts.find((part) => /audience|pendengar/i.test(part)),
+    }
+  }
+
+  const id = card?.on_tap?.payload?.videoId
+  if (typeof id === 'string' && VIDEO_ID.test(id)) {
+    const title = asText(card?.title) || songs[0]?.title || ''
+    const parts = splitSubtitle(asText(card?.subtitle))
+    const artist = parts.find((part) => part !== title
+      && !/^\d/.test(part)
+      && !/\bviews?\b/i.test(part)
+      && !/^(video|song|lagu|single)$/i.test(part))
+      || parts[1]
+      || artistFromTitle(title)
+    const clock = parts.find((part) => /^\d+:\d+$/.test(part)) || ''
+    const cardSong: ApiTrack = {
+      id,
+      title,
+      artist,
+      artists: [artist],
+      duration: parseClock(clock),
+      thumbnail: coverFor(id),
+    }
+    const matched = songs.find((song) => normalizeText(song.title).includes(wanted) || wanted.includes(normalizeText(song.title)))
+    return matched && matched.title !== title ? matched : cardSong
+  }
+  return songs[0] ?? null
+}
+
+async function buildSearch(query: string, type: 'all' | 'songs' | 'artists' | 'playlists'): Promise<SearchResponse> {
+  const client = await getClient()
+  const filter = type === 'songs'
+    ? { type: 'song' as const }
+    : type === 'artists'
+      ? { type: 'artist' as const }
+      : type === 'playlists'
+        ? { type: 'playlist' as const }
+        : undefined
+  const result = await withUpstreamLimit(() => client.music.search(query, filter)) as unknown as LooseItem
+  const items = collectItems(result)
+
+  let songs = dedupeTracks(items.map(trackFromItem).filter((track): track is ApiTrack => Boolean(track)))
+  if ((type === 'all' || type === 'songs') && songs.length < 6) {
+    try {
+      const general = await withUpstreamLimit(() => client.search(query, { type: 'video' }))
+      const videos = general.results
+        .filter((node) => node.type === 'Video')
+        .map((node) => trackFromVideo(node as unknown as LooseItem))
+        .filter((track): track is ApiTrack => Boolean(track))
+      songs = dedupeTracks([...songs, ...videos])
+    } catch {
+      // Katalog musik tetap dipakai bila pencarian video tidak tersedia.
+    }
+  }
+
+  const artists: ApiArtist[] = []
+  const collections: YtmPlaylistSummary[] = []
+  const seenArtists = new Set<string>()
+  const seenCollections = new Set<string>()
+  for (const item of items) {
+    if (item.item_type === 'artist') {
+      const artist = artistFromItem(item)
+      if (artist && !seenArtists.has(artist.id)) {
+        seenArtists.add(artist.id)
+        artists.push(artist)
+      }
+    }
+    if (['playlist', 'community_playlist', 'featured_playlist'].includes(String(item.item_type))) {
+      const collection = ytmPlaylistFromItem(item)
+      if (collection && !seenCollections.has(collection.id)) {
+        seenCollections.add(collection.id)
+        collections.push(collection)
+      }
+    }
+  }
+
+  let topResult: SearchResult = null
+  if (type === 'all') topResult = topResultFromSearch(result, songs, artists, query)
+  else if (type === 'artists') topResult = artists[0] ?? null
+
+  return {
+    query,
+    topResult,
+    songs: type === 'artists' || type === 'playlists' ? [] : songs.slice(0, 10),
+    artists: type === 'songs' || type === 'playlists' ? [] : artists.slice(0, 8),
+    collections: type === 'songs' || type === 'artists' ? [] : collections.slice(0, 8),
+  }
+}
+
+async function search(query: string, type: 'all' | 'songs' | 'artists' | 'playlists'): Promise<SearchResponse> {
+  const key = `${type}:${query.toLowerCase()}`
+  const cached = searchCache.get(key)
+  if (cached && cached.expiresAt > Date.now()) return cached.value
+  const value = await buildSearch(query, type)
+  searchCache.set(key, { expiresAt: Date.now() + SEARCH_TTL, value })
+  if (searchCache.size > 120) {
+    const oldest = searchCache.keys().next().value
+    if (oldest) searchCache.delete(oldest)
+  }
+  return value
+}
+
+/** Terima browseId hasil pencarian, playlistId mentah, atau tautan YouTube Music. */
+function normalizeYtmPlaylistId(raw: string): string {
+  const value = raw.trim()
+  if (!value) return ''
+  try {
+    const parsed = new URL(value)
+    const list = parsed.searchParams.get('list')
+    if (list) return normalizeYtmPlaylistId(list)
+  } catch {
+    // Bukan tautan penuh; lanjut sebagai identifier.
+  }
+  if (/^VL[A-Za-z0-9_-]+$/.test(value)) return value
+  if (/^(PL|OL|UU|LL|FL|RD)[A-Za-z0-9_-]+$/.test(value)) return `VL${value}`
+  return /^[A-Za-z0-9_-]{10,}$/.test(value) ? value : ''
+}
+
+function playlistAuthor(header: LooseItem, microformat: LooseItem): string {
+  const candidates = [
+    asText(header?.author?.name),
+    ...splitSubtitle(asText(header?.subtitle?.text ?? header?.subtitle)),
+    ...splitSubtitle(asText(header?.strapline_text_one)),
+    ...splitSubtitle(asText(microformat?.description)),
+  ]
+  return candidates.find((part) => part && !/^\d/.test(part) && !/^(playlist|album|lagu|song)/i.test(part))
+    || 'YouTube Music'
+}
+
+/** Detail playlist YouTube Music lengkap dengan kontinuitas, siap diputar. */
+async function getYtmPlaylist(rawId: string): Promise<YtmPlaylistResponse> {
+  const id = normalizeYtmPlaylistId(rawId)
+  if (!id) throw new Error('Id playlist YouTube Music tidak valid')
+
+  const cached = ytmPlaylistCache.get(id)
+  if (cached && cached.expiresAt > Date.now()) return cached.value
+  const pending = ytmPlaylistPending.get(id)
+  if (pending) return pending
+
+  const task = (async () => {
+    const client = await getClient()
+    const firstPage = await withUpstreamLimit(() => client.music.getPlaylist(id) as unknown as Promise<LooseItem>)
+    let cursor = firstPage
+    const rows = [...((cursor.contents ?? []) as LooseItem[])]
+
+    // Kontinuitas dibaca sampai habis, batas halaman, atau anggaran waktu habis.
+    // Setiap halaman juga punya pengaman sendiri agar satu permintaan yang
+    // menggantung tidak pernah menahan seluruh respons playlist.
+    let fetched = 0
+    const deadline = Date.now() + YTM_PLAYLIST_BUDGET_MS
+    while (cursor.has_continuation && fetched < YTM_PLAYLIST_MAX_PAGES) {
+      const remaining = deadline - Date.now()
+      if (remaining <= 0) break
+      try {
+        const page = await withTimeout(
+          withUpstreamLimit(() => cursor.getContinuation() as unknown as Promise<LooseItem>),
+          remaining,
+        )
+        if (!page) break
+        cursor = page
+        rows.push(...((cursor.contents ?? []) as LooseItem[]))
+        fetched += 1
+      } catch {
+        break
+      }
+    }
+
+    // Header hanya ada di halaman pertama; halaman lanjutan berisi baris lagu saja.
+    const header = (firstPage.header ?? {}) as LooseItem
+    const microformat = (firstPage.page?.microformat ?? {}) as LooseItem
+    const title = asText(header.title) || asText(microformat.title) || 'Playlist YouTube Music'
+    const description = asText(header.description?.description ?? header.description?.text ?? header.description)
+    const coverUrl = squareArtwork([
+      ...((header.thumbnail?.contents ?? []) as LooseItem[]),
+      ...((header.thumbnails ?? []) as LooseItem[]),
+      ...((microformat.thumbnail ?? []) as LooseItem[]),
+      ...((firstPage.background?.contents ?? []) as LooseItem[]),
+    ])
+    const author = playlistAuthor(header, microformat)
+
+    const tracks: YtmPlaylistTrack[] = []
+    const seen = new Set<string>()
+    for (const item of rows) {
+      if (tracks.length >= MAX_PLAYLIST_TRACKS) break
+      const track = trackFromItem(item)
+      if (!track || !VIDEO_ID.test(track.id) || seen.has(track.id)) continue
+      seen.add(track.id)
+      tracks.push({
+        videoId: track.id,
+        title: track.title,
+        artist: track.artist || artistFromTitle(track.title),
+        duration: track.duration,
+        coverUrl: coverFor(track.id) || track.thumbnail,
+      })
+    }
+
+    const canonical = asText(microformat.url_canonical)
+    const playlistId = /[?&]list=([^&]+)/.exec(canonical)?.[1] || id
+    const value: YtmPlaylistResponse = {
+      id,
+      playlistId,
+      title,
+      author,
+      description,
+      coverUrl: coverUrl || coverFor(tracks[0]?.videoId ?? ''),
+      trackCount: tracks.length,
+      tracks,
+      source: 'ytm',
+      expiresAt: Date.now() + YTM_PLAYLIST_TTL,
+    }
+    ytmPlaylistCache.set(id, { expiresAt: value.expiresAt, value })
+    return value
+  })().finally(() => ytmPlaylistPending.delete(id))
+
+  ytmPlaylistPending.set(id, task)
+  return task
+}
+
+function youtubeFallbackUrl(videoId: string): string {
+  return VIDEO_ID.test(videoId) ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : ''
+}
+
+interface CoverCandidate {
+  url: string
+  videoId: string
+}
+
+/** Kumpulkan kandidat foto: artis persegi lebih diutamakan, lalu sampul lagu. */
+function coverCandidatesFrom(result: SearchResponse): CoverCandidate[] {
+  const found: CoverCandidate[] = []
+  const push = (url: string, videoId: string) => {
+    const clean = crispArtwork(url)
+    if (!clean || isGenericArtwork(clean) || found.some((item) => item.url === clean)) return
+    found.push({ url: clean, videoId: VIDEO_ID.test(videoId) ? videoId : '' })
+  }
+  const top = result.topResult
+  if (top && 'name' in top) push(top.thumbnail, '')
+  for (const artist of result.artists.slice(0, 2)) push(artist.thumbnail, '')
+  for (const song of result.songs.slice(0, 4)) push(song.thumbnail, song.id)
+  return found
+}
+
+const LAST_RESORT_IDS = ['lB8ASupNtlw', 'Zq1Jg0H5fzc', 'pNNnrE_RSdE']
+
+/**
+ * Resolver gambar tiga lapis + kueri tambahan sebagai pengaman duplikat:
+ * coverQuery → coverFallbackQuery → seedQueries[0] → sisa seedQueries.
+ */
+async function resolveCover(def: BrowseCategoryDefinition, taken: Set<string>, refresh: boolean): Promise<CoverEntry> {
+  const now = Date.now()
+  const cached = coverCache.get(def.id)
+  if (!refresh && cached && cached.expiresAt > now && !taken.has(cached.coverUrl)
+    && /^https:\/\/i\.ytimg\.com\/vi\/[A-Za-z0-9_-]{11}\/hqdefault\.jpg$/.test(cached.coverFallbackUrl)) {
+    taken.add(cached.coverUrl)
+    return cached
+  }
+
+  const pending = coverPending.get(def.id)
+  if (pending) return pending
+
+  const task = (async () => {
+    const queries = refresh
+      ? [def.coverFallbackQuery, def.coverQuery, ...def.seedQueries, `${def.title} official audio`]
+      : [def.coverQuery, def.coverFallbackQuery, ...def.seedQueries, `${def.title} official audio`]
+    const candidates: CoverCandidate[] = []
+    for (const query of queries) {
+      if (candidates.length >= 6) break
+      try {
+        const result = await search(query, 'all')
+        for (const candidate of coverCandidatesFrom(result)) {
+          if (!candidates.some((item) => item.url === candidate.url)) candidates.push(candidate)
+        }
+      } catch {
+        // Kueri berikutnya tetap dicoba bila satu kueri gagal.
+      }
+    }
+
+    const chosen = candidates.find((candidate) => !taken.has(candidate.url)) ?? candidates[0]
+    const index = BROWSE_CATEGORIES.findIndex((item) => item.id === def.id)
+    const emergencyId = LAST_RESORT_IDS[Math.max(0, index) % LAST_RESORT_IDS.length]
+    // Setiap kategori selalu punya cadangan statis yang valid, meskipun foto
+    // utamanya berasal dari halaman artis tanpa videoId.
+    const fallbackVideoId = chosen?.videoId || candidates.find((candidate) => candidate.videoId)?.videoId || emergencyId
+    const fallbackUrl = youtubeFallbackUrl(fallbackVideoId)
+    const entry: CoverEntry = chosen
+      ? { coverUrl: chosen.url, coverFallbackUrl: fallbackUrl, expiresAt: Date.now() + BROWSE_TTL }
+      : { coverUrl: fallbackUrl, coverFallbackUrl: fallbackUrl, expiresAt: Date.now() + BROWSE_TTL }
+    taken.add(entry.coverUrl)
+    coverCache.set(def.id, entry)
+    return entry
+  })().finally(() => coverPending.delete(def.id))
+
+  coverPending.set(def.id, task)
+  return task
+}
+
+async function browseCategories(ids: string[], refreshIds: Set<string>): Promise<BrowseCategoriesResponse> {
+  const defs = ids
+    .map((id) => findBrowseCategory(id))
+    .filter((def): def is BrowseCategoryDefinition => Boolean(def))
+  const taken = new Set<string>()
+  const entries = await Promise.all(defs.map((def) => resolveCover(def, taken, refreshIds.has(def.id))))
+  const categories: BrowseCategory[] = defs.map((def, index) => ({
+    id: def.id,
+    title: def.title,
+    color: def.color,
+    coverUrl: entries[index].coverUrl,
+    coverFallbackUrl: entries[index].coverFallbackUrl,
+  }))
+  return {
+    categories,
+    expiresAt: Date.now() + BROWSE_TTL,
+    total: BROWSE_CATEGORIES.length,
+    count: categories.length,
+  }
+}
+
+/** Kategori yang memang ambient/instrumental boleh menyimpan kata instrumental. */
+const AMBIENT_CATEGORY_IDS = new Set(['lofi-belajar', 'tidur-sleep', 'instrumental'])
+const AMBIENT_ALLOWED = new Set(['instrumental', 'sped up', 'nightcore', '8d audio', 'slowed', 'reverb'])
+const NON_SONG_MARKERS = [
+  '1 hour', '2 hours', '3 hours', '10 hours', '24 hours', 'full album', 'nonstop', 'megamix',
+  'playlist mix', 'compilation', 'compilasi', 'kumpulan lagu', 'reaction', 'reaksi', 'tutorial',
+  'how to', 'podcast', 'interview', 'wawancara', 'vlog', 'review', 'unboxing', 'shorts',
+  'behind the scenes', 'karaoke', 'minus one', 'sped up', 'nightcore', '8d audio', 'slowed', 'reverb',
+]
+
+function isNonSongTrack(track: ApiTrack, def: BrowseCategoryDefinition): boolean {
+  const text = normalizeText(`${track.title} ${track.artist} ${track.artists.join(' ')}`)
+  if (!text) return true
+  for (const marker of NON_SONG_MARKERS) {
+    if (!text.includes(normalizeText(marker))) continue
+    if (AMBIENT_CATEGORY_IDS.has(def.id) && AMBIENT_ALLOWED.has(marker)) continue
+    return true
+  }
+  if (normalizeText(track.artist) === 'dengerin') return true
+  return /(^|\s)#shorts\b|\bfull\s*album\b|\(\s*现场\s*\)/i.test(`${track.title} ${track.artist}`)
+}
+
+function categoryTrackKey(track: ApiTrack): string {
+  return `${normalizeText(track.title)}|${normalizeText(track.artist)}`
+}
+
+/** Kanal resmi dan kecocokan kata kunci genre naik ke urutan teratas. */
+function categoryTrackScore(track: ApiTrack, def: BrowseCategoryDefinition): number {
+  const channel = normalizeText(`${track.artist} ${track.artists.join(' ')}`)
+  let score = /topic|vevo|official|records|label|music|channel/.test(channel) ? 14 : 0
+  const genre = normalizeText(`${def.title} ${def.coverQuery} ${def.seedQueries.join(' ')}`)
+  score += Math.round(tokenOverlap(genre, normalizeText(`${track.artist} ${track.title}`)) * 30)
+  return score
+}
+
+const GENRE_STOPWORDS = new Set([
+  'official', 'audio', 'music', 'song', 'songs', 'lagu', 'hits', 'terbaru', 'track', 'version',
+  'feat', 'live', 'remix', 'cover', 'instrumental', 'edit', 'mix', 'video', 'new', 'the', 'of',
+  'and', 'to', 'in', 'for', 'my', 'with', 'from', 'part', 'radio', 'best', 'top', 'chart',
+  'charts', 'tangga', 'populer', 'group', 'boy', 'girl', 'title', 'release', 'rilis',
+])
+
+/** Kata kunci genre = judul + kueri + artis jangkar, tanpa kata umum. */
+function genreTokenSet(def: BrowseCategoryDefinition): Set<string> {
+  const source = `${def.title} ${def.coverQuery} ${def.seedQueries.join(' ')} ${genreArtistsFor(def.id).join(' ')}`
+  return new Set(normalizeText(source).split(' ').filter((token) => token.length > 1 && !GENRE_STOPWORDS.has(token)))
+}
+
+function hasGenreOverlap(track: ApiTrack, tokens: Set<string>): boolean {
+  const text = normalizeText(`${track.title} ${track.artist} ${track.artists.join(' ')}`)
+  return text.split(' ').some((token) => tokens.has(token))
+}
+
+function finalizeCategoryTracks(collected: ApiTrack[], def: BrowseCategoryDefinition): ApiTrack[] {
+  const seen = new Set<string>()
+  const tokens = genreTokenSet(def)
+  return collected
+    .filter((track) => !isNonSongTrack(track, def)
+      && track.duration >= def.durationRange.min
+      && track.duration <= def.durationRange.max
+      && hasGenreOverlap(track, tokens))
+    .filter((track) => {
+      const key = categoryTrackKey(track)
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+    .sort((left, right) => categoryTrackScore(right, def) - categoryTrackScore(left, def))
+    .slice(0, 30)
+}
+
+async function buildCategoryTracks(def: BrowseCategoryDefinition): Promise<CategoryTracksResponse> {
+  const collected: ApiTrack[] = []
+  for (const query of def.seedQueries) {
+    try {
+      const result = await search(query, 'songs')
+      collected.push(...result.songs)
+    } catch {
+      // Kueri genre berikutnya tetap dicoba.
+    }
+  }
+  let tracks = finalizeCategoryTracks(collected, def)
+
+  // Bila filter genre menyisakan terlalu sedikit lagu, ambil hasil video musik
+  // dari kueri yang sama lalu ulangi filter yang identik.
+  if (tracks.length < 20) {
+    for (const query of def.seedQueries) {
+      try {
+        const result = await search(query, 'all')
+        collected.push(...result.songs)
+      } catch {
+        // Kueri berikutnya tetap dicoba.
+      }
+    }
+    tracks = finalizeCategoryTracks(collected, def)
+  }
+
+  // Pengaman terakhir: bila kurang dari 15 lagu, cari langsung artis jangkar genre.
+  if (tracks.length < 15) {
+    for (const artist of genreArtistsFor(def.id).slice(0, 8)) {
+      try {
+        const result = await search(`${artist} official audio`, 'songs')
+        collected.push(...result.songs)
+      } catch {
+        // Artis jangkar berikutnya tetap dicoba.
+      }
+    }
+    tracks = finalizeCategoryTracks(collected, def)
+  }
+
+  const expiresAt = Date.now() + CATEGORY_TTL
+  const value: CategoryTracksResponse = { id: def.id, title: def.title, color: def.color, tracks, expiresAt }
+  categoryCache.set(def.id, { expiresAt, value })
+  return value
+}
+
+function categoryTracks(def: BrowseCategoryDefinition): Promise<CategoryTracksResponse> {
+  const cached = categoryCache.get(def.id)
+  if (cached && cached.expiresAt > Date.now()) return Promise.resolve(cached.value)
+  const pending = categoryPending.get(def.id)
+  if (pending) return pending
+  const task = buildCategoryTracks(def).finally(() => categoryPending.delete(def.id))
+  categoryPending.set(def.id, task)
+  return task
+}
+
+const HOME_PRESETS: Array<Omit<HomeSection, 'tracks'> & { query: string }> = [
+  {
+    id: 'rekomendasi',
+    title: 'Rekomendasi Hari Ini',
+    subtitle: 'Pilihan yang pas untuk menemani harimu',
+    query: 'rekomendasi lagu indonesia populer',
+  },
+  {
+    id: 'pop-indonesia',
+    title: 'Pop Indonesia',
+    subtitle: 'Lagu yang paling sering diputar',
+    query: 'pop indonesia hits',
+  },
+  {
+    id: 'indie-santai',
+    title: 'Indie & Santai',
+    subtitle: 'Nuansa ringan untuk jeda panjang',
+    query: 'indie indonesia santai',
+  },
+  {
+    id: 'radio-populer',
+    title: 'Radio Populer',
+    subtitle: 'Siaran dengan lagu paling dikenal',
+    query: 'radio populer indonesia',
+  },
+]
+
+const FALLBACK_TRACKS: ApiTrack[] = [
+  {
+    id: 'lB8ASupNtlw',
+    title: 'everything u are',
+    artist: 'Hindia',
+    artists: ['Hindia'],
+    duration: 237,
+    thumbnail: coverFor('lB8ASupNtlw'),
+  },
+  {
+    id: 'Zq1Jg0H5fzc',
+    title: 'everything u are',
+    artist: 'Hindia',
+    artists: ['Hindia'],
+    duration: 233,
+    thumbnail: coverFor('Zq1Jg0H5fzc'),
+  },
+  {
+    id: 'pNNnrE_RSdE',
+    title: 'Hindia - everything u are',
+    artist: 'Hindia',
+    artists: ['Hindia'],
+    duration: 247,
+    thumbnail: coverFor('pNNnrE_RSdE'),
+  },
+]
+
+async function findArtistId(name: string): Promise<string> {
+  const result = await search(name, 'artists')
+  return result.artists[0]?.id ?? ''
+}
+
+function belongsToArtist(track: ApiTrack, name: string, id: string): boolean {
+  if (id && track.channelId === id) return true
+  const wanted = normalizeText(name)
+  if (!wanted) return false
+  return [track.artist, ...track.artists]
+    .map((value) => normalizeText(value))
+    .some((value) => value === wanted || value.includes(wanted) || wanted.includes(value))
+}
+
+async function albumBelongsToArtist(client: Innertube, albumId: string, name: string, artistId: string): Promise<boolean> {
+  try {
+    const album = await client.music.getAlbum(albumId) as unknown as LooseItem
+    const rows = [
+      ...((album.contents ?? []) as LooseItem[]),
+      ...((album.sections ?? []) as LooseItem[]).flatMap((section) => (section.contents ?? []) as LooseItem[]),
+    ]
+    for (const row of rows) {
+      const track = trackFromItem(row)
+      if (track && belongsToArtist(track, name, artistId)) return true
+    }
+    const header = album.header as LooseItem
+    for (const artist of (header?.artists ?? []) as LooseItem[]) {
+      const entry: ApiTrack = {
+        id: '',
+        title: '',
+        artist: asText(artist.name),
+        artists: [asText(artist.name)],
+        duration: 0,
+        thumbnail: '',
+        channelId: asText(artist.channel_id),
+      }
+      if (belongsToArtist(entry, name, artistId)) return true
+    }
+  } catch {
+    // Album yang tidak dapat dibaca tidak ditampilkan di diskografi artis.
+  }
+  return false
+}
+
+async function buildArtist(id: string, fallbackName = ''): Promise<ApiArtistDetail> {
+  const client = await getClient()
+  let artistId = id
+  if (!/^UC[A-Za-z0-9_-]{20,}$/.test(artistId) && fallbackName) {
+    artistId = await findArtistId(fallbackName)
+  }
+  if (!artistId) throw new Error('Artis tidak ditemukan')
+
+  const artist = await client.music.getArtist(artistId) as unknown as LooseItem
+  const header = artist.header as LooseItem
+  const microformat = artist.page?.microformat as LooseItem
+  const title = asText(header?.title) || asText(microformat?.title) || fallbackName || 'Artis'
+  const microDescription = asText(microformat?.description)
+  const audience = splitSubtitle(microDescription).find((part) => /audience|pendengar/i.test(part))
+    || splitSubtitle(microDescription)[1]
+  const thumbnails = (header?.thumbnail?.contents ?? microformat?.thumbnail ?? []) as LooseItem[]
+  const square = artistImage(thumbnails.find((item) => /h544|s544/.test(asText(item.url)))?.url
+    ?? thumbnails.at(-1)?.url)
+  const banner = asText(thumbnails[0]?.url) || square
+
+  const sections = (artist.sections ?? []) as LooseItem[]
+  const topTracks: ApiTrack[] = []
+  const sectionSongItems: LooseItem[] = []
+  const albumCandidates: ApiCollection[] = []
+  const seenTracks = new Set<string>()
+  const seenAlbums = new Set<string>()
+
+  for (const section of sections) {
+    const contents = (section.contents ?? []) as LooseItem[]
+    for (const item of contents) {
+      if (item.type === 'MusicResponsiveListItem') sectionSongItems.push(item)
+      if (item.type === 'MusicTwoRowItem' && item.item_type === 'album') {
+        const collection = collectionFromItem(item)
+        if (collection && !seenAlbums.has(collection.id)) {
+          seenAlbums.add(collection.id)
+          albumCandidates.push({ ...collection, subtitle: asText(item.subtitle) || undefined })
+        }
+      }
+    }
+  }
+
+  const albumChecks = await Promise.allSettled(
+    albumCandidates.slice(0, 18).map(async (album) => (
+      await albumBelongsToArtist(client, album.id, title, artistId) ? album : null
+    )),
+  )
+  const albums = albumChecks
+    .filter((result): result is PromiseFulfilledResult<ApiCollection | null> => result.status === 'fulfilled')
+    .map((result) => result.value)
+    .filter((album): album is ApiCollection => Boolean(album))
+    .slice(0, 12)
+
+  let songItems = sectionSongItems
+  try {
+    const allSongs = await artist.getAllSongs() as unknown as LooseItem
+    if (allSongs?.contents?.length) songItems = allSongs.contents as LooseItem[]
+  } catch {
+    // Katalog lengkap tidak tersedia; daftar dari seksi artis tetap dipakai.
+  }
+
+  for (const item of songItems) {
+    if (topTracks.length >= 10) break
+    const track = trackFromItem(item)
+    if (!track || seenTracks.has(track.id) || !belongsToArtist(track, title, artistId)) continue
+    const album = asText(item.flex_columns?.[3]?.title)
+    if (!track.album && album && !/\bplays?\b/i.test(album)) track.album = album
+    seenTracks.add(track.id)
+    topTracks.push(track)
+  }
+
+  if (!topTracks.length) {
+    const result = await search(`${title} lagu populer`, 'songs')
+    topTracks.push(...result.songs
+      .filter((track) => belongsToArtist(track, title, artistId))
+      .slice(0, 10))
+  }
+
+  return {
+    id: artistId,
+    name: title,
+    thumbnail: square,
+    audience,
+    banner,
+    bio: asText(header?.description) || undefined,
+    verified: Boolean(header),
+    topTracks: topTracks.slice(0, 10),
+    albums: albums.slice(0, 12),
+  }
+}
+
+async function artistById(id: string, name: string): Promise<ApiArtistDetail> {
+  const key = id || `name:${name.toLowerCase()}`
+  const cached = artistCache.get(key)
+  if (cached && cached.expiresAt > Date.now()) return cached.value
+  const value = await buildArtist(id, name)
+  artistCache.set(key, { expiresAt: Date.now() + HOME_TTL, value })
+  if (artistCache.size > 40) {
+    const oldest = artistCache.keys().next().value
+    if (oldest) artistCache.delete(oldest)
+  }
+  return value
+}
+
+async function buildHome(): Promise<HomeResponse> {
+  const client = await getClient()
+  const results = await Promise.allSettled(
+    HOME_PRESETS.map(async (preset) => {
+      const result = await client.music.search(preset.query, { type: 'song' }) as unknown as LooseItem
+      return dedupeTracks(
+        collectItems(result)
+          .map(trackFromItem)
+          .filter((track): track is ApiTrack => Boolean(track)),
+      ).slice(0, 12)
+    }),
+  )
+
+  return {
+    sections: HOME_PRESETS.map((preset, index) => {
+      const settled = results[index]
+      const tracks = settled?.status === 'fulfilled' && settled.value.length
+        ? settled.value
+        : FALLBACK_TRACKS
+      return {
+        id: preset.id,
+        title: preset.title,
+        subtitle: preset.subtitle,
+        tracks,
+      }
+    }),
+  }
+}
+
+async function home(): Promise<HomeResponse> {
+  if (homeCacheEntry && homeCacheEntry.expiresAt > Date.now()) return homeCacheEntry.value
+  const value = await buildHome()
+  homeCacheEntry = { expiresAt: Date.now() + HOME_TTL, value }
+  return value
+}
+
+function pickFormat(formats: LooseItem[], quality: AudioQuality): LooseItem {
+  const audio = formats.filter(
+    (format) => format.has_audio && !format.has_video && /^audio\//.test(String(format.mime_type ?? '')),
+  )
+  if (!audio.length) throw new Error('Format audio tidak tersedia')
+
+  if (quality === 'standard') {
+    const exact = audio.find((format) => format.itag === 140)
+    if (exact) return exact
+    const mp4 = audio
+      .filter((format) => /audio\/mp4/.test(String(format.mime_type)) && Number(format.bitrate || 0) <= 160_000)
+      .sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0))
+    if (mp4.length) return mp4[0]
+    const compact = audio.filter((format) => Number(format.bitrate || 0) <= 160_000)
+      .sort((a, b) => Number(b.bitrate || 0) - Number(a.bitrate || 0))
+    return compact[0] ?? audio[0]
+  }
+
+  const exactSaver = audio.find((format) => Number(format.itag) === 139)
+  if (exactSaver) return exactSaver
+  const saver = audio.filter((format) => Number(format.itag) === 249)
+  if (saver.length) {
+    return saver.sort((a, b) => Number(a.bitrate || 0) - Number(b.bitrate || 0))[0]
+  }
+  return audio
+    .filter((format) => Number(format.bitrate || 0) >= 32_000)
+    .sort((a, b) => Number(a.bitrate || 0) - Number(b.bitrate || 0))[0] ?? audio[0]
+}
+
+async function resolveStream(id: string, quality: AudioQuality, force = false): Promise<StreamInfo & { url: string }> {
+  const key = `${id}:${quality}`
+  const cached = resolvedStreamCache.get(key)
+  if (!force && cached && cached.expiresAt > Date.now()) return cached
+
+  let lastError: unknown
+  const clients: Types.InnerTubeClient[] = ['VISIONOS', 'ANDROID_VR', 'IOS', 'WEB', 'YTMUSIC']
+  for (const name of clients) {
+    try {
+      const client = await getClient()
+      const info = await client.getBasicInfo(id, { client: name })
+      const formats = (info.streaming_data?.adaptive_formats ?? []) as unknown as LooseItem[]
+      const format = pickFormat(formats, quality)
+      let url = asText(format.url)
+      if (!url) {
+        const cipher = asText(format.signature_cipher || format.cipher)
+        if (!cipher) continue
+        url = await format.decipher(client.session.player)
+      }
+      if (!url) continue
+
+      const bitrate = Number(format.bitrate || 0)
+      const durationMs = Number(format.approx_duration_ms || 0)
+      const estimatedBytes = Number(format.content_length || 0)
+        || Math.round((bitrate / 8) * (durationMs / 1000))
+      const metadata: StreamInfo & { url: string } = {
+        url,
+        quality,
+        codec: /opus/i.test(String(format.mime_type)) ? 'Opus' : 'AAC',
+        mimeType: String(format.mime_type).split(';')[0] || 'audio/mp4',
+        bitrate,
+        estimatedBytes,
+        itag: Number(format.itag || 0),
+        expiresAt: Date.now() + STREAM_TTL,
+      }
+      resolvedStreamCache.set(key, metadata)
+      return metadata
+    } catch (error) {
+      lastError = error
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('Audio tidak tersedia')
+}
+
+function sendJson(res: ServerResponse, status: number, value: unknown): void {
+  if (res.writableEnded) return
+  res.statusCode = status
+  res.setHeader('Content-Type', 'application/json; charset=utf-8')
+  if (!res.hasHeader('Cache-Control')) res.setHeader('Cache-Control', 'no-store')
+  res.end(JSON.stringify(value))
+}
+
+/** Ruang sambung perangkat disimpan di memori proses, bukan di penyimpanan permanen. */
+const connectSessions = new Map<string, ConnectSession>()
+
+function cleanConnectSessions(): void {
+  const now = Date.now()
+  for (const [code, session] of connectSessions) {
+    if (session.updatedAt + CONNECT_TTL <= now) connectSessions.delete(code)
+  }
+}
+
+function allocateConnectCode(): string {
+  for (let attempt = 0; attempt < 20; attempt += 1) {
+    const code = String(100000 + Math.floor(Math.random() * 900000))
+    if (!connectSessions.has(code)) return code
+  }
+  return String(Date.now()).slice(-6)
+}
+
+function connectUrl(code: string): string {
+  return `/connect?code=${code}`
+}
+
+function textField(value: unknown, fallback = ''): string {
+  return typeof value === 'string' ? value.slice(0, 300) : fallback
+}
+
+function numberField(value: unknown, fallback = 0): number {
+  return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, value) : fallback
+}
+
+function connectTrack(value: unknown): ConnectSessionTrack | null {
+  if (!value || typeof value !== 'object') return null
+  const item = value as LooseItem
+  const id = textField(item.id)
+  const videoId = textField(item.videoId)
+  if (!id && !videoId) return null
+  return {
+    id,
+    videoId,
+    title: textField(item.title, 'Lagu tanpa judul'),
+    artist: textField(item.artist, 'Artis'),
+    coverUrl: textField(item.coverUrl),
+    duration: numberField(item.duration),
+  }
+}
+
+async function readConnectBody(req: IncomingMessage): Promise<LooseItem> {
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of req) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+    size += buffer.length
+    if (size > 64 * 1024) throw new Error('Permintaan terlalu besar')
+    chunks.push(buffer)
+  }
+  if (!chunks.length) return {}
+  const parsed = JSON.parse(Buffer.concat(chunks).toString('utf8')) as unknown
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('Format permintaan tidak dikenali')
+  return parsed as LooseItem
+}
+
+function isConnectOutput(value: unknown): value is ConnectOutputTarget {
+  return value === 'host' || value === 'phone'
+}
+
+function isConnectCommand(value: unknown): value is ConnectCommandType {
+  return typeof value === 'string' && CONNECT_COMMANDS.has(value as ConnectCommandType)
+}
+
+function publicConnectSession(session: ConnectSession): ConnectSession {
+  return {
+    ...session,
+    code: session.code,
+    updatedAt: session.updatedAt,
+  }
+}
+
+function isAllowedImageUrl(parsed: URL): boolean {
+  return parsed.protocol === 'https:' && !parsed.username && !parsed.password
+    && (!parsed.port || parsed.port === '443')
+    && ALLOWED_IMAGE_HOSTS.has(parsed.hostname.toLowerCase())
+}
+
+function readImageCache(key: string): CachedImage | null {
+  const entry = imageCache.get(key)
+  if (!entry) return null
+  if (entry.expiresAt <= Date.now()) {
+    imageCache.delete(key)
+    return null
+  }
+  // LRU: entri yang dipakai dipindah ke akhir Map.
+  imageCache.delete(key)
+  imageCache.set(key, entry)
+  return entry
+}
+
+function writeImageCache(key: string, entry: CachedImage): void {
+  imageCache.delete(key)
+  imageCache.set(key, entry)
+  while (imageCache.size > IMAGE_CACHE_MAX) {
+    const oldest = imageCache.keys().next().value
+    if (!oldest) break
+    imageCache.delete(oldest)
+  }
+}
+
+/**
+ * Ambil gambar sekali per URL. Permintaan yang bersamaan memakai satu janji
+ * yang sama, sehingga tidak ada unduhan ganda saat 36 kartu dimuat sekaligus.
+ */
+async function fetchImage(url: string): Promise<CachedImage> {
+  const cached = readImageCache(url)
+  if (cached) return cached
+  const pending = inFlightImages.get(url)
+  if (pending) return pending
+
+  const task = (async () => {
+    const response = await fetch(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (compatible; DengerinImageProxy/1.0)',
+        Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
+      },
+      referrerPolicy: 'no-referrer',
+      redirect: 'follow',
+      signal: AbortSignal.timeout(IMAGE_FETCH_TIMEOUT),
+    })
+    const finalUrl = new URL(response.url || url)
+    const contentType = (response.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
+    if (!response.ok || response.status === 429 || !isAllowedImageUrl(finalUrl)
+      || !contentType.startsWith('image/')) {
+      await response.body?.cancel()
+      throw new Error('Gambar tidak tersedia')
+    }
+    const body = Buffer.from(await response.arrayBuffer())
+    if (!body.length || body.length > 8 * 1024 * 1024) throw new Error('Gambar tidak tersedia')
+    const entry: CachedImage = {
+      body,
+      contentType,
+      expiresAt: Date.now() + IMAGE_CACHE_TTL,
+    }
+    writeImageCache(url, entry)
+    return entry
+  })().finally(() => inFlightImages.delete(url))
+
+  inFlightImages.set(url, task)
+  return task
+}
+
+async function imageProxy(res: ServerResponse, url: URL): Promise<void> {
+  const raw = url.searchParams.get('url')?.trim() ?? ''
+  if (!raw) {
+    sendJson(res, 400, { error: 'Parameter url wajib diisi' })
+    return
+  }
+  let parsed: URL
+  try {
+    parsed = new URL(raw)
+  } catch {
+    sendJson(res, 400, { error: 'URL gambar tidak valid' })
+    return
+  }
+  if (!isAllowedImageUrl(parsed)) {
+    sendJson(res, 400, { error: 'Host gambar tidak diizinkan' })
+    return
+  }
+  try {
+    const image = await fetchImage(parsed.toString())
+    if (res.writableEnded) return
+    res.statusCode = 200
+    res.setHeader('Content-Type', image.contentType)
+    res.setHeader('Content-Length', String(image.body.length))
+    res.setHeader('Cache-Control', IMAGE_CACHE_CONTROL)
+    res.setHeader('Access-Control-Allow-Origin', '*')
+    res.setHeader('X-Dengerin-Image', 'cache')
+    res.end(image.body)
+  } catch {
+    sendJson(res, 502, { error: 'Gambar tidak tersedia' })
+  }
+}
+
+function parseByteRange(header: string | undefined, total: number): { start: number; end: number } | null {
+  if (!header) return { start: 0, end: total - 1 }
+  const match = /^bytes=(\d*)-(\d*)$/.exec(header.trim())
+  if (!match) return null
+  let start: number
+  let end: number
+  if (!match[1]) {
+    const suffix = Number(match[2] || 0)
+    if (!suffix) return null
+    start = Math.max(0, total - suffix)
+    end = total - 1
+  } else {
+    start = Number(match[1])
+    end = match[2] ? Number(match[2]) : total - 1
+  }
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || start >= total) return null
+  return { start, end: Math.min(end, total - 1) }
+}
+
+function toStreamMetadata(
+  id: string,
+  quality: AudioQuality,
+  resolved: StreamInfo & { url: string },
+  force = false,
+): StreamMetadata {
+  const key = streamKey(id, quality, resolved.codec)
+  const cached = streamCache.get(key)
+  if (!force && cached && cached.expiresAt > Date.now()) return cached
+  const value: StreamMetadata = {
+    url: resolved.url,
+    quality,
+    codec: resolved.codec,
+    contentType: resolved.mimeType,
+    totalSize: Math.max(1, resolved.estimatedBytes),
+    bitrateKbps: Math.round(resolved.bitrate / 1000),
+    itag: resolved.itag,
+    expiresAt: Date.now() + STREAM_TTL,
+  }
+  streamCache.set(key, value)
+  if (streamCache.size > 120) {
+    const oldest = streamCache.keys().next().value
+    if (oldest) streamCache.delete(oldest)
+  }
+  return value
+}
+
+async function getStreamMetadata(id: string, quality: AudioQuality, force = false): Promise<StreamMetadata> {
+  const resolved = await resolveStream(id, quality, force)
+  return toStreamMetadata(id, quality, resolved, force)
+}
+
+async function stream(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
+  const id = url.searchParams.get('id')?.trim() ?? ''
+  if (!VIDEO_ID.test(id)) {
+    sendJson(res, 400, { error: 'ID audio tidak valid' })
+    return
+  }
+  const quality: AudioQuality = url.searchParams.get('quality') === 'saver' ? 'saver' : 'standard'
+  const warm = url.searchParams.get('warm') === '1'
+
+  let metadata: StreamMetadata
+  try {
+    metadata = await getStreamMetadata(id, quality)
+  } catch (error) {
+    sendJson(res, 502, { error: error instanceof Error ? error.message : 'Gagal menyiapkan audio' })
+    return
+  }
+
+  if (warm) {
+    sendJson(res, 200, {
+      quality: metadata.quality,
+      codec: metadata.codec,
+      mimeType: metadata.contentType,
+      bitrate: metadata.bitrateKbps * 1000,
+      bitrateKbps: metadata.bitrateKbps,
+      estimatedBytes: metadata.totalSize,
+      totalSize: metadata.totalSize,
+      itag: metadata.itag,
+      expiresAt: metadata.expiresAt,
+      warm: true,
+    })
+    return
+  }
+
+  const range = parseByteRange(req.headers.range, metadata.totalSize)
+  if (!range) {
+    res.statusCode = 416
+    res.setHeader('Content-Range', `bytes */${metadata.totalSize}`)
+    res.setHeader('Cache-Control', 'no-store')
+    res.end()
+    return
+  }
+
+  const chunkBytes = range.start === 0 ? FIRST_CHUNK_BYTES : NEXT_CHUNK_BYTES
+  let total = metadata.totalSize
+  let end = Math.min(range.end, range.start + chunkBytes - 1, total - 1)
+  let length = end - range.start + 1
+  const upstreamHeaders = { Range: `bytes=${range.start}-${end}` }
+
+  let upstream = await fetch(metadata.url, {
+    headers: upstreamHeaders,
+    signal: AbortSignal.timeout(30_000),
+  })
+  if (upstream.status !== 200 && upstream.status !== 206) {
+    await upstream.body?.cancel()
+    try {
+      resolvedStreamCache.delete(`${id}:${quality}`)
+      streamCache.delete(streamKey(id, quality, metadata.codec))
+      metadata = await getStreamMetadata(id, quality, true)
+      upstream = await fetch(metadata.url, {
+        headers: upstreamHeaders,
+        signal: AbortSignal.timeout(30_000),
+      })
+    } catch (error) {
+      sendJson(res, 502, { error: error instanceof Error ? error.message : 'Audio tidak tersedia' })
+      return
+    }
+  }
+  if (upstream.status !== 200 && upstream.status !== 206) {
+    await upstream.body?.cancel()
+    sendJson(res, 502, { error: `Sumber audio merespons ${upstream.status}` })
+    return
+  }
+
+  const upstreamTotal = Number((upstream.headers.get('content-range') ?? '').split('/').pop() ?? 0)
+  if (Number.isFinite(upstreamTotal) && upstreamTotal > 0) {
+    total = upstreamTotal
+    end = Math.min(end, total - 1)
+    length = end - range.start + 1
+    streamCache.set(streamKey(id, quality, metadata.codec), { ...metadata, totalSize: total })
+  }
+  const upstreamLength = Number(upstream.headers.get('content-length') ?? 0)
+  if (upstream.status === 206 && Number.isFinite(upstreamLength) && upstreamLength > 0 && upstreamLength < length) {
+    length = upstreamLength
+    end = range.start + length - 1
+  }
+  if (length <= 0) {
+    await upstream.body?.cancel()
+    res.statusCode = 416
+    res.setHeader('Content-Range', `bytes */${total}`)
+    res.setHeader('Cache-Control', 'no-store')
+    res.end()
+    return
+  }
+
+  res.statusCode = 206
+  res.setHeader('Content-Type', upstream.headers.get('content-type')?.split(';')[0] || metadata.contentType)
+  res.setHeader('Accept-Ranges', 'bytes')
+  res.setHeader('Content-Range', `bytes ${range.start}-${end}/${total}`)
+  res.setHeader('Content-Length', String(length))
+  res.setHeader('Cache-Control', 'private, max-age=300')
+  const etag = upstream.headers.get('etag')
+  if (etag) res.setHeader('ETag', etag)
+  res.setHeader('X-Dengerin-Audio', `${metadata.codec.toLowerCase()}-${metadata.bitrateKbps}`)
+
+  if (req.method === 'HEAD') {
+    await upstream.body?.cancel()
+    res.end()
+    return
+  }
+  if (!upstream.body) {
+    res.end()
+    return
+  }
+
+  const body = sliceUpstreamBody(
+    upstream.body as unknown as WebReadableStream<Uint8Array>,
+    0,
+    length,
+  )
+  res.on('close', () => body.destroy())
+  body.on('error', () => {
+    if (!res.writableEnded) res.destroy()
+  })
+  body.pipe(res)
+}
+
+export async function handleApiRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  const pathname = new URL(req.url ?? '/', 'http://localhost').pathname
+  const url = new URL(req.url ?? '/', 'http://localhost')
+
+  try {
+    if (pathname === '/api/img') {
+      if (req.method !== 'GET') {
+        res.setHeader('Allow', 'GET')
+        sendJson(res, 405, { error: 'Metode tidak didukung' })
+        return
+      }
+      await imageProxy(res, url)
+      return
+    }
+
+    if (pathname === '/api/connect-session') {
+      cleanConnectSessions()
+
+      if (req.method === 'GET') {
+        const code = url.searchParams.get('code')?.trim() ?? ''
+        if (!CONNECT_CODE.test(code)) {
+          sendJson(res, 400, { error: 'Kode sambung harus enam angka' })
+          return
+        }
+        const session = connectSessions.get(code)
+        if (!session) {
+          sendJson(res, 404, { session: null, url: connectUrl(code), error: 'Ruang sambung tidak ditemukan' })
+          return
+        }
+        sendJson(res, 200, { session: publicConnectSession(session), url: connectUrl(code) })
+        return
+      }
+
+      if (req.method === 'POST') {
+        const body = await readConnectBody(req)
+        const requested = textField(body.code, url.searchParams.get('code')?.trim() ?? '')
+        const code = CONNECT_CODE.test(requested) ? requested : allocateConnectCode()
+        const existing = connectSessions.get(code)
+        const now = Date.now()
+        const session: ConnectSession = existing && existing.updatedAt + CONNECT_TTL > now
+          ? { ...existing }
+          : {
+              code,
+              hostName: 'Dengerin Desktop',
+              receiverName: null,
+              outputTarget: 'host',
+              track: null,
+              isPlaying: false,
+              positionSec: 0,
+              updatedAt: now,
+              command: null,
+            }
+
+        if (typeof body.hostName === 'string' && body.hostName.trim()) session.hostName = textField(body.hostName, session.hostName)
+        if ('receiverName' in body) {
+          session.receiverName = typeof body.receiverName === 'string' && body.receiverName.trim()
+            ? textField(body.receiverName, 'Ponsel ini')
+            : null
+        }
+        if (isConnectOutput(body.outputTarget)) session.outputTarget = body.outputTarget
+        if ('track' in body) session.track = connectTrack(body.track)
+        if (typeof body.isPlaying === 'boolean') session.isPlaying = body.isPlaying
+        if ('positionSec' in body) session.positionSec = numberField(body.positionSec)
+        if ('command' in body) {
+          if (body.command && typeof body.command === 'object') {
+            const command = body.command as LooseItem
+            if (isConnectCommand(command.type)) {
+              session.command = {
+                id: textField(command.id, String(now)),
+                type: command.type as ConnectCommandType,
+                value: typeof command.value === 'number' && Number.isFinite(command.value)
+                  ? Math.max(0, command.value)
+                  : undefined,
+              }
+            }
+          } else {
+            session.command = null
+          }
+        }
+        if (body.clearCommand === true) session.command = null
+
+        session.updatedAt = now
+        connectSessions.set(code, session)
+        sendJson(res, 200, { session: publicConnectSession(session), url: connectUrl(code) })
+        return
+      }
+
+      res.setHeader('Allow', 'GET, POST')
+      sendJson(res, 405, { error: 'Metode tidak didukung' })
+      return
+    }
+
+    if (pathname === '/api/search') {
+      if (req.method !== 'GET') {
+        res.setHeader('Allow', 'GET')
+        sendJson(res, 405, { error: 'Metode tidak didukung' })
+        return
+      }
+      const query = url.searchParams.get('q')?.trim() ?? ''
+      if (!query) {
+        sendJson(res, 400, { error: 'Parameter q wajib diisi' })
+        return
+      }
+      const rawType = url.searchParams.get('type') ?? 'all'
+      const type = rawType === 'songs' || rawType === 'artists' || rawType === 'playlists' ? rawType : 'all'
+      sendJson(res, 200, await search(query, type))
+      return
+    }
+
+    if (pathname === '/api/ytm-playlist') {
+      if (req.method !== 'GET') {
+        res.setHeader('Allow', 'GET')
+        sendJson(res, 405, { error: 'Metode tidak didukung' })
+        return
+      }
+      const id = url.searchParams.get('id')?.trim() ?? ''
+      if (!id) {
+        sendJson(res, 400, { error: 'Parameter id wajib diisi' })
+        return
+      }
+      try {
+        const value = await getYtmPlaylist(id)
+        res.setHeader('Cache-Control', 'public, max-age=1800')
+        sendJson(res, 200, value)
+      } catch (error) {
+        sendJson(res, 404, { error: error instanceof Error ? error.message : 'Playlist tidak ditemukan' })
+      }
+      return
+    }
+
+    if (pathname === '/api/import-spotify') {
+      if (req.method !== 'GET') {
+        res.setHeader('Allow', 'GET')
+        sendJson(res, 405, { error: 'Metode tidak didukung' })
+        return
+      }
+      const rawUrl = url.searchParams.get('url')?.trim() ?? ''
+      if (!rawUrl) {
+        sendJson(res, 400, { error: 'Tautan playlist wajib diisi' })
+        return
+      }
+      try {
+        sendJson(res, 200, await importSpotify(rawUrl))
+      } catch (error) {
+        sendJson(res, 400, { error: error instanceof Error ? error.message : 'Playlist tidak dapat diimpor' })
+      }
+      return
+    }
+
+    if (pathname === '/api/resolve-track') {
+      if (req.method !== 'GET') {
+        res.setHeader('Allow', 'GET')
+        sendJson(res, 405, { error: 'Metode tidak didukung' })
+        return
+      }
+      const title = url.searchParams.get('title')?.trim() ?? ''
+      const artist = url.searchParams.get('artist')?.trim() ?? ''
+      const durationMs = Number(url.searchParams.get('durationMs') ?? 0)
+      if (!title || !artist) {
+        sendJson(res, 400, { error: 'Judul dan nama artis wajib diisi' })
+        return
+      }
+      try {
+        sendJson(res, 200, await resolveSpotifyTrack(title, artist, Number.isFinite(durationMs) ? durationMs : 0))
+      } catch (error) {
+        sendJson(res, 404, { error: error instanceof Error ? error.message : 'Lagu tidak ditemukan' })
+      }
+      return
+    }
+
+    if (pathname === '/api/browse-categories') {
+      if (req.method !== 'GET') {
+        res.setHeader('Allow', 'GET')
+        sendJson(res, 405, { error: 'Metode tidak didukung' })
+        return
+      }
+      const rawIds = url.searchParams.get('ids')
+      let ids: string[]
+      if (rawIds !== null) {
+        ids = rawIds.split(',').map((id) => id.trim()).filter((id) => Boolean(findBrowseCategory(id)))
+        if (!ids.length) {
+          sendJson(res, 400, { error: 'Parameter ids tidak memiliki kategori yang dikenal' })
+          return
+        }
+      } else {
+        const rawOffset = Number(url.searchParams.get('offset') ?? 0)
+        const rawLimit = Number(url.searchParams.get('limit') ?? BROWSE_CATEGORIES.length)
+        const offset = Number.isFinite(rawOffset) ? Math.max(0, Math.floor(rawOffset)) : 0
+        const limit = Number.isFinite(rawLimit)
+          ? Math.min(BROWSE_CATEGORIES.length, Math.max(1, Math.floor(rawLimit)))
+          : BROWSE_CATEGORIES.length
+        ids = BROWSE_CATEGORIES.slice(offset, offset + limit).map((category) => category.id)
+      }
+      const refreshIds = new Set(url.searchParams.get('refresh') === '1' ? ids : [])
+      const value = await browseCategories(ids, refreshIds)
+      res.setHeader('Cache-Control', 'public, max-age=86400')
+      sendJson(res, 200, value)
+      return
+    }
+
+    if (pathname === '/api/category') {
+      if (req.method !== 'GET') {
+        res.setHeader('Allow', 'GET')
+        sendJson(res, 405, { error: 'Metode tidak didukung' })
+        return
+      }
+      const id = url.searchParams.get('id')?.trim() ?? ''
+      const def = findBrowseCategory(id)
+      if (!def) {
+        sendJson(res, 404, { error: 'Kategori tidak ditemukan' })
+        return
+      }
+      const value = await categoryTracks(def)
+      res.setHeader('Cache-Control', 'public, max-age=3600')
+      sendJson(res, 200, value)
+      return
+    }
+
+    if (pathname === '/api/home') {
+      sendJson(res, 200, await home())
+      return
+    }
+
+    if (pathname === '/api/artist') {
+      if (req.method !== 'GET') {
+        res.setHeader('Allow', 'GET')
+        sendJson(res, 405, { error: 'Metode tidak didukung' })
+        return
+      }
+      const id = url.searchParams.get('id')?.trim() ?? ''
+      const name = url.searchParams.get('name')?.trim() ?? ''
+      if (!id && !name) {
+        sendJson(res, 400, { error: 'Parameter id atau name wajib diisi' })
+        return
+      }
+      sendJson(res, 200, await artistById(id, name))
+      return
+    }
+
+    if (pathname === '/api/stream') {
+      if (req.method !== 'GET' && req.method !== 'HEAD') {
+        res.setHeader('Allow', 'GET, HEAD')
+        sendJson(res, 405, { error: 'Metode tidak didukung' })
+        return
+      }
+      await stream(req, res, url)
+      return
+    }
+
+    sendJson(res, 404, { error: 'Rute API tidak ditemukan' })
+  } catch (error) {
+    console.error('[dengerin-api]', error)
+    sendJson(res, 500, { error: 'Layanan musik sedang terganggu' })
+  }
+}
+
+export function createApiMiddleware() {
+  return (req: IncomingMessage, res: ServerResponse, next: () => void): void => {
+    if (!req.url?.startsWith('/api/')) {
+      next()
+      return
+    }
+    void handleApiRequest(req, res)
+  }
+}

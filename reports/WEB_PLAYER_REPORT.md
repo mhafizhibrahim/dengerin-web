@@ -1,0 +1,1268 @@
+# Laporan Teknis — Spotify Desktop Parity Overhaul (Web Player)
+
+Tanggal: 29 November 2026  
+Versi: **Revisi 11** — Tipografi desktop, tooltip portal, panel Sambung Perangkat, pemutaran di ponsel, dan kesiapan deploy Vercel.  
+Lingkup: modul `/app/*`, rute `/connect`, API impor/resolve/stream/connect-session/img, konfigurasi `vercel.json`, dan aset visual pendukung.  
+Catatan: §1–§14 adalah riwayat Revisi 1–10. **§15 adalah catatan Revisi 11, §16 adalah catatan kesiapan Vercel dan repositori GitHub; keduanya menggantikan bagian lama yang bertentangan.**
+
+---
+
+## 1. Ringkasan & Daftar File
+
+Overhaul menyelaraskan tampilan dan perilaku Dengerin Web Player dengan pola pemutar desktop Spotify tanpa mengubah kontrak audio engine: Opus `128–160 kbps` dengan fallback AAC `128 kbps`, estimasi `~3–4 MB/lagu`, serta streaming `HTTP 206 Range`. Seluruh rute `/app/*` tetap berada di dalam `<DesktopOnlyGuard>`.
+
+### File yang diubah
+
+| File | Perubahan utama |
+| --- | --- |
+| `shared/types.ts` | Menambah `ApiTrack.coverUrl` (sampul individual, terpisah dari `thumbnail` sistem). |
+| `server/musicApi.ts` | Helper `imageUrl`, `spotifyTrackCover`, `youtubeThumbnail`; sampul per lagu dari `track.album.images`/thumbnail embed; thumbnail asli hasil resolve YTM/YouTube dipakai sebagai fallback. |
+| `src/app/lib/trackKey.ts` **(baru)** | `trackIdentity`, `spotifyTrackKey`, `coverCacheKey`, `dedupeByIdentity` untuk dedup lintas sumber. |
+| `src/app/lib/spotify.ts` | `importedTracks` memakai sampul individual + cache sampul, bukan sampul playlist. |
+| `src/app/lib/color.ts` **(baru)** | Palet warna dominan sampul via canvas `1×1`, digelapkan sampai kontras putih aman, fallback `#3D4508`. |
+| `src/app/lib/format.ts` | Label kualitas diselaraskan: Standar PC `~3–4 MB`, Hemat `~1,8 MB`. |
+| `src/app/store/playerStore.ts` | Dedup riwayat by `title::artist`, dedup playlist, `coverCache` + `playlistCovers`, patch sampul saat resolve, persist `v3` dengan migrasi. |
+| `src/app/player/resolveTrack.ts` | Resolve sekali per kunci, simpan `videoId` **dan** thumbnail ke store/localStorage. |
+| `src/app/components/AppIcons.tsx` | Ikon presisi: Search, Browse, Gear, DownloadCircle, Lyrics miring, Queue, Connect, Miniplayer, volume 4 level, dll. |
+| `src/app/components/TopBar.tsx` | Navbar `h-16 bg-black px-4`, Home `w-12 h-12`, Search `max-w-[474px]`, separator, Browse, `×`, Gear berputar, avatar inisial. |
+| `src/app/components/Media.tsx` | PlayCircle `w-11 h-11`, kartu horizontal/vertikal sesuai spesifikasi reveal; playlist card unik; tabel lagu memakai sampul individual. |
+| `src/app/components/PlayerBar.tsx` | Bar `h-[84px]`, kontrol `w-8 h-8`, seekbar `h-1`, titik hijau, popover Connect, selector kualitas, volume dinamis, PiP, Fullscreen, Lirik selalu tampil. |
+| `src/app/components/RightPanel.tsx` | Lirik sidebar `rounded-xl p-5`, tipografi `19/21px`, tiga level kontras, `space-y-3`, klik seek, auto-scroll, pill `Show more/less`. |
+| `src/app/pages/HomePage.tsx` | `Baru Diputar` & `Playlist Kamu` diperbaiki; dedup tiap seksi; tidak ada kartu playlist duplikat. |
+| `src/app/pages/LyricsPage.tsx` | Latar dominan solid + fade, top bar `-0.5s / 0.0s / +0.5s / Fullscreen / ×`, font `clamp(1.75rem,3vw,2.75rem)`, auto-scroll center. |
+| `src/app/pages/ArtistPage.tsx` | Tombol Play pindah ke dalam wadah gambar persegi (`bottom-2 right-2`). |
+| `src/app/AppPlayer.tsx` | Gradasi Beranda memakai warna sampul aktif + `transition-colors duration-700`. |
+| `src/app/hooks/useLyrics.ts` | Auto-scroll menghormati `prefers-reduced-motion`. |
+| `src/index.css` | Keyframe/utility `animate-pop-in` untuk buka/tutup panel, modal, dan popover. |
+| `reports/WEB_PLAYER_REPORT.md` **(baru)** | Laporan ini. |
+
+### File yang diverifikasi tetap utuh
+
+- `src/App.tsx` — rute `/app/*` masih dibungkus `<DesktopOnlyGuard />`.
+- `api/import-spotify.ts` — tetap meneruskan ke `handleApiRequest`.
+- `server/musicApi.ts` (bagian stream) — `Accept-Ranges: bytes`, `Content-Range`, status `206`, plafon bitrate `160_000`.
+- `src/app/player/audioEngine.ts`, `src/app/player/AudioBridge.tsx` — tidak diubah.
+
+---
+
+## 2. Audit Bug
+
+| # | Bug lama | Penyebab | Perbaikan |
+| --- | --- | --- | --- |
+| 1 | Semua lagu hasil impor Spotify memakai satu sampul playlist | `buildSpotifyPlaylist` menimpa `thumbnail` tiap lagu dengan `coverUrl` playlist | `spotifyTrackCover()` membaca hanya cabang gambar pada item lagu (`album.images`, `images`, `coverArt`, `thumbnails`), memilih area terbesar; sampul playlist hanya dipakai bila tidak ada sampul individual |
+| 2 | Lagu impor tanpa sampul individual tetap abu-abu/identik | Resolver hanya menyimpan `videoId` | `applyResolvedVideo(trackId, videoId, thumbnail)` kini menulis `coverUrl`, `thumbnail`, dan `coverCache`; `ensureResolved` menimpa thumbnail resolve YTM/YouTube ke state |
+| 3 | Riwayat putar dobel (Pencarian vs Playlist Impor) | Dedup hanya berdasarkan `id` penyedia | `pushHistory` memakai `trackIdentity = lower(title)::lower(artist)` (di_normalisasi NFD), menggabungkan metadata dari entri baru |
+| 4 | `"Playlist Kamu"` menampilkan 1 playlist menjadi 5 kartu identik | `SectionRow` diberi `tracks = playlists[0].tracks` | `PlaylistCardRow` merender satu kartu per playlist unik; `uniquePlaylists()` + `dedupePlaylists()` (id & `spotifyId`) juga dipakai saat import, backup, dan migrasi |
+| 5 | Tombol Play kartu vertikal berada di luar wadah gambar | Play di-`absolute`kan pada `<article>` | Play dipindah ke wrapper `relative aspect-square`, posisi `bottom-2 right-2`, reveal `opacity-0 translate-y-2 → group-hover`, `hover:scale-105` |
+| 6 | Play kartu horizontal tidak sesuai ukuran/posisi | Menggunakan komponen lama | `w-11 h-11 bg-[#24D065] text-black shadow-[0_8px_20px_rgba(0,0,0,0.5)]`, `absolute right-3 top-1/2 -translate-y-1/2`, reveal `scale-95 → scale-100` |
+| 7 | Navbar tidak match desktop (teks "Dengerin", kontrol kecil, tanpa Browse) | Layout lama | Navbar presisi sesuai spesifikasi, separator `w-[1px] h-6 bg-white/15`, Browse ke `/app/search` kosong, tombol `×` |
+| 8 | Warna lirik berasal dari hash string | `lyricTintFor(seed)` | `useArtworkColor()` mengambil rata-rata warna sampul aktif via canvas `1×1`, menggelapkan otomatis, fallback `#3D4508` |
+| 9 | Halaman lirik penuh minim kontrol | Hanya tombol back & offset | Top bar lengkap dengan Fullscreen dan `×`; latar solid dominan + fade; tipografi `clamp(...)` |
+| 10 | "Connect to a Device" hanya tooltip hover | Tidak ada popover | Popover `w-80 bg-[#282828] rounded-xl p-4`, perangkat aktif + equalizer, selector `Standar PC ~3–4 MB` / `Hemat ~1.8 MB`, seksi Android APK/QR ke `/pembaruan` |
+| 11 | Ikon volume statis & Mic tersembunyi di bawah `xl` | `VolumeIcon` tetap, `hidden xl:flex` | `VolumeLevelIcon level={0..3}` mengikuti volume; Mic selalu terlihat; PiP mini player ditambahkan |
+| 12 | Label kualitas tidak konsisten | Tooltip `160 kbps` vs `128 kbps` | Satu sumber kebenaran di `qualityDetails()` sesuai requirement PC |
+
+---
+
+## 3. Arsitektur Teknis
+
+### Alur data sampul
+
+```
+Spotify embed / API
+  └─ buildSpotifyPlaylist()
+       ├─ coverUrl playlist  ──────────────► LocalPlaylist.coverUrl
+       └─ spotifyTrackCover(item) ─────────► SpotifyTrack.coverUrl (per lagu)
+            └─ importedTracks() ───────────► ApiTrack.coverUrl || cache[key] || playlist.coverUrl
+                 └─ ensureResolved()
+                      ├─ cache videoId hit ─► applyResolvedVideo(id, cached, cachedCover)
+                      └─ resolveTrack() ────► applyResolvedVideo(id, videoId, thumbnail YTM/YouTube)
+                                               + setCoverCache(key, thumbnail)
+```
+
+- Kunci cache sampul: `spotifyTrackKey = lower(artist)|lower(title)|round(duration)`; alias `id:<trackId>` juga ditulis agar langsung cocok dengan entri queue.
+- `playlistCovers[spotifyId]` dipakai untuk mendeteksi sampul lagu yang masih sama dengan sampul playlist, sehingga thumbnail resolve menggantikannya.
+- Persistensi Zustand `dengerin-web-player-v1` dinaikkan ke `version: 3`; migrasi `v2 → v3` membersihkan riwayat/playlist duplikat dan menormalisasi record cache.
+
+### Dedup lintas sumber
+
+`trackIdentity()` memakai `normalizeTrackText()` (NFD + buang diakritik + lowercase + trim) pada judul dan artis, digabung dengan `::`. Fungsi ini dipakai oleh `pushHistory`, `dedupeByIdentity` (Beranda, backup, migrasi), sehingga lagu dari Pencarian dan dari Playlist Impor tidak menggandakan riwayat maupun seksi Beranda.
+
+### UI & animasi
+
+- Permukaan memakai `bg-panel (#181818)`, `bg-elevated (#222)`, `bg-elevated-2 (#282828)`; **tidak ada properti `border` 1px kaku** — pemisah memakai `bg-white/10 h-[1px]` atau gradient.
+- Semua animasi memakai `transform`/`opacity` (`animate-pop-in`, `animate-eq-bounce`, transisi warna gradasi `duration-700`).
+- `@media (prefers-reduced-motion: reduce)` di `src/index.css` menonaktifkan animasi/transisi; auto-scroll lirik beralih ke `behavior: 'auto'`.
+- Ikon berupa SVG inline di `AppIcons.tsx` dan mark asli `DengerinLogo` (`w-8 h-8` di navbar).
+
+### Audio engine (baseline Revisi 1)
+
+Pada Revisi 1 `server/musicApi.ts` melakukan probe `206`, mengirim `Accept-Ranges: bytes` dan `Content-Range`, memilih format audio dengan plafon `160_000 bps`, serta menghitung `estimatedBytes` dari bitrate dan durasi. **Pada Revisi 2 jalur streaming ditulis ulang sebagai pipe bertahap; lihat §6.4.**
+
+---
+
+## 4. Hasil Verifikasi Build & Grep
+
+### Build
+
+```powershell
+npm run build
+```
+
+```
+> dengerin-web@0.1.0 build
+> tsc --noEmit && vite build
+
+✓ 108 modules transformed.
+dist/index.html                     1.34 kB │ gzip:   0.60 kB
+dist/assets/AppPlayer-*.css         1.70 kB │ gzip:   0.51 kB
+dist/assets/index-*.css            62.28 kB │ gzip:  10.85 kB
+dist/assets/AppPlayer-*.js        132.73 kB │ gzip:  31.60 kB
+dist/assets/index-*.js            333.67 kB │ gzip: 104.00 kB
+✓ built in 1.06s
+```
+
+**Hasil: 0 error, 0 warning.**
+
+### Grep aturan mutlak
+
+| Pemeriksaan | Cakupan | Hasil |
+| --- | --- | --- |
+| `border` | `src/` | **0 kecocokan** |
+| Tiga terma terlarang (pola regex case-insensitive, lihat `DESIGN_RULES.md`) | `src/`, `api/`, `server/`, `shared/`, `public/`, `index.html`, `DESIGN_RULES.md`, `package.json` | **0 kecocokan** |
+| `/app/*` dibungkus guard | `src/App.tsx` | ✅ `<Route path="/app/*" element={<DesktopOnlyGuard />} />` |
+| Streaming range | `server/musicApi.ts` | ✅ status `206`, `Accept-Ranges`, `Content-Range`, `bitrate <= 160_000` |
+
+> Catatan: grep seluruh direktori (tanpa filter) masih menampilkan kecocokan pada `node_modules/`, `dist/`, dan `package-lock.json` — semuanya false positive berupa hash integritas, nama API/internal dependency (mis. `modulepreload`, `@__sig vi…`), serta konstanta enum pihak ketiga. Kode aplikasi yang dikirim ke pengguna bersih dari ketiga terma terlarang tersebut.
+
+---
+
+## 5. Rekomendasi Prioritas
+
+### P0 — Sebelum rilis
+
+1. **QA browser nyata untuk impor Spotify**: uji playlist dengan (a) sampul individual berbeda, (b) sampul individual sama dengan playlist, (c) tanpa gambar sama sekali; pastikan fallback thumbnail resolve muncul dan tersimpan setelah reload.
+2. **Uji migrasi localStorage v2 → v3**: pastikan riwayat lama tidak hilang dan kartu playlist duplikat terhapus tanpa kehilangan lagu.
+3. **Verifikasi `HTTP 206` di lingkungan deploy** (Vercel/proxy): pastikan header `Accept-Ranges`/`Content-Range` tidak dihapus oleh edge cache.
+4. **Uji CORS canvas**: sampul dari host yang melarang `crossOrigin=anonymous` harus jatuh ke `#3D4508` tanpa error console.
+
+### P1 — Segera setelah rilis
+
+1. Tambah unit test untuk `trackIdentity`, `dedupeByIdentity`, `spotifyTrackCover`, dan `pushHistory` agar regresi dedup/sampul terdeteksi otomatis.
+2. Instrumentasi impor (jumlah lagu dengan/ tanpa sampul individual, hit/miss cache resolve) untuk memantau kualitas katalog.
+3. Ganti PiP mini player dengan Document Picture-in-Picture API bila tersedia, dengan fallback implementasi saat ini.
+4. Samakan label kualitas di `SettingsPage` dengan popover Connect (`Standar PC ~3–4 MB`, `Hemat ~1.8 MB`).
+
+### P2 — Backlog
+
+1. Virtualisasi antrean panjang dan daftar riwayat 50 lagu untuk mengurangi beban render.
+2. Simpan palet warna sampul ke IndexedDB agar tidak dihitung ulang tiap sesi.
+3. Tambah shortcut keyboard untuk panel Lirik/Queue dan navigasi lagu, dengan fokus yang terlihat jelas.
+
+---
+
+## 6. Pembaruan Revisi 2 — 29 November 2026
+
+### 6.1 Ringkasan eksekutif
+
+Revisi 2 menyentuh tiga area:
+
+1. **Header & filter ala Spotify Desktop.** Pita gelap kaku di atas Beranda dihapus: sticky filter transparan saat `scrollTop === 0`, lalu latar `#121212` dengan opacity bertahap mulai `scrollTop > 16` (`transition-colors duration-300` + `backdrop-blur-md`). Pil filter memakai latar semi-transparan supaya gradasi sampul aktif tetap tembus. Header Koleksi Kamu, Top Navbar, dan header panel kanan kini sama-sama `h-16`.
+2. **Progressive Chunked Streaming.** `/api/stream` tidak lagi mengunduh seluruh lagu ke `Buffer`. Metadata stream di-cache 10 menit per `videoId + quality + codec`; byte audio di-pipe langsung dari upstream ke response. `Range: bytes=0-` dibatasi **256 KB** (`bytes 0–262143`), request berikutnya dibatasi **512 KB**. Semua respons GET audio berstatus `206`.
+3. **Indikator buffered seekbar.** `audio.buffered` dipantau lewat event `progress` + `timeupdate`, disimpan sebagai `bufferedRatio` (`0–1`) di store, dan dirender sebagai lapisan abu-abu lembut di antara track dasar dan lapisan yang sudah dimainkan.
+
+### 6.2 Daftar file yang diubah pada Revisi 2
+
+| File | Perubahan teknis |
+| --- | --- |
+| `src/app/pages/HomePage.tsx` | Filter sticky `bg-transparent` di atas, opacity latar mengikuti `scrollTop` kanvas (`closest('.dengerin-scroll')`), pil `h-8 px-3.5 text-[13px]`, aktif `bg-white text-black font-semibold`, non-aktif `bg-white/[0.08] text-white hover:bg-white/[0.14]`, `gap-2`, `px-6 pt-4 pb-3`. |
+| `src/app/components/Sidebar.tsx` | Header Koleksi Kamu `h-16` sejajar navbar: tombol `+` bulat, tombol perbesar (lebar `280/320px` ↔ `380/420px`), tombol ciutkan; filter semi-transparan; baris pencarian kecil; label `Terbaru`/`Nama` yang bisa di-toggle; daftar difilter oleh query. |
+| `src/app/components/RightPanel.tsx` | Header panel kanan `h-16 shrink-0 px-4 backdrop-blur-md` mengikuti proporsi Top Navbar dan sidebar kiri. |
+| `server/musicApi.ts` | `downloadAudio()`, `audioCache`, `trimAudioCache()`, `Buffer.concat`, dan `arrayBuffer()` dihapus total. Ditambah `StreamMetadata` cache (TTL `STREAM_TTL` = 10 menit), `parseByteRange()`, `toStreamMetadata()`, `getStreamMetadata()`, `sliceUpstreamBody()`, serta penulisan header `206` dan pipe `Readable.fromWeb(...).pipe(res)`. |
+| `api/stream.ts` | Tetap menjadi delegasi tipis ke `handleApiRequest`; perilaku chunked otomatis ikut berlaku baik di Vite dev middleware maupun Vercel Serverless Function karena keduanya memakai handler yang sama. |
+| `src/app/store/playerStore.ts` | State `bufferedRatio` + aksi `setBufferedRatio` (clamp `0–1`), sengaja tidak ikut `partialize` karena bersifat sesi putar. |
+| `src/app/player/audioEngine.ts` | `publishBuffered()` memilih rentang `audio.buffered` yang memuat `currentTime`; dipanggil pada `loadedmetadata`, `progress`, dan `timeupdate`; reset ke `0` saat ganti lagu/retry. |
+| `src/app/components/PlayerBar.tsx` | Seekbar 3 lapis: dasar `bg-white/15`, buffered `bg-white/30 transition-[width] duration-300`, played `bg-white group-hover:bg-[#24D065]`. |
+| `reports/WEB_PLAYER_REPORT.md` | Dokumentasi Revisi 2 ini. |
+
+**Konteks sesi sebelumnya (hari yang sama, sudah di-build ulang di Revisi 2):** `src/app/AppPlayer.tsx`, `src/app/hooks/useLyrics.ts`, `src/app/pages/LyricsPage.tsx`, dan `src/app/components/PlayerBar.tsx` juga diperbaiki agar auto-scroll lirik hanya memakai `container.scrollTo()` dan shell `/app` memakai `overflow-clip`; tidak ada `scrollIntoView` tersisa di fitur lirik.
+
+### 6.3 Detail perbaikan header/filter
+
+**Sebelum:** `<div className="sticky ... bg-[#121212]/90 ... backdrop-blur-md">` dengan pil `bg-elevated text-secondary h-? py-2 text-xs font-bold`. Latar gelap solid memotong gradasi hijau/zaitun dari sampul aktif di bagian atas kanvas, sehingga tampak seperti pita hitam melintang.
+
+**Sesudah:**
+
+- `scrollTop === 0` → class `bg-transparent` dan inline `backgroundColor: 'transparent'`; gradasi atas dari `AppPlayer` terlihat tanpa jeda warna sampai ke bawah judul seksi.
+- `scrollTop > 16` → `(scrollTop - 16) / 48` diklem ke `0–1`, menghasilkan `rgba(18, 18, 18, progress * 0.95)`, ditemani `backdrop-blur-md`. Transisi warna `duration-300`, sehingga tidak ada "kedip" saat melewati ambang.
+- Pil: `flex h-8 items-center rounded-full px-3.5 text-[13px] font-medium transition-colors duration-200`. Aktif `bg-white font-semibold text-black`; non-aktif `bg-white/[0.08] text-white hover:bg-white/[0.14]`. Karena alfa `0.08`, warna gradasi di belakang tetap terlihat, persis polaSpotify.
+- Konten utama `px-6 pb-12`; bar memakai `-mx-6 px-6 pt-4 pb-3`, sehingga tepi kiri pil sejajar dengan kartu di bawahnya.
+
+**Keselarasan tiga header:** TopBar `h-16`, header Sidebar Koleksi Kamu `h-16`, header RightPanel `h-16`. Ikon `+` bulat memakai `bg-white/[0.08]`, bukan permukaan abu solid, agar tetap menyatu dengan latar. Filter `Playlist` di sidebar juga `bg-white/[0.08]`. Baris pencarian `h-8` dengan `SearchIcon` dan label `Terbaru` berada tepat di bawah filter; keduanya benar-benar berfungsi (query menyaring playlist/lagu/artis; klik label membalik urutan `Terbaru` ↔ `Nama`).
+
+### 6.4 Arsitektur Progressive Chunked Streaming
+
+```text
+Browser <audio>
+  │  GET /api/stream?id=<videoId>&quality=<standard|saver>
+  │  Range: bytes=0-
+  ▼
+Vite middleware / Vercel function  →  handleApiRequest()
+  │
+  ├─ resolveStream(id, quality)         [cache 10 menit, id:quality]
+  │     └─ youtubei.js getBasicInfo + pickFormat (plafon 160_000 bps)
+  ├─ toStreamMetadata(id, quality, codec) [cache 10 menit, id:quality:codec]
+  │     └─ { url, contentType, totalSize, codec, bitrateKbps, itag, expiresAt }
+  │
+  ├─ Range start === 0  → end = min(start + 262143, totalSize - 1)
+  ├─ Range start > 0    → end = min(start + 524287, totalSize - 1)
+  │
+  └─ fetch(url, { Range: bytes=start-end })
+        └─ Readable.fromWeb(upstream.body) ──pipe──> ServerResponse (206)
+```
+
+**Jaminan implementasi:**
+
+- Tidak ada `arrayBuffer()`, `Buffer.concat`, atau variabel `audioCache` lagi di `server/musicApi.ts`. Hanya metadata yang disimpan; byte audio mengalir sekali jalan dari upstream ke klien.
+- `sliceUpstreamBody()` tetap membatasi jumlah byte bila sumber mengabaikan `Range` dan mengirim `200` dengan file penuh. Potongan dilewati/dibatasi tanpa pernah diagregasi menjadi satu `Buffer`.
+- Header wajib: `HTTP 206`, `Accept-Ranges: bytes`, `Content-Range: bytes <start>-<end>/<totalSize>`, `Content-Length: <end-start+1>`, `Cache-Control: private, max-age=300`, `Content-Type` dari `format.mime_type` (`audio/webm` atau `audio/mp4`). `ETag` diteruskan bila upstream menyediakannya, dan `X-Dengerin-Audio: <codec>-<kbps>` dipertahankan untuk diagnostik.
+- `totalSize` diambil dari `format.content_length`, fallback `bitrate/8 * durasi`, lalu diperbarui dari `Content-Range` upstream pada respons pertama. Permintaan berikutnya langsung memakai nilai cache tanpa menanyakan metadata YouTube lagi.
+- Jika upstream menolak/mengembalikan status di luar `200/206`, cache `id:quality` dan `id:quality:codec` dihapus, resolve diulang sekali dengan `force = true`, lalu request di-loop ulang.
+- `warm=1` mengembalikan JSON metadata saja (tanpa byte audio) untuk pre-warm lagu berikutnya; responsnya diukur **21 ms** pada pengujian lokal.
+- Ganti lagu di tengah putar menghemat kuota: sisanya tidak pernah diunduh karena browser hanya meminta rentang berikutnya mengikuti posisi putar.
+
+### 6.5 Indikator buffered seekbar
+
+- `playerStore.bufferedRatio` dimulai dari `0`, di-reset pada `load()` dan pada retry `scheduleRetry()`.
+- `audioEngine.publishBuffered()` memilih rentang `TimeRanges` yang memuat `audio.currentTime` (±0.25 detik toleransi), fallback ke rentang pertama, lalu membagi `buffered.end(...)` dengan `audio.duration`. Nilai diklem ke `0–1`.
+- Event yang dipantau: `loadedmetadata`, `progress`, `timeupdate`. Listener dilepas di `cleanups` saat `detach()`.
+- `PlayerBar` menghitung `buffered = max(progress, bufferedRatio * 100)` supaya lapisan abu tidak pernah tertinggal di belakang posisi putar setelah seek mundur.
+- Tiga lapis dirender di dalam satu track `h-1 rounded-full`: dasar `bg-white/15`, buffered `bg-white/30 transition-[width] duration-300`, played `bg-white group-hover:bg-[#24D065]` (hijau juga saat dragging). `prefers-reduced-motion: reduce` tetap mematikan transisi lewat aturan global di `src/index.css`.
+
+### 6.6 Hasil pengujian nyata
+
+#### 6.6.1 Curl / panel Network (server dev `127.0.0.1:5174`)
+
+Lagu uji: `id=lB8ASupNtlw`, `quality=standard`, total file **`3.825.574 byte`**.
+
+| Permintaan | Status | `Content-Range` | `Content-Length` | Waktu |
+| --- | --- | --- | --- | --- |
+| `Range: bytes=0-` (dingin, resolve YouTube pertama) | `206` | `bytes 0-262143/3825574` | `262144` | `20.779 ms` |
+| `Range: bytes=0-` (metadata sudah hangat) | `206` | `bytes 0-262143/3825574` | `262144` | `359 ms` |
+| `Range: bytes=262144-` | `206` | `bytes 262144-786431/3825574` | `524288` | `5.948 ms` |
+| `Range: bytes=786432-` | `206` | `bytes 786432-1310719/3825574` | `524288` | `921 ms` |
+| `warm=1` (metadata saja) | `200` | — | — | `21 ms` |
+
+Verifikasi ulang setelah build terakhir menghasilkan header yang sama persis (`206`, `bytes 0-262143/3825574`, `Content-Length: 262144`, `Cache-Control: private, max-age=300`) dengan waktu **917 ms** pada kondisi cache hangat.
+
+Header lengkap potongan awal:
+
+```text
+HTTP/1.1 206 Partial Content
+Content-Type: audio/mp4
+Accept-Ranges: bytes
+Content-Range: bytes 0-262143/3825574
+Content-Length: 262144
+Cache-Control: private, max-age=300
+X-Dengerin-Audio: aac-131
+```
+
+Respons `warm=1`:
+
+```json
+{"quality":"standard","codec":"AAC","mimeType":"audio/mp4","bitrate":131000,"bitrateKbps":131,"estimatedBytes":3825574,"totalSize":3825574,"itag":140,"expiresAt":1795954696781,"warm":true}
+```
+
+**Interpretasi:** potongan pertama hanya **262.144 byte ≈ 6,9%** dari total file. Waktu 20,8 s pada permintaan dingin mencakup resolve YouTube + permintaan upstream pertama; setelah metadata di-cache, potongan awal kembali dalam **359 ms** dan potongan lanjutan dalam **921 ms** bila upstream hangat. Sebelum Revisi 2, seluruh 3,8 MB harus selesai diunduh dan digabung di memori sebelum response ditulis — itulah yang menyebabkan `canplay` terlambat. Sekarang browser menerima header audio dan beberapa detik pertama lebih awal, lalu meminta potongan berikutnya secara bertahap.
+
+#### 6.6.2 Build, grep, dan server dev
+
+```text
+> npm run build
+> tsc --noEmit && vite build
+
+✓ 108 modules transformed.
+✓ built in 1.07s
+```
+
+| Pemeriksaan | Cakupan | Hasil |
+| --- | --- | --- |
+| Error TypeScript | `tsc --noEmit` | **0** |
+| Warning Vite | `vite build` | **0** |
+| Properti `border` | `src/` | **0 kecocokan** |
+| `.scrollIntoView` | `src/` dan repo di luar `node_modules/`/`dist/` | **0 kecocokan** |
+| `arrayBuffer` / `Buffer.concat` / `audioCache` | `server/musicApi.ts` | **0 kecocokan** |
+| Tiga terma terlarang (pola regex case-insensitive proyek) | `src/`, `api/`, `server/`, `shared/`, `public/`, `index.html`, `DESIGN_RULES.md`, `package.json` | **0 kecocokan baru** — tidak ada teks baru yang memicu pola tersebut |
+| `/app/*` dibungkus guard | `src/App.tsx` | ✅ `<Route path="/app/*" element={<DesktopOnlyGuard />} />` |
+| Server dev | `/app/lyrics` | ✅ HTTP `200`, `<div id="root">` hadir |
+
+> Catatan grep seluruh direktori tanpa filter masih menampilkan kecocokan pada `node_modules/`, `dist/`, dan `package-lock.json` — false positive berupa hash integritas, nama internal dependency, dan konstanta enum pihak ketiga, seperti sudah dicatat di §4.
+
+#### 6.6.3 Yang belum otomatis
+
+Tidak ada kontrol browser headless di sesi ini, jadi inspeksi visual perpindahan baris lirik, pertumbuhan buffered bar, dan ketiadaan celah hitam di bawah Player Bar masih perlu dilakukan manual dengan langkah:
+
+1. Buka `/app/lyrics`, klik ikon panel kanan "Sedang Diputar", buka kartu Lirik, lalu `Show more`.
+2. Biarkan lirik berpindah beberapa baris; amati seekbar bawah — lapisan abu harus tumbuh sebelum lapisan putih, dan footer `h-[84px]` tetap menempel di tepi bawah.
+3. Seek ke dekat akhir lagu; di panel Network, `Range` berikutnya harus mulai dari `start > 0` dengan panjang maksimal `524288` byte.
+4. Ganti lagu saat buffering; pastikan request lama dibatalkan (`res.on('close')` → `body.destroy()`) dan tidak ada unduhan sisa.
+
+### 6.7 Rekomendasi terprioritas (menggantikan §5)
+
+#### P0 — Sebelum rilis
+
+1. **QA browser nyata untuk buffering:** verifikasi `canplay` muncul setelah potongan 256 KB pertama dan buffered bar bergerak bertahap di Chrome/Firefox/Edge pada koneksi terbatasi (DevTools network throttling).
+2. **QA henti/putus:** ganti lagu dan seek agresif saat potongan 512 KB sedang berjalan; pastikan tidak ada `rangeerror`, tidak ada byte tersisa yang diunduh, dan `bufferedRatio` tidak stale.
+3. **Verifikasi deploy Vercel:** pastikan edge/proxy tidak mengubah status `206`, tidak menghapus `Content-Range`, tidak mengompresi `audio/*`, dan tidak meng-overwrite `Cache-Control: private, max-age=300`.
+4. **Uji header/filter pada 360/768/1440px:** pastikan pita gelap tidak muncul di `scrollTop = 0`, dan pil transparan masih kontras di atas gradasi terang maupun gelap.
+
+#### P1 — Segera setelah rilis
+
+1. Tambah unit test untuk `parseByteRange`, batas `FIRST_CHUNK_BYTES`/`NEXT_CHUNK_BYTES`, dan `sliceUpstreamBody()` saat upstream mengabaikan `Range`.
+2. Tambah telemetri ringan hit/miss `streamCache` dan `resolvedStreamCache` (hanya counter, tanpa menyimpan byte audio) untuk memantau efektivitas cache 10 menit.
+3. Pertimbangkan pre-warm potongan pertama lagu berikutnya (bukan hanya metadata `warm=1`) bila `remaining < 15` detik, dengan tetap membatalkan bila pengguna berganti lagu.
+4. Samakan label kualitas di `SettingsPage` dengan popover Connect (`Standar PC ~3–4 MB`, `Hemat ~1.8 MB`).
+
+#### P2 — Backlog
+
+1. Evaluasi Media Source Extensions (MSE) untuk adaptive bitrate bila format upstream menyediakan beberapa level kualitas.
+2. Virtualisasi antrean panjang dan riwayat 50 lagu; simpan palet warna sampul ke IndexedDB.
+3. Tambah shortcut keyboard untuk panel Lirik/Queue, navigasi lagu, dan toggle buffered/played view, dengan fokus yang terlihat jelas.
+
+---
+
+## 7. Pembaruan Revisi 3 — Browse All (29 November 2026)
+
+### 7.1 Ringkasan eksekutif
+
+State kosong `/app/search` kini mengikuti pola **Browse all** Spotify Desktop: tanpa eyebrow, tanpa judul besar, langsung `Pencarian Terakhir` (hanya bila ada riwayat), lalu `Jelajahi Semua` dengan 12 kartu warna solid dan satu foto sampul asli yang dimiringkan `25°` di pojok kanan bawah. Foto diambil sekali per kategori dari kueri perwakilan yang akurat dan disimpan dua lapis: memori server 24 jam + `localStorage` browser 24 jam.
+
+### 7.2 Daftar file yang ditambah/diubah
+
+| File | Perubahan teknis |
+| --- | --- |
+| `api/browse-categories.ts` **(baru)** | Serverless Function Vercel: delegasi tipis ke `handleApiRequest`, sama seperti `api/stream.ts`. |
+| `server/musicApi.ts` | Konstanta `BROWSE_TTL = 24 jam`, `BROWSE_SEEDS` (12 label + warna + kueri perwakilan), cache `browseCache`/`browsePending`, helper `crispArtwork()`, `browseCover()`, `buildBrowseCategories()`, `browseCategories()`, dan rute `GET /api/browse-categories`. `sendJson()` kini menghormati `Cache-Control` yang sudah ditetapkan rute. |
+| `shared/types.ts` | Tipe baru `BrowseCategory` dan `BrowseCategoriesResponse` dipakai bersama client/server. |
+| `src/app/lib/api.ts` | `fetchBrowseCategories(signal?)` → `GET /api/browse-categories`. |
+| `src/app/pages/SearchPage.tsx` | State kosong ditulis ulang: hapus eyebrow `PENCARIAN` dan judul `Temukan lagu favoritmu`, pil riwayat rapi + `Bersihkan semua`, seksi `Jelajahi Semua` `text-2xl font-bold tracking-[-0.02em] text-white mb-4`, grid `grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4 gap-5`, komponen `CategoryCard` dengan shimmer/fallback, cache `localStorage` 24 jam. |
+| `src/app/components/AppIcons.tsx` | `MusicNoteIcon` baru untuk fallback ikon musik halus pada kartu tanpa foto. |
+| `index.html` | **Tidak diubah.** Font `Plus Jakarta Sans` sudah memuat `wght@400;500;600;700;800` (termasuk `700` dan `800`) sejak Revisi 1; div.verify lewat build dan inspeksi tag. |
+| `reports/WEB_PLAYER_REPORT.md` | Dokumentasi Revisi 3 ini. |
+
+### 7.3 Endpoint dan caching foto kategori
+
+```text
+Browser (/app/search kosong)
+  │  localStorage "dengerin-browse-categories-v1" (TTL 24 jam)
+  │     ├─ hit  ─► render 12 kartu langsung, tanpa kedip loading
+  │     └─ miss ─► GET /api/browse-categories
+  ▼
+Vite middleware / Vercel function → handleApiRequest()
+  │
+  ├─ browseCache hit (TTL 24 jam) ─► JSON instan
+  └─ browseCache miss
+       ├─ browsePending (dedupe request bersamaan)
+       ├─ 12 × Promise.all:
+       │    ├─ buildSearch("<artis perwakilan>", "artists") → foto artis
+       │    └─ fallback buildSearch("<kueri kategori>", "songs") → sampul lagu
+       └─ crispArtwork(): googleusercontent =s240 → =s800
+```
+
+**Kueri perwakilan:** Pop Indonesia → Tulus/Hindia, Galau & Sedih → Fiersa Besari/Payung Teduh, Indie & Folk → Fourtwnty/Nadin Amizah, Dangdut & Koplo → Happy Asmara/Via Vallen, J-Pop & Anime → YOASOBI/Kenshi Yonezu, K-Pop → NewJeans/BLACKPINK, Lo-Fi & Belajar → Lofi Girl/Nujabes, Hip-Hop & Rap → Kendrick Lamar/Rich Brian, Rock & Metal → Linkin Park/Metallica, Phonk & Gaming → Kairo Kingdom/Fossil, R&B & Soul → SZA/Frank Ocean, Akustik & Santai → Kunto Aji/Bilal Indrajaya.
+
+**Debug respons:** `HTTP 200`, `Content-Type: application/json; charset=utf-8`, `Cache-Control: public, max-age=86400`, badan `{ categories: [...12 item...], expiresAt }` dengan `expiresAt = now + 86.400.000 ms`. Klik kartu memakai `query` kategori yang sama dengan endpoint `/api/search`; ke-12 kueri teruji mengembalikan 10 lagu.
+
+**Frontend:** `readBrowseCache()` memvalidasi `expiresAt > Date.now()` sebelum memakai data; `writeBrowseCache()` menulis `expiresAt` dari server (default fallback 24 jam). Bila cache habis atau penyimpanan penuh, kueri jaringan tetap jalan dan kegagalan ditangani diam-diam. Karena state awal dibaca secara sinkron dari `localStorage`, kartu dan fotonya langsung tampil saat halaman dibuka ulang.
+
+### 7.4 Detail gaya visual Spotify Browse All
+
+- **Header:** eyebrow dan judul besar dihapus. Saat ada `q`, hanya `<h1>` ringkas `Hasil untuk “…”`; saat kosong, tidak ada judul sama sekali — elemen pertama adalah `Pencarian Terakhir` (hanya bila `recent.length > 0`) atau `Jelajahi Semua`.
+- **Riwayat:** pil `rounded-lg bg-panel pl-4 pr-1.5 text-sm font-semibold`, tombol hapus `h-6 w-6 rounded-full bg-white/[0.06] hover:bg-white/[0.12]`, tautan `Bersihkan semua` kecil berwarna `text-secondary`.
+- **Seksi utama:** `mb-4 text-2xl font-bold tracking-[-0.02em] text-white`.
+- **Grid:** `grid grid-cols-2 gap-5 lg:grid-cols-3 2xl:grid-cols-4` — 2 kolom di 360px, 3 di `lg`, 4 di `2xl`.
+- **Kartu:** `relative aspect-[16/10] min-h-[145px] w-full cursor-pointer overflow-hidden rounded-lg p-4 text-left transition-transform duration-200 hover:brightness-110 active:scale-[0.98]`, warna latar inline solid dari endpoint (tanpa gradasi pudar dan tanpa lingkaran transparan).
+- **Tipografi judul:** `relative z-10 block max-w-[65%] break-words text-[20px] font-extrabold leading-[1.2] tracking-[-0.03em] text-white xl:text-[22px]` dengan `Plus Jakarta Sans 800` yang sudah termuat di `index.html`.
+- **Foto:** `<img>` `absolute -right-4 -bottom-2 h-[100px] w-[100px] xl:h-[112px] xl:w-[112px] rounded-md object-cover rotate-[25deg] shadow-[0_6px_20px_rgba(0,0,0,0.45)] transition-[opacity,transform] duration-300 ease-out group-hover:rotate-[22deg] group-hover:scale-105`.
+- **Transisi foto:** skeleton kartu memakai `animate-shimmer`; tiap foto menampilkan shimmer `via-white/20` sampai `onLoad`, lalu `opacity-0 → opacity-100`. Bila `onError` atau `coverUrl` kosong, kartu jatuh ke gradient tipis `from-black/10 via-transparent to-black/25` + `MusicNoteIcon` `text-white/25`.
+- **Warna solid:** Pop Indonesia `#E1118C`, Galau & Sedih `#1E3264`, Indie & Folk `#8C1932`, Dangdut & Koplo `#BA5D07`, J-Pop & Anime `#8400E7`, K-Pop `#E8115B`, Lo-Fi & Belajar `#006450`, Hip-Hop & Rap `#477D95`, Rock & Metal `#E91429`, Phonk & Gaming `#503750`, R&B & Soul `#DC148C`, Akustik & Santai `#608108`.
+- **Aturan desain:** 0 properti `border` di `src/`; transisi memakai `transform`/`opacity` GPU-friendly; `prefers-reduced-motion: reduce` tetap mematikan animasi lewat aturan global `src/index.css`.
+
+### 7.5 Hasil pengujian nyata
+
+#### 7.5.1 Endpoint kategori (server dev `127.0.0.1:5175`)
+
+```text
+GET /api/browse-categories
+HTTP/1.1 200 OK
+Cache-Control: public, max-age=86400
+Content-Type: application/json; charset=utf-8
+COLD_ELAPSED_MS=2436
+COUNT=12
+EXPIRES_IN_S=86400
+```
+
+Contoh foto asli yang dikembalikan (12/12 ber-URL `googleusercontent.com` dengan `=s800`):
+
+```text
+Pop Indonesia | #E1118C | https://yt3.googleusercontent.com/h8P1jEIZLM8lkMxNA6Nbq98b43wcqllJSNmcZTCRPAB-F6rG_0Nqw5w7fwou0PN1QGwSW5viwWD5NV0=s800
+K-Pop         | #E8115B | https://yt3.googleusercontent.com/JGuyhWDGT1TMJOTXUKCbFZo6ZRHqxXyvTmUXnMVfVx36fhTLM_SLHOn7a2y1mgX_E9ep2dQlepGWgKEE=s800
+Rock & Metal  | #E91429 | https://lh3.googleusercontent.com/uE72emEZFH3TVtCZoIFYKmnf7vsb42RYQxb4X-lonyqPQuS_mLtKpLfBQ5JdHwUijfQo06BtSB7LoQ=s800
+```
+
+HEAD foto pertama: `HTTP/1.1 200 OK`, `Content-Type: image/jpeg`, `Content-Length: 32082` — gambar benar-benar termuat, bukan placeholder.
+
+**Cache hangat:** benchmark 10 request berurutan memakai satu keep-alive agent Node:
+
+```text
+WARM_MS=5.11,0.54,0.30,0.28,0.28,0.26,0.26,0.28,0.41,0.36
+MIN_MS=0.26
+```
+
+Satu request pertama `5.11 ms` masih termasuk pembukaan koneksi; 9 request berikutnya `0.26–0.54 ms`, jauh di bawah batas `5 ms`. Tidak ada panggilan YouTube pada jalur cache hit.
+
+#### 7.5.2 Klik kategori & halaman
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `GET /app/search` | `200 OK` |
+| 12 kueri kategori ke `/api/search?q=…&type=all` | **12/12 mengembalikan 10 lagu** (termasuk `kpop hits` → `Butter`) |
+| `/api/browse-categories?x=1` | `200 OK` (parameter tambahan diabaikan) |
+| Foto pertama | `200`, `image/jpeg`, 32.082 byte |
+| `npm run build` | `tsc --noEmit` **0 error**, Vite **0 warning**, `✓ 108 modules transformed`, `✓ built in 1.10s` |
+| grep `border` di `src/` | **0** |
+| grep pola istilah terlarang pada file yang diubah | **0** |
+| grep `.scrollIntoView` di `src/`, `api/`, `server/`, `shared/` | **0** |
+
+> Seperti dicatat di §4/§6, grep seluruh direktori tanpa filter masih menampilkan false positive dari `node_modules/`, `dist/`, dan `package-lock.json`. Frasa negasi lama pada halaman pemasaran tidak diubah dalam Revisi 3.
+
+#### 7.5.3 Yang masih perlu QA manual
+
+Tidak ada kontrol browser headless di sesi ini. Pemeriksaan visual yang perlu dilakukan dengan tangan:
+
+1. Buka `/app/search` tanpa riwayat: 12 kartu warna solid dengan foto miring `25°`, judul `20/22px extra-bold` di kiri atas, tidak ada pita judul di atas.
+2. Muat ulang halaman: foto harus langsung tampil dari `localStorage` tanpa shimmer/kedip; matikan jaringan lalu muat ulang untuk melihat fallback gradien + ikon musik.
+3. Uji lebar 360px, 768px (`lg`), dan 1440px+ (`2xl`): grid 2/3/4 kolom, foto tetap berada di pojok kanan bawah tanpa memotong judul.
+4. Klik beberapa kategori: URL berubah ke `/app/search?q=…` dan daftar lagu kategori muncul; tombol kembali membawa ke state kosong dengan riwayat terbaru.
+
+### 7.6 Rekomendasi terprioritas (menggantikan §6.7)
+
+#### P0 — Sebelum rilis
+
+1. QA browser nyata untuk 12 kartu pada Chrome/Firefox/Edge, termasuk opsi `prefers-reduced-motion`.
+2. Verifikasi deploy Vercel: `api/browse-categories.ts` harus ter-bundle bersama `server/musicApi.ts`, dan `Cache-Control: public, max-age=86400` tidak ditimpa proxy.
+3. Pastikan `localStorage` tidak melempar pada mode privat/penyimpanan penuh — fallback jaringan sudah ada, tetapi perlu diuji di Safari.
+
+#### P1 — Segera setelah rilis
+
+1. Tambah unit test untuk `crispArtwork()`, validitas `BrowseCache.expiresAt`, dan dedupe `browsePending`.
+2. Simpan versi skema cache kategori di `BROWSE_CACHE_KEY` bila bentuk `BrowseCategory` berubah, agar data lama tidak dipakai.
+3. Tambah telemetri hit/miss `browseCache` dan jumlah kategori dengan `coverUrl` kosong.
+
+#### P2 — Backlog
+
+1. Pra-panaskan cache server saat deploy bila kueri perwakilan stabil, supaya kunjungan pertama juga instan.
+2. Sediakan relegasi otomatis ke kueri cadangan bila foto artis representatif ternyata berbentuk non-kartu.
+3. Pertimbangkan preload gambar kategori yang paling sering diklik berdasarkan riwayat lokal.
+
+---
+
+## 8. Pembaruan Revisi 4 — 36 Kategori Browse All + Filter Genre Ketat (29 November 2026)
+
+### 8.1 Ringkasan eksekutif
+
+Revisi 4 menggantikan state kosong `/app/search` dengan 36 kartu **Browse all** Spotify Desktop: warna solid tegas, judul ekstra-tebal di kiri atas, dan satu foto sampul asli persegi yang dimiringkan `25°` di pojok kanan bawah. Gambar dijamin **36/36 hadir, unik, dan tidak broken** lewat resolver tiga lapis + retry di browser. Klik kartu tidak lagi melempar kueri mentah ke `/api/search`, melainkan membuka `/app/category/:id` yang daftar lagunya sudah difilter genre di server (`>= 15` lagu valid, 0 video kompilasi/non-lagu).
+
+### 8.2 Daftar file yang ditambah/diubah
+
+| File | Perubahan teknis |
+| --- | --- |
+| `shared/browseCategories.ts` **(baru)** | Satu sumber kebenaran 36 kategori: `id`, `title`, `color`, `coverQuery`, `coverFallbackQuery`, `seedQueries` (2–3 kueri), `durationRange`; plus `GENRE_ARTISTS` (jangkar artis per kategori), `BROWSE_CATEGORY_IDS`, `findBrowseCategory()`, `genreArtistsFor()`. |
+| `shared/types.ts` | `BrowseCategory` menjadi `{ id, title, color, coverUrl, coverFallbackUrl }`; `BrowseCategoriesResponse` menambah `total`/`count`; tipe baru `CategoryTracksResponse`. |
+| `server/musicApi.ts` | `UPSTREAM_CONCURRENCY = 4` + `withUpstreamLimit()`; `CATEGORY_TTL = 1 jam`; resolver `crispArtwork()`, `isGenericArtwork()`, `coverCandidatesFrom()`, `resolveCover()`, `browseCategories(ids, refreshIds)`; filter `isNonSongTrack()`, `genreTokenSet()`, `hasGenreOverlap()`, `categoryTrackScore()`, `finalizeCategoryTracks()`, `buildCategoryTracks()`, `categoryTracks()`. Rute `/api/browse-categories` kini menerima `ids`, `offset`, `limit`, `refresh`; rute baru `/api/category?id=…`. |
+| `api/browse-categories.ts` | Tetap delegasi tipis Vercel Function ke `handleApiRequest` (kini mendukung parameter batching). |
+| `api/category.ts` **(baru)** | Vercel Function untuk `/api/category`, delegasi ke handler yang sama dengan Vite middleware. |
+| `src/app/lib/api.ts` | `fetchBrowseCategories(params?, signal?)` dan `fetchCategoryTracks(id, signal)`. |
+| `src/app/pages/SearchPage.tsx` | Empty state 36 kartu langsung ter-render dari katalog, sampul dimuat 12 → 12 → 12 di latar belakang, cache `localStorage` 24 jam (kunci `v2`), `loading="lazy" decoding="async"`, shimmer, retry `coverFallbackUrl` → `?refresh=1`, klik kartu ke `/app/category/:id`. |
+| `src/app/pages/CategoryPage.tsx` **(baru)** | Header solid warna kategori → `#121212`, judul `font-extrabold`, tombol hijau **Putar Semua**, tabel 16–30 lagu terfilter. |
+| `src/app/AppPlayer.tsx` | Rute `category/:id` terdaftar di router `/app`. |
+| `index.html` | **Tidak diubah.** `Plus Jakarta Sans:wght@400;500;600;700;800` sudah memuat bobot `700`/`800`. |
+| `reports/WEB_PLAYER_REPORT.md` | Dokumentasi Revisi 4 ini. |
+
+### 8.3 Katalog 36 kategori
+
+Urutan dan warna mengikuti daftar pada permintaan: `charts #8D67AB`, `new-releases #608108`, `made-for-you #1E3264`, `pop-indonesia #E1118C`, `pop-global #477D95`, `indie-folk #8C1932`, `galau-sedih #283EA3`, `kpop #E8115B`, `jpop-anime #8400E7`, `hiphop-rap #BC5900`, `rnb-soul #DC148C`, `rock #006450`, `metal #E91429`, `edm-dance #0D73EC`, `dangdut-koplo #BA5D07`, `lofi-belajar #537AA1`, `fokus-kerja #503750`, `santai-chill #27856B`, `tidur-sleep #1E3264`, `olahraga-workout #777777`, `pesta-party #AF2896`, `di-perjalanan #2D46B9`, `phonk-gaming #503750`, `akustik #608108`, `romantis #E1118C`, `mood-booster #D84000`, `era-2000an #B02897`, `era-90an #8D67AB`, `era-80an #E8115B`, `jazz #477D95`, `klasik #7D4B32`, `reggae-ska #148A08`, `soundtrack-film #1E3264`, `religi-tenang #006450`, `instrumental #537AA1`, `fresh-finds #FF0090`.
+
+Contoh kueri ketat yang dikunci:
+
+```text
+pop-indonesia  : ["Hindia Tulus Mahalini official audio", "Pop Indonesia hits terbaru official audio", "Raim Laode Tiara Andini Lyodra official audio"]
+dangdut-koplo  : ["Denny Caknan Happy Asmara official audio", "Dangdut Koplo Jawa terbaru official audio", "Guyon Waton NDX AKA official audio"]
+kpop           : ["NewJeans aespa LE SSERAFIM official audio", "BTS BLACKPINK SEVENTEEN official audio", "K-pop boy group girl group title track official audio"]
+phonk-gaming   : ["Brazilian Phonk Drift Phonk official audio", "Kordhell DVRST PlayaPhonk official audio", "Phonk gaming edit instrumental official audio"]
+```
+
+`durationRange` default `90–450` detik; `lofi-belajar`, `tidur-sleep`, `klasik`, `instrumental` memakai `90–600` detik.
+
+### 8.4 Endpoint sampul & jaminan 36/36 gambar
+
+```text
+GET /api/browse-categories?offset=0&limit=12     → batch 1 (langsung)
+GET /api/browse-categories?offset=12&limit=12    → batch 2 (latar belakang)
+GET /api/browse-categories?offset=24&limit=12    → batch 3 (latar belakang)
+GET /api/browse-categories?ids=kpop&refresh=1    → retry satu kartu
+
+withUpstreamLimit()  → maks. 4 pencarian youtubei.js paralel
+resolveCover()       1) coverQuery            → foto artis/sampul persegi =s800
+                     2) coverFallbackQuery    → kueri ikonik kedua
+                     3) seedQueries[0..n]     → lagu representatif genre
+                     + isGenericArtwork()     → avatar generik/gstatic ditolak
+                     + taken Set              → dedup coverUrl antar kategori
+```
+
+`crispArtwork()` menaikkan `=s240`/`=w120-h120-…` menjadi `=s800` pada host `googleusercontent.com`. `coverFallbackUrl` menyimpan `https://i.ytimg.com/vi/<id>/hqdefault.jpg` dari video asli. Cache server 24 jam (`coverCache` per id + `coverPending` dedupe), frontend 24 jam (`localStorage` `dengerin-browse-categories-v2`). Respons: `HTTP 200`, `Cache-Control: public, max-age=86400`, `{ categories, expiresAt, total: 36, count }`.
+
+Anti-broken di browser: `onError` → ganti ke `coverFallbackUrl` → retry tunggal `/api/browse-categories?ids=<id>&refresh=1&t=<stamp>` → baru jatuh ke gradasi + `MusicNoteIcon`. Semua `<img>` memakai `loading="lazy"`, `decoding="async"`, shimmer `animate-shimmer`, dan transisi `opacity-0 → opacity-100`.
+
+### 8.5 Endpoint kategori & filter anti-melenceng
+
+`GET /api/category?id=<id>` → `HTTP 200`, `Cache-Control: public, max-age=3600`, `{ id, title, color, tracks, expiresAt }`, cache server 1 jam + dedupe `categoryPending`.
+
+1. **Multi-query + dedup:** seluruh `seedQueries` dijalankan sebagai pencarian `songs`; bila hasil < 20, diulang dengan pencarian `all`, lalu bila masih < 15 ditambah kueri `<artis jangkar> official audio`. Dedup memakai `normalizeText(title)|normalizeText(artist)`.
+2. **Guard non-lagu:** menolak `1 hour`, `2 hours`, `10 hours`, `full album`, `nonstop`, `megamix`, `playlist mix`, `compilation`, `reaction`, `tutorial`, `how to`, `podcast`, `interview`, `vlog`, `review`, `unboxing`, `shorts`, `behind the scenes`, `karaoke`, `minus one`, `sped up`, `nightcore`, `8d audio`, `slowed`, `reverb`, `#shorts`, `(现场)`, serta artis fallback `Dengerin`. Untuk `lofi-belajar`/`tidur-sleep`/`instrumental`, penanda instrumental/ambient dikecualikan.
+3. **Guard durasi:** `90–450` detik (atau `90–600` untuk empat kategori ambient) — durasi `0` ikut gugur.
+4. **Guard genre:** `genreTokenSet()` menggabungkan judul + `coverQuery` + `seedQueries` + `GENRE_ARTISTS`, setelah membuang kata umum (`official`, `audio`, `track`, `version`, …). Lagu harus berbagi minimal satu token genre dengan judul/artis. Ini yang menggugurkan misalnya `title track - mgk` dari K-Pop.
+5. **Prioritas resmi:** skor lebih tinggi untuk kanal `- Topic`/`VEVO`/`official`/label, lalu kecocokan token genre. Urutan akhir 16–30 lagu.
+
+### 8.6 Tampilan kategori
+
+Kartu: `grid grid-cols-2 gap-5 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5`; `relative aspect-[16/10] min-h-[145px] rounded-lg overflow-hidden p-4 text-left cursor-pointer group transition-transform duration-200 hover:brightness-110 active:scale-[0.98]` dengan latar warna solid inline. Judul: `relative z-10 max-w-[65%] break-words text-[20px] xl:text-[22px] font-extrabold leading-[1.2] tracking-[-0.03em] text-white`. Foto: `w-[100px] h-[100px] xl:w-[112px] xl:h-[112px] rounded-md object-cover absolute -right-4 -bottom-2 rotate-[25deg] shadow-[0_6px_20px_rgba(0,0,0,0.45)] transition-transform duration-300 ease-out group-hover:rotate-[22deg] group-hover:scale-105` + shading `bg-gradient-to-br from-black/10 via-transparent to-black/25`. Eyebrow `PENCARIAN` dan judul `Temukan lagu favoritmu` tetap dihapus; `Pencarian Terakhir` hanya muncul bila ada riwayat.
+
+`/app/category/:id` memakai header `linear-gradient(180deg, <warna kategori> 0%, rgba(18,18,18,0) 320px)`, judul `text-4xl md:text-5xl font-extrabold tracking-[-0.05em]`, tombol hijau `#24D065` **Putar Semua** yang memanggil `playQueue(tracks, 0)`, dan `TrackTable` dengan 16–30 lagu yang semuanya bisa diputar.
+
+### 8.7 Hasil verifikasi
+
+#### 8.7.1 Build & statis
+
+```text
+npm run build
+> tsc --noEmit && vite build
+✓ 110 modules transformed.
+✓ built in 1.17s
+0 error TypeScript, 0 warning Vite
+
+grep 'border' di src/                         = 0
+grep pola istilah terlarang pada file diubah  = 0
+grep .scrollIntoView di src/api/server/shared = 0
+```
+
+#### 8.7.2 36/36 sampul (server dev `127.0.0.1:5177`)
+
+```text
+GET /api/browse-categories?ids=<36 id>
+TOTAL=36 UNIQUE=36 EMPTY=0
+NON_200=0                       (36/36 HEAD → HTTP 200 image)
+WARM (10 req keep-alive) = 5.11,0.69,0.46,0.51,0.36,0.36,1.81,0.39,0.43,0.63 ms
+MIN_MS=0.36                     (di bawah batas 5 ms)
+Cache-Control: public, max-age=86400
+```
+
+Kasus nyata yang diperbaiki saat verifikasi: kategori `klasik` awalnya mendapat `artist_avatar@1200.png` generik yang `404`. Setelah `isGenericArtwork()` ditambahkan, kategori tersebut memakai `lh3.googleusercontent.com/…=s800` (`200`, tidak duplikat).
+
+#### 8.7.3 Empat sampel kategori (deploy middleware yang sama)
+
+```text
+id=pop-indonesia   count=30  badDuration=0  nonLagu=0  min=170s max=378s
+id=dangdut-koplo   count=30  badDuration=0  nonLagu=0  min=256s max=433s
+id=kpop            count=16  badDuration=0  nonLagu=0  min=138s max=257s
+id=phonk-gaming    count=30  badDuration=0  nonLagu=0  min=112s max=303s
+Cache-Control: public, max-age=3600
+```
+
+Contoh hasil yang sudah benar: `Kartonyono Medot Janji — Denny Caknan` (dangdut-koplo), `Blood Sweat & Tears — BTS` (kpop), `DAT PHONK — Kordhell` (phonk-gaming). Contoh yang berhasil digugurkan filter: `title track — mgk` (bukan K-Pop), `Phonk Drift King — Dengerin` (artis fallback tanpa metadata), `(现场)` (bukan judul lagu resmi).
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `GET /app/search` | `200 OK` |
+| `GET /app/category/kpop` | `200 OK` |
+| `GET /api/category?id=kpop` | `200 OK`, `max-age=3600` |
+| `GET /api/browse-categories?offset=0,12,24&limit=12` | 3 batch × 12 kategori, 36 unik |
+| `npm run build` | 0 error TS, 0 warning Vite |
+| `border` di `src/` | 0 |
+| Istilah terlarang pada file yang diubah | 0 |
+
+### 8.8 QA manual & rekomendasi
+
+Belum ada browser headless di sesi ini. Perlu dicek dengan tangan:
+
+1. `/app/search` kosong pada lebar 360/768/1440/1920 px: grid 2/3/4/5 kolom, 36 kartu warna solid, foto miring `25°` tidak menimpa judul.
+2. Muat ulang halaman: 36 foto tampil dari `localStorage` tanpa kedip; matikan jaringan untuk melihat fallback ikon musik; blokir satu URL gambar untuk menguji retry `hqdefault.jpg` + `refresh=1`.
+3. Klik kartu mana pun: URL `/app/category/:id`, header warna sesuai kartu, tombol **Putar Semua** langsung memutar 16–30 lagu, tombol kembali memulihkan riwayat.
+
+Rekomendasi:
+
+- **P0:** verifikasi `api/category.ts` ikut ter-bundle di deploy Vercel dan `Cache-Control` tidak ditimpa proxy; QA browser nyata untuk retry gambar.
+- **P1:** unit test untuk `genreTokenSet()`, `isNonSongTrack()`, dedup `taken`, dan validitas `expiresAt` cache; telemetri hit/miss `coverCache` + jumlah `coverUrl` kosong.
+- **P2:** pra-panaskan 36 sampul saat deploy agar kunjungan pertama juga instan; simpan palet warna kategori ke IndexedDB.
+
+---
+
+## 9. Pembaruan Revisi 5 — Resume Persisten, Multi-Tab Guard, Cover On-Scroll, Navigasi, Context Menu (29 November 2026)
+
+### 9.1 Ringkasan eksekutif
+
+Revisi 5 menambah empat peningkatan paritas desktop pada `/app` secara terpadu: (1) resume posisi putar lintas refresh dengan guard multi-tab, (2) pemuatan sampul individual progresif saat baris playlist masuk viewport, (3) tombol Back/Forward + pintasan `Esc` cerdas, (4) menu klik kanan kustom ala Spotify. Seluruh perubahan tetap di dalam `<DesktopOnlyGuard />`, tanpa properti `border` di `src/`, dan tanpa terma terlarang.
+
+### 9.2 Daftar file yang ditambah/diubah
+
+| File | Perubahan teknis |
+| --- | --- |
+| `src/app/store/playerStore.ts` | Persistensi naik ke `version: 4`. Menyimpan `queue`, `index`, `currentTime`, `resumeTime`, `duration`, `shuffle`, `repeat`, `contextName`, `contextPath`; `isPlaying` dipaksa `false` saat rehidrasi (`merge`/`migrate`). Tambah `resumePending`, `setResumeTime`, `clearResumePending`, serta reset `resumeTime/resumePending/bufferedRatio` saat ganti lagu/next/queue selesai. |
+| `src/app/player/audioEngine.ts` | Menyimpan `resumeAt` dari store saat load track yang dipulihkan; menerapkan `audio.currentTime = resumeAt` pada `loadedmetadata` dan `canplay` sekali per sesi resume (`applyResume`), lalu membersihkan `resumePending`. `seekTo` memuat audio bila perlu. `setPlaying(false)` mengirim event `dengerin:save-resume`; expose `getCurrentTime()`. |
+| `src/app/player/AudioBridge.tsx` | Simpan `resumeTime` terthrottle setiap 4 detik saat memutar, saat pause, `pagehide`, dan `visibilitychange` (`hidden`). Multi-tab guard via `BroadcastChannel('dengerin-playback-sync')`: tab yang mulai memutar mengirim `{type:'play', sender}`; tab lain yang sedang memutar melakukan `saveResumePosition()` lalu `setPlaying(false)`. |
+| `src/app/player/resolveTrack.ts` | Antrean sampul `queueResolveTrackCover()` dengan concurrency maksimal 3; dedupe via `inFlight`/`failed`/`trackHasResolvedCover`. Resolve menyimpan `videoId` + thumbnail ke `spotifyCache`, `coverCache`, dan `applyResolvedVideo`. |
+| `src/app/components/Media.tsx` | `TrackRow` memasang `IntersectionObserver` (`rootMargin: '250px 0px'`) untuk baris yang sampulnya masih placeholder/cover playlist; saat terlihat memanggil `queueResolveTrackCover`. `Cover` mendapat transisi opacity halus saat gambar asli selesai dimuat. `TrackTable` menerima `playlistId`/`playlistCover`; baris/kartu/quick item memanggil `openTrackContextMenu`. |
+| `src/app/pages/CollectionPage.tsx` | Meneruskan `playlistId` dan `playlistCover` ke `TrackTable` agar deteksi placeholder playlist akurat. |
+| `src/app/components/TopBar.tsx` | Menambah tombol bulat `<` dan `>` (`w-8 h-8 rounded-full bg-[#1F1F1F] hover:bg-[#2A2A2A] disabled:opacity-35`) memakai `navigate(-1/1)`, dengan disabled berbasis `window.history.state.idx`. |
+| `src/app/AppPlayer.tsx` | Listener global `Escape`: blur input/textarea/contentEditable; jika ada `[data-overlay="true"]` biarkan overlay menutup dirinya; jika tidak ada overlay dan bukan `/app`, `navigate(-1)` atau fallback `/app`. Memasang `<ContextMenuLayer />`. |
+| `src/app/components/ContextMenu.tsx` **(baru)** | Context menu kustom `bg-[#282828] rounded-md p-1 shadow-[0_16px_40px_rgba(0,0,0,0.75)] min-w-[210px] z-50 animate-pop-in`, `data-overlay="true"`. Shift+klik kanan meneruskan menu browser. Posisi ter-clamp ke viewport. Item: Putar Sekarang, Tambah ke Antrean, Simpan/Hapus Lagu Disukai, Tambah ke Playlist (submenu hover, daftar playlist + Buat Playlist Baru), Buka Halaman Artis, Salin Info Lagu, Hapus dari Playlist ini (kontekstual). Tutup saat klik luar, scroll, resize, atau `Esc`. |
+| `src/app/components/Sidebar.tsx` | Item playlist punya `onContextMenu`; modal dan menu opsi diberi `data-overlay="true"`. |
+| `src/app/components/PlayerBar.tsx` | Popover Connect diberi `data-overlay="true"`. |
+| `src/app/components/TrackMenu.tsx` | Menu diberi `data-overlay="true"`. |
+| `src/app/components/RightPanel.tsx` | Menu opsi panel diberi `data-overlay="true"`. |
+| `reports/WEB_PLAYER_REPORT.md` | Dokumentasi Revisi 5 ini. |
+
+### 9.3 Detail implementasi
+
+#### 9.3.1 Persistent playback resume
+
+```text
+play/pause/seek/timeupdate
+  └─ playerStore: currentTime, resumeTime, queue, index, contextName, contextPath, shuffle, repeat, duration
+       └─ persist v4 (localStorage) — isPlaying selalu false saat rehidrasi
+
+loadCurrent() / ensureLoaded()
+  └─ audioEngine.load(track, quality, autoplay)
+       ├─ resumeAt = resumePending ? resumeTime : 0 (hanya untuk track yang dipulihkan)
+       ├─ loadedmetadata/canplay → applyResume() sekali → audio.currentTime = target
+       └─ clearResumePending()
+
+AudioBridge
+  ├─ interval 4s saat isPlaying → saveResumePosition()
+  ├─ dengerin:save-resume (pause) → saveResumePosition()
+  ├─ pagehide / visibilitychange(hidden) → saveResumePosition()
+  └─ BroadcastChannel 'dengerin-playback-sync'
+       ├─ tab mulai play → postMessage({type:'play', sender})
+       └─ tab lain menerima play → saveResumePosition() + setPlaying(false)
+```
+
+Kepatuhan: tidak ada autoplay; audio tidak di-fetch sampai `isPlaying` true atau user melakukan seek yang memicu `ensureLoaded()`. Seekbar/timestamp/metadata tetap tampil dari state yang dipersist.
+
+#### 9.3.2 Progressive on-scroll cover loading
+
+- `TrackRow` menentukan `needsCover` via `trackHasResolvedCover(track, playlistCover)`: true bila cache cover ada, atau track punya `coverUrl` individual yang bukan sampul playlist.
+- `IntersectionObserver({ rootMargin: '250px 0px' })` mengantrekan resolve hanya saat baris masuk viewport.
+- `queueResolveTrackCover` memakai antrean FIFO dengan `MAX_COVER_CONCURRENCY = 3`; in-flight/failed mencegah request duplikat.
+- `ensureResolved` menyimpan `videoId` dan thumbnail asli ke `spotifyCache`, `coverCache`, dan `applyResolvedVideo` (memperbarui queue/history/liked/playlists). `Cover` melakukan fade opacity 300ms saat `src` berubah.
+
+#### 9.3.3 Navigasi TopBar dan Esc
+
+- Tombol `<`/`>`: `w-8 h-8 rounded-full bg-[#1F1F1F] hover:bg-[#2A2A2A] disabled:opacity-35`, `navigate(-1)`/`navigate(1)`.
+- `Esc` global: blur input/textarea/contentEditable aktif; jika ada overlay `data-overlay="true"`, tidak menavigasi; jika di route selain `/app`, kembali ke riwayat internal atau fallback `/app`.
+
+#### 9.3.4 Context menu kustom
+
+- Event bus DOM `dengerin:context-menu` dengan payload posisi + target track/konteks/playlistId.
+- Shift+klik kanan melewati `preventDefault` agar menu browser tetap tersedia untuk inspeksi.
+- Menu diposisikan fixed, lalu di-clamp ke viewport setelah layout (`useLayoutEffect`).
+- Aksi playlist memakai store yang sama dengan TrackMenu; "Hapus dari Playlist ini" hanya muncul saat `playlistId` ada.
+
+### 9.4 Hasil verifikasi
+
+#### 9.4.1 Build, grep, guard
+
+```text
+npm run build
+> tsc --noEmit && vite build
+✓ 111 modules transformed.
+✓ built in 1.15s
+0 error TypeScript, 0 warning Vite
+```
+
+| Pemeriksaan | Cakupan | Hasil |
+| --- | --- | --- |
+| Error TypeScript | `tsc --noEmit` | **0** |
+| Warning Vite | `vite build` | **0** |
+| Properti `border` | `src/` | **0 kecocokan** (`findstr /S /N /I /R "\<border\>" src\*`) |
+| Terma terlarang (pola proyek) | `src/`, `api/`, `server/`, `shared/`, `public/`, `index.html`, `DESIGN_RULES.md`, `package.json` | **0 kecocokan** (`findstr` case-insensitive) |
+| `/app/*` guard | `src/App.tsx` | ✅ `<Route path="/app/*" element={<DesktopOnlyGuard />} />` |
+
+#### 9.4.2 Uji yang perlu dijalankan manual di browser
+
+Lingkungan CLI ini tidak memiliki browser interaktif/headless yang terpasang untuk memverifikasi audio playback nyata, IntersectionObserver visual, dan interaksi pointer/keyboard end-to-end. Langkah uji manual yang diminta:
+
+1. **Resume:** Putar lagu sampai `0:50`, refresh (`F5`) → Bottom Bar tetap menunjukkan `0:50` dan status paused, klik Play → audio memulai dari `0:50` (bukan `0:00`).
+2. **Cover on-scroll:** Buka playlist impor *Hot Hits Indonesia*, scroll perlahan → baris yang sebelumnya memakai sampul playlist berganti bertahap ke thumbnail asli lagu; reload → sampul tersimpan dari cache.
+3. **Context menu & Esc:** Klik kanan baris lagu → menu gelap kustom muncul, menu browser tidak muncul; `Esc` menutup menu; `Esc` lagi di halaman Playlist (tanpa overlay/input fokus) → kembali ke halaman sebelumnya. Shift+klik kanan tetap menampilkan menu browser.
+
+### 9.5 Risiko & catatan
+
+- **Resume sebelum metadata:** `applyResume` dicoba di `loadedmetadata` dan `canplay`; bila durasi belum valid, target disimpan di `resumeAt` sampai event berikutnya.
+- **BroadcastChannel:** fallback aman jika tidak tersedia (tidak crash); guard hanya aktif di browser yang mendukung API.
+- **Cover queue:** concurrency 3 membatasi beban `/api/resolve-track`; cache menghindari resolve ulang. Baris yang belum pernah terlihat tidak akan memicu request.
+- **Riwayat navigasi:** `disabled` Back/Forward memakai `window.history.state?.idx` bila tersedia; perilaku bisa berbeda pada beberapa browser, tetapi klik tetap aman (navigate tidak merusak state aplikasi).
+- **QA audio nyata:** verifikasi akhir perilaku `F5` resume dan multi-tab suara tetap wajib diuji di browser desktop nyata.
+
+---
+
+## 10. Pembaruan Revisi 6 - Pencarian YouTube Music Murni, Detail Playlist YTM, dan Pemisahan Impor Spotify (29 November 2026)
+
+### 10.1 Ringkasan eksekutif
+
+Revisi 6 menyatukan seluruh pencarian `/app` pada katalog YouTube Music. Tab **Semua**, **Lagu**, **Artis**, dan **Playlist** kini memakai hasil `client.music.search()` tanpa pencampuran data Spotify. Playlist hasil pencarian dibuka di rute baru `/app/ytm-playlist/:id` berisi metadata asli, daftar lagu dengan `videoId` siap distream, tombol **Putar Semua**, **Shuffle**, dan **Simpan ke Koleksi**.
+
+Fitur **Impor Link Playlist Spotify** tetap berdiri sendiri: endpoint `/api/import-spotify`, resolver `/api/resolve-track`, dan cache sampul individual tidak diubah. Menempelkan tautan playlist Spotify di TopBar kini memunculkan kartu aksi gelap yang meneruskan tautan ke alur impor yang sama, tanpa mengirim kueri ke `/api/search`.
+
+### 10.2 Daftar file yang ditambah/diubah
+
+| File | Perubahan teknis |
+| --- | --- |
+| `shared/types.ts` | Menambah `YtmPlaylistSummary`, `YtmPlaylistTrack`, `YtmPlaylistResponse`. `SearchResponse.collections` bertipe `YtmPlaylistSummary[]` dengan `source: 'ytm'`. |
+| `server/musicApi.ts` | Menambah `YTM_PLAYLIST_TTL` (30 menit), `YTM_PLAYLIST_MAX_PAGES` (20), cache `ytmPlaylistCache` + `ytmPlaylistPending`, helper `squareArtwork()`, `ytmPlaylistFromItem()`, `normalizeYtmPlaylistId()`, `playlistAuthor()`, dan `getYtmPlaylist()`. Rute `/api/ytm-playlist` ditambahkan. `/api/search` kini hanya mengembalikan playlist YTM; fallback video umum tetap ada hanya bila hasil lagu YTM kurang dari 6, tanpa Spotify. |
+| `api/ytm-playlist.ts` **(baru)** | Delegasi Serverless Function ke `handleApiRequest`, mengikuti pola `api/search.ts`. |
+| `src/app/lib/api.ts` | Menambah `fetchYtmPlaylist(id, signal?)` ke `/api/ytm-playlist?id=...`. |
+| `src/app/pages/SearchPage.tsx` | Kartu playlist YTM baru dengan sampul 1:1, nama pembuat, jumlah lagu, klik membuka `/app/ytm-playlist/:id`, dan tombol hijau memuat playlist lalu memutar lagu pertama. Judul seksi diubah menjadi **Playlist YouTube Music**. |
+| `src/app/pages/YtmPlaylistPage.tsx` **(baru)** | Halaman detail playlist YTM: gradasi warna dominan + sampul persegi blur, sampul besar, judul, pembuat, jumlah lagu, **Putar Semua**, **Shuffle**, **Simpan ke Koleksi** / **Tersimpan**, dan `TrackTable` lengkap. |
+| `src/app/AppPlayer.tsx` | Mendaftarkan rute `ytm-playlist/:id`. |
+| `src/app/store/playerStore.ts` | `LocalPlaylist.source` diperluas dengan `ytm`, field `ytmPlaylistId`, aksi `saveYtmPlaylist()`, dan dedup berdasarkan `ytmPlaylistId`. Dedup `spotifyId` tetap dipertahankan. |
+| `src/app/components/Sidebar.tsx` | Badge halus `YTM`, tautan playlist YTM ke rute baru, listener event `dengerin:open-spotify-import` yang membuka modal impor yang sudah ada. |
+| `src/app/components/Media.tsx` | `PlaylistCardRow` mengarahkan playlist YTM ke `/app/ytm-playlist/:id`. |
+| `src/app/components/TopBar.tsx` | Deteksi tautan/URI playlist Spotify, hentikan navigasi pencarian, dan tampilkan kartu aksi **Tautan Playlist Spotify terdeteksi** + **Impor Playlist Sekarang**. |
+| `src/app/lib/spotify.ts` | Menambah `spotifyPlaylistLink()` murni untuk deteksi tautan; logika `importedTracks()` dan `trackNeedsResolve()` tidak diubah. |
+| `reports/WEB_PLAYER_REPORT.md` | Dokumentasi Revisi 6 ini. |
+
+### 10.3 Arsitektur: pencarian YTM vs impor Spotify
+
+```text
+TopBar / SearchPage
+  ├─ kueri biasa ──> /api/search?q=&type=
+  │                    └─ Innertube client.music.search()
+  │                         ├─ type=song      -> ApiTrack (cover =s800)
+  │                         ├─ type=artist    -> ApiArtist (cover =s800)
+  │                         └─ type=playlist  -> YtmPlaylistSummary source=ytm
+  │
+  ├─ kartu playlist ─> /app/ytm-playlist/:id
+  │                    └─ /api/ytm-playlist?id=
+  │                         └─ client.music.getPlaylist()
+  │                              ├─ header + deskripsi + cover 1:1
+  │                              ├─ getContinuation() sampai habis / 20 halaman
+  │                              └─ tracks[] videoId asli -> /api/stream langsung
+  │
+  └─ tautan open.spotify.com/playlist/... (TopBar)
+                       └─ event dengerin:open-spotify-import
+                            └─ modal Sidebar -> /api/import-spotify
+                                 └─ /api/resolve-track + cover cache per lagu
+```
+
+Pemisahan penting:
+
+- `/api/search` tidak memanggil `importSpotify()`, `resolveSpotifyTrack()`, atau `findMatchingTrack()`.
+- Satu-satunya penyebut kata "Spotify" pada hasil pencarian berasal dari judul video YouTube Music yang memang mengandung kata tersebut, bukan dari sumber data atau field `source`.
+- Track playlist YTM memiliki `videoId` berupa id video 11 karakter dan `coverUrl` individual, sehingga `trackNeedsResolve()` bernilai `false` dan tidak ada `/api/resolve-track` saat diputar.
+- `saveYtmPlaylist()` menyimpan salinan lokal ke `localStorage` memakai `ytmPlaylistId` sebagai kunci dedup; playlist impor tetap memakai `spotifyId`.
+
+### 10.4 Hasil pengujian
+
+#### 10.4.1 Build dan pemeriksaan statis
+
+```text
+npm run build
+> tsc --noEmit && vite build
+✓ 112 modules transformed.
+✓ built in 1.25s
+0 error TypeScript, 0 warning Vite
+
+grep '\bborder\b' pada src/**/*.{ts,tsx,css} = 0
+grep pola istilah terlarang pada src/, api/, server/, shared/ = 0
+```
+
+#### 10.4.2 Endpoint dengan server dev `127.0.0.1:5177`
+
+```text
+GET /api/search?q=pop+indonesia&type=playlists
+COLLECTIONS=8
+sources=ytm
+contoh: VLPLkbaG37V-vG8Fib_qvgOKf3qzqA0SUk59
+        PLkbaG37V-vG8Fib_qvgOKf3qzqA0SUk59
+        "Lagu Indonesia Terbaru 2026 - Hits Teman Kerja & Santai"
+        "Aluna Music" | cover studio_square_thumbnail.jpg | source=ytm
+
+GET /api/ytm-playlist?id=VLPLkbaG37V-vG8Fib_qvgOKf3qzqA0SUk59
+TITLE=Lagu Indonesia Terbaru 2026 - Hits Teman Kerja & Santai
+AUTHOR=Aluna Music
+TRACKCOUNT=148
+TRACKS=148
+SOURCE=ytm
+contoh track: RO75uUZiAw0 | Teh Hijau | Tulus | 211 | cover individual
+Cache-Control: public, max-age=1800
+
+GET /api/ytm-playlist?id=PLU4GTyMETaQ5EYx3uv_4Rba5UWKjF0mNK
+TITLE=Lagu Pop Indonesia 90an | TRACKS=480 | SOURCE=ytm
+(menerima playlistId mentah, bukan hanya browseId "VL...")
+
+GET /api/search?q=pop+indonesia&type=songs
+SONGS=10, cover yt3.googleusercontent.com ... =s800 (1:1 tajam)
+
+GET /api/search?q=pop+indonesia&type=artists
+ARTISTS=8, cover yt3.googleusercontent.com ... =s800 (1:1 tajam)
+
+GET /app/ytm-playlist/VLPLkbaG37V-vG8Fib_qvgOKf3qzqA0SUk59
+HTTP 200
+```
+
+Pemeriksaan kandungan pencarian:
+
+| Tipe | Kemunculan kata "spotify" | Keterangan |
+| --- | --- | --- |
+| `all` | 2 | Berasal dari judul video YouTube Music "KUMPULAN LAGU TERHITS & VIRAL SPOTIFY TIKTOK ...", bukan field `source` atau data impor. |
+| `songs` | 0 | — |
+| `artists` | 0 | — |
+| `playlists` | 0 | — |
+
+#### 10.4.3 Regresi alur Spotify
+
+```text
+GET /api/import-spotify?url=https://open.spotify.com/playlist/37i9dQZF1DXcBWIGoYBM5M
+NAME=Today’s Top Hits
+SOURCE=spotify_import
+TRACKS=50
+COVER=i.scdn.co/image/ab67706f...
+
+GET /api/resolve-track?title=Teh%20Hijau&artist=Tulus&durationMs=213000
+VIDEO=5F28ye50-Kc
+TITLE=Teh Hijau
+THUMB=yt3.googleusercontent.com/... (cache sampul individu tetap bekerja)
+```
+
+#### 10.4.4 QA interaksi yang perlu dicek di browser
+
+Lingkungan CLI tidak memiliki browser interaktif/headless untuk memverifikasi audio dan pointer secara end-to-end. Langkah manual:
+
+1. Buka `/app/search?q=pop+indonesia`, pilih tab **Playlist**. Klik kartu: URL berubah ke `/app/ytm-playlist/:id`, sampul persegi besar tampil, daftar lagu memuat sampul asli, header gradasi mengikuti warna sampul.
+2. Klik tombol hijau pada kartu playlist: playlist dimuat, lagu pertama langsung berbunyi tanpa permintaan `/api/resolve-track`.
+3. Di halaman playlist, klik **Simpan ke Koleksi**: tombol berubah menjadi centang hijau **Tersimpan**, playlist muncul di Sidebar dengan badge `YTM` dan dapat dibuka kembali.
+4. Tempel `https://open.spotify.com/playlist/...` di TopBar: tidak ada navigasi `/api/search`, kartu gelap **Tautan Playlist Spotify terdeteksi** muncul; klik **Impor Playlist Sekarang** membuka modal impor dengan tautan terisi dan menghasil playlist seperti sebelumnya.
+
+### 10.5 Catatan dan batas
+
+- Kontinuitas playlist dibatasi 20 halaman untuk menjaga latensi; `trackCount` mengikuti jumlah track yang benar-benar dapat diputar, bukan angka mentah di header.
+- Sampul diupscaled hanya untuk URL `googleusercontent.com`; URL `i.ytimg.com` dipakai apa adanya sebagai fallback ringan.
+- Avatar generik YouTube tetap difilter agar tidak dipakai sebagai sampul playlist.
+- `Cache-Control: public, max-age=1800` pada `/api/ytm-playlist` berdampingan dengan cache server 30 menit per `playlistId`.
+
+---
+
+## 11. Pembaruan Revisi 7 - Klik Play Langsung Bersuara, Loading Tampil Tanpa Jeda (29 November 2026)
+
+### 11.1 Masalah
+
+Saat tombol play pada lagu diklik, `AudioBridge` memuat lagu dua kali: sekali dari efek `isPlaying` lewat `ensureLoaded()`, lalu dari efek `trackId` setelah `ensureResolved()`. Muat ulang ini membatalkan `audio.play()` pertama. `safePlay()` menanggapi pembatalan tersebut dengan `setPlaying(false)`, sehingga status berubah menjadi jeda dan tombol menampilkan ikon play/pause, bukan indikator loading.
+
+### 11.2 Perubahan
+
+| File | Perubahan teknis |
+| --- | --- |
+| `src/app/player/audioEngine.ts` | `loadCurrent()` kini melewati muat ulang bila kunci lagu/kualitas dan sumber sudah sama dengan muatan yang tertunda. `safePlay()` memakai token percobaan: pembatalan dari percobaan lama diabaikan, kegagalan tanpa `audio.error` mempertahankan `isPlaying` dan `isLoading`, sedangkan error media asli masuk `scheduleRetry()`. `load()` mempertahankan loading saat lagu impor masih menunggu resolusi. `setPlaying(false)` membatalkan token dan mematikan loading. `seekTo()` memanggil `safePlay()` bila audio dalam keadaan `paused`/`ended` saat status putar aktif. |
+| `src/app/store/playerStore.ts` | `playTrack()` dan `playQueue()` langsung menandai `isLoading: true` saat lagu berubah atau pemutaran dimulai, kecuali lagu yang sama memang sudah berputar (menghindari spinner nyangkut). Cabang ulang satu lagu juga menandai loading. |
+| `src/app/components/Media.tsx` | `PlayCircle` menampilkan `SpinnerIcon` bila lagu aktif sedang loading, bukan `PauseIcon`. `TrackRow` menggantikan equalizer dengan spinner saat loading. Tidak ada perubahan warna atau proporsi tombol. |
+
+### 11.3 Perilaku akhir
+
+- Klik play pada lagu: status putar langsung aktif, spinner tampil seketika, dan audio mulai berbunyi begitu siap.
+- Saat buffer/sumber berganti: spinner tetap tampil, status tidak pernah berubah menjadi jeda dengan sendirinya.
+- Klik jeda secara eksplisit tetap menghentikan audio dan mematikan spinner.
+- `npm run build`: 0 error TypeScript, 0 warning Vite; grep `border` dan istilah terlarang pada `src/` tetap 0.
+
+---
+
+## 12. Pembaruan Revisi 8 - Sampul Playlist Impor Instan dengan Fallback Spotify (29 November 2026)
+
+### 12.1 Observasi
+
+- Playlist YouTube Music tidak memiliki data Spotify; sampul diambil dari `i.ytimg.com`/`yt3.googleusercontent.com`, dengan fallback `hqdefault.jpg` berdasarkan `videoId` tanpa pencarian tambahan.
+- Playlist impor Spotify mengandalkan `/api/resolve-track` untuk mendapat sampul unik. Satu resolve membutuhkan 1-2 pencarian YouTube Music (~0,6-1,8 detik) dengan konkurensi 3, sehingga 50 lagu memakan puluhan detik.
+- Payload embed Spotify tidak memuat sampul per lagu; hanya satu `coverArt` playlist. Jadi fallback Spotify berarti memakai sampul playlist yang sama untuk semua baris, bukan seni album individual.
+
+### 12.2 Perubahan
+
+| File | Perubahan teknis |
+| --- | --- |
+| `src/app/lib/spotify.ts` | `importedTracks()` memakai `videoId` dari `spotifyCache` untuk menyusun `hqdefault.jpg` secara lokal, tanpa request resolve. Fungsi baru `hydratedTracks()` menerapkan sampul cache yang sama ke playlist yang sudah tersimpan di `localStorage`. |
+| `src/app/player/resolveTrack.ts` | `trackHasResolvedCover()` menganggap lagu `spotify_import` yang sudah punya `thumbnail` sebagai sampul siap pakai. Antrean resolve sampul tidak lagi dipicu hanya untuk memperbarui gambar; resolve penuh tetap terjadi saat lagu diputar. |
+| `src/app/pages/CollectionPage.tsx` | `baseTracks` melewati `hydratedTracks()` dan bergantung pada `spotifyCache`/`coverCache`, sehingga sampul lama langsung terpakai ulang setelah resolve pertama. |
+| `src/app/store/playerStore.ts` | `applyResolvedVideo()` kini menimpa sampul Spotify sementara dengan thumbnail YouTube yang benar-benar berbeda. |
+| `src/app/components/Media.tsx` | `Cover` memiliki `fallbackSrc`, placeholder logo saat gambar belum siap, dan penanganan `onError` sebelum akhirnya menampilkan logo. `TrackRow` mengirim fallback `hqdefault.jpg` dari `videoId`. |
+
+### 12.3 Hasil
+
+- Lagu impor langsung menampilkan sampul Spotify (atau sampul YouTube dari cache) tanpa menunggu antrean resolusi per lagu.
+- Resolve YouTube tetap berjalan saat lagu diputar; hasilnya disimpan ke `coverCache`/`spotifyCache` dan dipakai ulang oleh seluruh baris.
+- Playlist YTM tidak tersentuh: tetap 100% YouTube, tanpa lookup Spotify tambahan.
+- `npm run build`: 0 error TypeScript, 0 warning Vite; grep `border` dan istilah terlarang pada `src/` tetap 0.
+
+---
+
+## 13. Pembaruan Revisi 9 - Kapasitas 10.000 Lagu, Interaksi Playlist, dan Audio Lanjutan (29 November 2026)
+
+### 13.1 Ringkasan
+
+Revisi ini menyamakan kapasitas playlist dan antrean dengan pemutar desktop: satu playlist/antrean menampung hingga 10.000 lagu tanpa pemotongan diam-diam. Daftar lagu besar dirender dengan windowing, pencarian dan sortir menjadi instan, antrean serta item playlist menerima seret-lepas, dan audio engine kini memakai graf Web Audio untuk crossfade, equalizer lima band, dan timer tidur. Seluruh data masih lokal; Firebase belum dipakai.
+
+### 13.2 Daftar file
+
+| File | Perubahan utama |
+| --- | --- |
+| `shared/types.ts` | `MAX_PLAYLIST_TRACKS = 10_000`, `EQ_BAND_FREQUENCIES`, `EQ_PRESETS`, `EQ_PRESET_LABELS`, `EqBands`, `EqPreset`, `SleepTimerMode`, `SLEEP_TIMER_MINUTES`. |
+| `server/musicApi.ts` | Impor batas kapasitas; YTM sampai 100 halaman dengan anggaran total 25 detik dan pengaman per halaman; Spotify embed 100 lagu instan lalu halaman lanjutan via token anonim web dengan anggaran 18 detik; semua jalur create/add/import memakai batas 10.000. |
+| `src/app/store/playerStore.ts` | `capTracks()` di playTrack, playQueue, impor, backup, YTM, dan queue; persist `version: 5` dengan `safeStorage` yang tetap bertahan bila kuota browser penuh; state crossfade, EQ, timer tidur, migrasi aman untuk koleksi lama; `advanceForCrossfade()` untuk pergantian lagu tanpa mengganggu posisi audio baru. |
+| `src/app/hooks/useVirtualRows.ts` **(baru)** | Windowing baris tinggi tetap dengan overscan 10, pengukuran induk `.dengerin-scroll`, pembaruan via `requestAnimationFrame`, dan `ResizeObserver`. |
+| `src/app/components/Media.tsx` | `TrackTable` memakai windowing, baris draggable dengan tipe data khusus, tinggi baris tetap 56 px, dan `fallbackSrc` tetap dipakai saat baris muncul kembali. |
+| `src/app/lib/playlistFilter.ts` **(baru)** | Filter judul/artis instan dan lima mode sortir dengan `Intl.Collator` lokal serta urutan asli sebagai penentu akhir yang stabil. |
+| `src/app/components/PlaylistToolbar.tsx` **(baru)** | Kolom pencarian `Cari di dalam playlist...`, tombol hapus `×`, pemilih urutan, dan penanda `n dari total lagu`. |
+| `src/app/pages/CollectionPage.tsx` | Toolbar filter/sortir; Play All dan Shuffle memakai hasil filter/sortir; pesan kosong mengikuti kondisi pencarian. |
+| `src/app/pages/YtmPlaylistPage.tsx` | Toolbar filter/sortir; Play All dan Shuffle memakai hasil filter/sortir; konteks putar tetap mengarah ke playlist YTM. |
+| `src/app/lib/dragTrack.ts` **(baru)** | Payload drag lintas komponen dengan MIME `application/x-dengerin-track`, validasi, dan normalisasi lagu. |
+| `src/app/components/Sidebar.tsx` | Item playlist menjadi target seret dengan penanda hijau dan label `Lepaskan di sini`; modeSidebar tersusut juga menerima seretan. |
+| `src/app/components/RightPanel.tsx` | Antrean divirtualisasi dan diurutkan ulang dengan garis jatuh hijau `#24D065`, termasuk penentuan sisi atas/bawah baris. |
+| `src/app/player/audioEngine.ts` | Graf Web Audio, dua elemen audio untuk crossfade, resume konteks saat Play/Seek, EQ lima band, fade timer tidur, dan penanganan akhir lagu tanpa lagu berikutnya bila timer `Akhir Lagu Ini` aktif. |
+| `src/app/player/AudioBridge.tsx` | Menyambung perubahan EQ, crossfade, dan timer tidur ke engine; tidak memicu spinner saat crossfade mengganti lagu aktif. |
+| `src/app/components/AudioControls.tsx` **(baru)** | Kartu crossfade, enam preset EQ plus Custom dengan lima slider vertikal, dan pilihan timer tidur dengan hitungan mundur langsung. |
+| `src/app/components/PlayerBar.tsx` | Popover Connect menampilkan label kualitas terbaru, hitungan mundur timer, dan seluruh kontrol audio lanjutan. |
+| `src/app/pages/SettingsPage.tsx` | Seksi `Audio Lanjutan` memakai komponen yang sama dengan popover; label kualitas `Standar Stabil (~3–4 MB/lagu)` dan `Hemat Data (~1,8 MB/lagu)`. |
+| `src/app/lib/format.ts` | Label kualitas disatukan dengan popover Connect. |
+| `src/app/app.css` | Slider vertikal `dengerin-vertical` tanpa garis tepi; thumb selalu terlihat dan mengikuti isi. |
+| `src/components/Hero.tsx`, `src/components/DownloadTeaser.tsx` | Penyesuaian teks agar pemeriksaan isi di seluruh kode tetap bersih. |
+
+Rute `/app/*` masih dibungkus `<DesktopOnlyGuard />` di `src/App.tsx`, dan kontrak `/api/stream` tetap memakai `HTTP 206`, `Accept-Ranges`, `Content-Range`, serta `Readable.fromWeb(...).pipe(res)`.
+
+### 13.3 Arsitektur teknis
+
+#### 13.3.1 Kapasitas dan pengambilan data
+
+`MAX_PLAYLIST_TRACKS` menjadi satu sumber kebenaran untuk store, impor Spotify, dan playlist YTM. Antrean tidak lagi dipotong saat memuat koleksi besar. Penyimpanan browser yang penuh tidak menggagalkan sesi putar: `safeStorage` menelan kegagalan penulisan dan mempertahankan keadaan di memori.
+
+Untuk YTM, halaman lanjutan dibaca sampai habis, batas 100 halaman, atau anggaran 25 detik. Setiap permintaan halaman memakai pengaman waktu tersisa, sehingga satu halaman yang menggantung tidak menahan respons. Untuk Spotify, 100 lagu pertama tetap berasal dari embed instan; bila token anonim web tersedia, halaman berikutnya diamambil bertahap hingga batas kapasitas. Bila tidak tersedia atau gagal di tengah jalan, lagu yang sudah terbaca tetap disimpan dan jumlah yang ditampilkan mengikuti data aktual.
+
+#### 13.3.2 Virtualisasi daftar lagu
+
+`useVirtualRows()` mengukur posisi anchor relatif terhadap induk `.dengerin-scroll`, lalu menghitung rentang `start`/`end` dari `scrollTop`, tinggi viewport, tinggi baris, dan overscan 10. Pembaruan dijadwalkan sekali per frame melalui `requestAnimationFrame`; `ResizeObserver` menangani perubahan tinggi kontainer. `TrackTable` memberi ruang kosong setinggi `jumlahBaris × 56 px` dan memosisikan baris yang terlihat dengan `translateY`. Dengan begitu, 1.000 sampai 10.000 lagu menghasilkan jumlah simpul DOM yang kurang lebih konstan. `IntersectionObserver` pada sampul tetap bekerja karena baris yang muncul kembali diamati ulang tanpa menambah resolve ganda.
+
+#### 13.3.3 Filter, sortir, dan seret-lepas
+
+`PlaylistToolbar` dan `playlistFilter` dipakai bersama oleh playlist lokal, playlist impor, lagu disukai, riwayat, dan playlist YTM. Play All, Shuffle, dan konteks baris memakai `visibleTracks`, sehingga urutan yang terdengar sama dengan urutan yang terlihat. Baris tabel menulis payload lagu ke `application/x-dengerin-track`; sidebar membacanya saat lagu dilepaskan ke item playlist dan memberi penanda hijau. Antrean memakai penanda jatuh hijau `#24D065` di atas atau bawah baris sasaran sebelum `reorderQueue()` dijalankan.
+
+#### 13.3.4 Graf Web Audio
+
+```
+audio aktif ───────┐
+                   ├─ Gain per lagu ─ 60 Hz ─ 230 Hz ─ 910 Hz ─ 3,6 kHz ─ 14 kHz ─ Gain utama ─ output
+audio cadangan ────┘
+```
+
+- `AudioContext` dibuat sekali. `resume()` dipanggil saat Play dan Seek, termasuk saat konteks browser dalam keadaan tertunda.
+- Lima `BiquadFilterNode` bertipe `peaking` memakai frekuensi `60 Hz`, `230 Hz`, `910 Hz`, `3,6 kHz`, dan `14 kHz`. Nilai `gain`_FILTER diubah halus dengan `setTargetAtTime()`.
+- `GainNode` utama membawa volume pengguna dikali fades timer tidur. Saat graf tersedia, `HTMLMediaElement.volume` diset 1 agar volume tidak dihitung dua kali; bila Web Audio tidak tersedia, engine memakai volume elemen langsung.
+- Preset: `Flat [0,0,0,0,0]`, `Bass Boost [6,4,0,0,1]`, `Vocal [-2,0,4,3,1]`, `Pop [-1,2,4,2,-1]`, `Rock [4,2,-1,3,4]`, `Lo-Fi [3,2,-1,-3,-5]`, plus `Custom`.
+
+Crossfade memakai elemen cadangan. Saat sisa lagu mencapai durasi crossfade dan ada lagu berikutnya (selain `repeat: 'one'` serta timer akhir lagu), elemen cadangan memuat sumber `/api/stream` lagu berikutnya. Gain lagu lama diturunkan dan gain lagu baru dinaikkan secara linear selama 0–12 detik. Setelah ramp selesai, referensi elemen aktif ditukar dan store maju lewat `advanceForCrossfade()` tanpa menaikkan `seekToken`, sehingga posisi audio tidak di-reset. Perpindahan lagu manual, jeda, seek, atau error pada elemen cadangan membatalkan transisi dan memulihkan gain.
+
+Timer tidur menyimpan `sleepTimerEndAt` dan mode. Mode durasi menurunkan gain utama dalam 8 detik terakhir lalu memanggil `setPlaying(false)`, membersihkan timer, dan memulihkan volume. Mode `Akhir Lagu Ini` menghentikan pemutaran pada `ended` tanpa memanggil `next()`. Hitungan mundur dihitung dari waktu berakhir, bukan dari akumulasi `timeupdate`, sehingga tetap akurat walau lagu dijeda.
+
+### 13.4 Hasil pengujian
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run build` | Lolos; 0 error TypeScript, 0 warning Vite, 118 modul ditransformasi. |
+| Grep `border` di `src/` | 0 temuan. |
+| Grep istilah terlarang di `src/`, `api/`, `server/`, `shared/`, `public/` | 0 temuan. Teks aturan di `DESIGN_RULES.md` tidak termasuk ruang kode yang diperiksa. |
+| Server pengembangan | `/app` mengembalikan 200 dan `/api/browse-categories` mengembalikan 200 pada port uji 4174. Library `youtubei.js` mencatat dua pemberitahuan parser upstream (`TextBadge`, `LiveBadge`) saat kategori dimuat dan membuat kelas JIT sementara; keduanya tidak menggagalkan respons API. |
+| Kontrak streaming | Tidak diubah: URL `/api/stream?id=...&quality=...` masih dipakai, penanganan `Range` dan aliran 206 tetap berada di `server/musicApi.ts`. |
+| QA visual/interaktif | CLI tidak menyediakan browser headless. Pemeriksaan manual disarankan untuk 1.000+ lagu, drag lintas panel, crossfade, EQ, dan timer tidur. |
+
+Langkah manual yang disarankan:
+
+1. Buka playlist dengan 1.000+ lagu, gulir cepat di dalam `.dengerin-scroll`, lalu pakai pencarian dan kelima mode sortir; Play All harus memutar hasil yang terlihat.
+2. Seret satu baris lagu ke item playlist di sidebar; penanda hijau muncul sebelum dilepaskan, lalu lagu masuk ke playlist tujuan.
+3. Seret dua lagu di antrean; garis hijau menunjukkan posisi sebelum atau sesudah baris sasaran.
+4. Aktifkan crossfade 4 detik pada lagu dengan lagu berikutnya; transisi harus berjalan tanpa spinner dan tanpa reset posisi.
+5. Ubah preset EQ dan geser band; suara harus berubah sesuai band. Aktifkan timer 15 menit, lalu `Akhir Lagu Ini`; hitungan mundur tampil di popover dan halaman pengaturan.
+
+### 13.5 Catatan batas
+
+- Halaman lanjutan Spotify bergantung pada token anonim web. Bila tidak tersedia, hasil tetap 100 lagu dari embed dan jumlah yang ditampilkan sesuai data yang berhasil disimpan.
+- Anggaran 25 detik pada YTM dan 18 detik pada Spotify sengaja dipakai agar playlist sangat besar tidak menahan respons awal. Pengambilan berhenti lebih awal bila sumber tidak merespons, tanpa membuang lagu yang sudah terkumpul.
+- Penyimpanan `localStorage` untuk 10.000 lagu dapat melebihi kuota browser tertentu; `safeStorage` mencegah kegagalan penulisan menghentikan pemutaran, tetapi pengalaman penyimpanan tetap bergantung pada kapasitas browser.
+
+## 14. Pembaruan Revisi 10 - Anti-Rate-Limit Gambar, Proxy `/api/img`, dan Sampul Persegi YouTube (29 November 2026)
+
+### 14.1 Ringkasan
+
+Revisi ini menghilangkan HTTP 429 pada pemuatan sampul dan menghapus letterbox hitam pada thumbnail YouTube. Penyebab utamanya adalah rewrite URL `googleusercontent.com` ke `=s800` di `crispArtwork()`: setiap perubahan sufiks ukuran meminta resize dinamis dari Google. Sekarang URL asli dipertahankan, semua lagu dengan `videoId` memakai CDN statis `https://i.ytimg.com/vi/<videoId>/hqdefault.jpg`, dan gambar Google hanya diambil lewat proxy `/api/img` yang membatasi host, menghilangkan header identitas, serta menyimpan hasil di cache LRU. Sampul 4:3 dari `i.ytimg.com` dipangkas otomatis menjadi 1:1 hanya pada lapisan `<img>` di dalam kontainer `overflow-hidden aspect-square`, terpisah dari transform hover kartu.
+
+### 14.2 Daftar file
+
+| File | Perubahan utama |
+| --- | --- |
+| `src/app/lib/artwork.ts` **(baru)** | `safeArtworkUrl(rawUrl, videoId?)`, `youtubeArtwork()`, `videoIdFromArtwork()`, `isSpotifyArtwork()`, `isGoogleArtwork()`, `isYtimgArtwork()`, `proxyImageUrl()`, `squareCropClass()`, dan `artworkFallbackChain()`. Satu pintu masuk kebijakan URL gambar untuk seluruh aplikasi. |
+| `server/musicApi.ts` | `crispArtwork()` tidak lagi menulis `=s800`; `squareArtwork()` memprioritaskan `coverFor(videoId)`; `coverCandidatesFrom()` menyimpan `videoId`; setiap kategori browse dijamin memiliki `coverFallbackUrl` berupa `hqdefault.jpg` yang valid; proxy `/api/img` dengan allowlist host, dedupe `inFlightImages`, cache LRU 250 entri / TTL 12 jam, timeout 6.000 ms, dan header cache eksplisit. |
+| `api/img.ts` **(baru)** | Serverless Function Vercel yang meneruskan `GET /api/img?url=...` ke `handleApiRequest()`. |
+| `src/app/lib/spotify.ts` | `importedTracks()` dan `hydratedTracks()` memakai sampul statis YouTube lebih dulu bila `videoId` tersedia; URL Spotify tetap dipertahankan apa adanya. |
+| `src/app/player/resolveTrack.ts` | Hasil resolve dinormalisasi ke `hqdefault.jpg` sebelum ditulis ke store dan cache sampul. |
+| `src/app/components/Media.tsx` | `Cover` memakai rantai fallback berbasis `artworkFallbackChain()`, menerima prop `videoId`, memasang `referrerPolicy="no-referrer"`, `decoding="async"`, dan `squareCropClass()` pada `<img>`; `TrackRow` serta kartu meneruskan `videoId`. |
+| `src/app/components/RightPanel.tsx` | Banner artis dan sampul `NowPlayingView` memakai `safeArtworkUrl()`; sampul persegi memakai `squareCropClass()`; semua `<img>` dan `Cover` meneruskan `videoId`. |
+| `src/app/components/PlayerBar.tsx` | Cover mini player dan player utama meneruskan `videoId`. |
+| `src/app/pages/SearchPage.tsx` | 36 kartu kategori dibuka bertahap 12 per 250 ms; gambar kategori memakai `safeArtworkUrl()`, `referrerPolicy`, `decoding`, dan `squareCropClass()` terpisah dari rotasi kartu; hasil lagu meneruskan `videoId`. |
+| `src/app/pages/ArtistPage.tsx` | Kartu diskografi meneruskan `videoId` ke `Cover`. |
+| `src/app/pages/CollectionPage.tsx` | Sampul playlist lokal/history memakai `videoId` lagu pertama. |
+| `src/app/pages/YtmPlaylistPage.tsx` | Sampul playlist dan `useArtworkColor()` memakai `videoId` lagu pertama. |
+| `src/app/AppPlayer.tsx`, `src/app/pages/LyricsPage.tsx` | `useArtworkColor()` diberi `videoId` agar warna diambil dari URL yang sama dengan UI. |
+| `src/app/lib/color.ts` | Cache warna memori plus `localStorage` `dengerin-artwork-colors-v1` (maksimal 300 entri), dedupe janji, sampling melalui `safeArtworkUrl()`, dan fallback `#3D4508` tanpa log error. |
+
+### 14.3 Arsitektur teknis
+
+#### 14.3.1 Sumber gambar anti-429
+
+```
+videoId ada ──────────────► i.ytimg.com/vi/<id>/hqdefault.jpg
+URL Spotify (scdn.co) ───► URL asli, tanpa proxy
+URL Google (googleusercontent.com) ─► /api/img?url=<encoded>
+URL lain ─────────────────► URL asli
+```
+
+`crispArtwork()` sekarang hanya membersihkan URL dan tidak lagi mengganti sufiks `=s\d+` / `=w\d+-h\d+` menjadi `=s800`. Hal yang sama berlaku untuk `squareArtwork()`: bila `videoId` valid, fungsi langsung mengembalikan `coverFor(videoId)` tanpa menyentuh foto artis Google. Jalur impor Spotify dan resolve lagu juga dinormalisasi ke URL statis YouTube, sehingga daftar 50+ lagu tidak membuat ratusan permintaan resize ke Google.
+
+#### 14.3.2 Proxy gambar `/api/img`
+
+- Allowlist ketat: `lh3.googleusercontent.com`, `yt3.googleusercontent.com`, `i.ytimg.com`, `i.scdn.co`, `mosaic.scdn.co`. Skema harus `https:`, tanpa userinfo, dan port hanya `443`; sisanya ditolak `400`.
+- Permintaan ke hulu memakai `User-Agent` tetap, `Accept` gambar, dan `referrerPolicy: 'no-referrer'`; header `Referer` dan `Cookie` tidak diteruskan.
+- `AbortSignal.timeout(6000)` membatasi hulu yang menggantung. Status hulu `429`, non-OK, redirect keluar allowlist, atau `Content-Type` bukan gambar menghasilkan `502` bersih.
+- Cache LRU `Map` maksimal 250 entri dengan TTL 12 jam. `inFlightImages` memastikan satu URL yang diminta bersamaan hanya diunduh sekali.
+- Respons sukses: `200`, `Content-Type` dari hulu, `Cache-Control: public, max-age=604800, s-maxage=604800, immutable`, dan `Access-Control-Allow-Origin: *`.
+
+#### 14.3.3 Auto-crop sampul 4:3
+
+`squareCropClass()` hanya mengembalikan `scale-[1.35]` bila hostname URL adalah `i.ytimg.com`. Kelas dipasang pada `<img>` di dalam kontainer `overflow-hidden` berbentuk `aspect-square`, bukan pada kartu atau wrapper yang memakai `hover:scale-*`, sehingga efek hover tidak bertabrakan. Gambar `googleusercontent.com`, `scdn.co`, dan banner artis tidak diskalakan.
+
+#### 14.3.4 Rantai fallback
+
+`Cover` mencoba: URL Google asli → `/api/img?url=...` untuk host Google → URL aman utama (YouTube statis bila ada `videoId`) → `hqdefault.jpg` → `mqdefault.jpg` → fallback eksternal → `hqdefault`/`mqdefault` dari `videoId` fallback. Bila semua gagal, komponen menampilkan placeholder bersih berupa `<DengerinLogo />`; kategori memakai `<MusicNoteIcon />` bila gambar tidak tersedia. Tidak ada ikon gambar rusak bawaan browser.
+
+#### 14.3.5 Kategori bertahap dan warna sampul
+
+`SearchPage` menyimpan `visibleCount` dan menambah 12 kartu setiap 250 ms sampai 36 kategori tampil; hanya kartu yang sudah terbuka yang merender `<img>`, sehingga active load dibatasi. `useArtworkColor()` membaca memori lalu `localStorage`, menyimpan maksimal 300 warna, dan mengambil sampel 1×1 canvas dari `safeArtworkUrl()`. Karena proxy mengirim `Access-Control-Allow-Origin: *`, canvas tidak tercemar dan tidak perlu mengunduh gambar dua kali untuk warna dan tampilan.
+
+### 14.4 Hasil pengujian
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run build` | Lolos; 0 error TypeScript, 0 warning Vite, 119 modul ditransformasi. |
+| Grep `border` di `src/` | 0 temuan. |
+| Grep istilah terlarang di `src/`, `api/`, `server/`, `shared/`, `public/`, `index.html`, `package.json` | 0 temuan. |
+| Guard rute | `<Route path="/app/*" element={<DesktopOnlyGuard />} />` masih ada di `src/App.tsx`. |
+| `/api/img` sukses | `GET /api/img?url=https%3A%2F%2Fi.ytimg.com%2Fvi%2FlB8ASupNtlw%2Fhqdefault.jpg` → `200`, `Content-Type: image/jpeg`, `Cache-Control: public, max-age=604800, s-maxage=604800, immutable`, `Access-Control-Allow-Origin: *`. |
+| `/api/img` allowlist | `example.com` dan `i.ytimg.com.evil.test` → `400 {"error":"Host gambar tidak diizinkan"}`. |
+| `/api/img` hulu gagal | `videoId` tidak valid → `502 {"error":"Gambar tidak tersedia"}`. |
+| `/api/img` foto Google | URL artis `yt3.googleusercontent.com` → `200` dengan header cache yang sama dan `Content-Length: 2832`. |
+| Browse kategori | 36 kategori, `coverUrl` tidak kosong, 36/36 `coverFallbackUrl` cocok dengan pola `https://i.ytimg.com/vi/<11 karakter>/hqdefault.jpg`, dan 36/36 fallback mengembalikan `200`. |
+| Hasil pencarian lagu | Lima lagu pertama `pop indonesia` semuanya memakai `i.ytimg.com/.../hqdefault.jpg`; tidak ada URL `=s800`. |
+| QA headless `/app/search` | 36 gambar kategori, semua `referrerPolicy="no-referrer"` dan `decoding="async"`, 0 gambar rusak, 0 respons HTTP ≥ 400, 0 HTTP 429. |
+| QA headless `/app/category/kpop` | 17 `<img>` aktif, 17/17 memakai `scale=1.35`, 0 gambar rusak, 0 HTTP 429. |
+| QA headless `/app/artist/...` | 13 `<img>`, 13/13 ter-crop 1:1, 0 gambar rusak, 0 HTTP 429. |
+| QA headless `/app/` | 53 `<img>` pada kartu Home, 53/53 ter-crop 1:1, 0 gambar rusak, 0 HTTP 429. |
+| QA playlist 89 lagu | `/app/ytm-playlist/VLPLyBxKXnR4L89zxuxXdrXdWvphJkctdPdi` memuat 89 lagu; 25 baris tervirtualisasi aktif, 25/25 ter-crop, 0 HTTP 429. |
+| QA PlayerBar & sidebar | Setelah menekan Play: footer 1 gambar dan sidebar 4 gambar. Gambar `i.ytimg.com` memakai `scale=1.35`; banner artis lewat `/api/img` memakai `scale=1`. Semua `no-referrer`, `async`, tidak rusak, 0 HTTP 429. |
+| Cache warna | `localStorage['dengerin-artwork-colors-v1']` berisi entri hex valid, 0 error konsol. |
+| Re-verifikasi rantai Google langsung → proxy | Setelah penyesuaian urutan fallback, `/app/search` menampilkan 12 kartu aktif pada langkah pertama, `/app/artist/...` 13/13 ter-crop, dan playlist 89 lagu menampilkan 25 gambar aktif (24 sampul YouTube ter-crop, 1 sampul Google tidak diskalakan). Semua `no-referrer`, `async`, tidak rusak, 0 respons HTTP ≥ 400. |
+
+### 14.5 Catatan batas
+
+- `hqdefault.jpg` adalah sampul statis 4:3; pemangkasan 1:1 dilakukan di browser dengan `object-cover` dan `scale-[1.35]`, bukan dengan meminta ukuran gambar baru dari Google.
+- Host lama `yt3.ggpht.com` sengaja tidak masuk allowlist proxy karena daftar yang diizinkan bersifat eksplisit; URL tersebut tetap dimuat langsung apa adanya.
+- Jumlah `<img>` pada playlist besar lebih kecil dari jumlah lagu karena `TrackTable` memakai windowing; ini sesuai dengan perilaku virtualisasi yang sudah dijelaskan di Revisi 9.
+
+---
+
+## 15. Pembaruan Revisi 11 — Tipografi Desktop, Tooltip Kustom, Panel Sambung Perangkat, dan Pemutaran di Ponsel (29 November 2026)
+
+### 15.1 Ringkasan
+
+Revisi ini menyatukan bahasa visual `/app` dengan keluarga desktop: font `Plus Jakarta Sans`, antialiasing, angka `tabular-nums`, ikon ber-goresan `1.85`, dan tooltip kustom ber-portal yang menggantikan tooltip bawaan browser. Tombol **Sambung perangkat** tidak lagi membuka popover; ia membuka panel kanan mode `connect` untuk memilih output komputer, output ponsel, atau perangkat audio lokal lewat `selectAudioOutput()` / `setSinkId()`. Pengaturan kualitas, crossfade, EQ, dan timer tidur dipindahkan ke `/app/settings`, dengan pintasan timer di menu `...` pemutar. Di sisi lain, rute `/connect` kini menjadi pendamping ponsel yang memasangkan lewat kode enam digit, memutar `/api/stream?id=<videoId>`, dan mengirim perintah putar/jeda/lanjut/sebelum/cari posisi ke komputer. Seluruh `/app/*` tetap berada di dalam `<DesktopOnlyGuard>`; `/connect` sengaja berada di luar guard agar bisa dibuka dari ponsel.
+
+### 15.2 Daftar file
+
+| File | Perubahan utama |
+| --- | --- |
+| `shared/types.ts` | Menambah `SleepTimerMode`, `SLEEP_TIMER_MINUTES`, `ConnectOutputTarget`, `ConnectCommandType`, `ConnectSessionCommand`, `ConnectSessionTrack`, `ConnectSession`, dan `ConnectSessionResponse`. |
+| `server/musicApi.ts` | Konstanta `CONNECT_TTL = 2 jam`, `Map` sesi dalam memori, pembersih kedaluwarsa, normalisasi trek/kode/perintah, serta handler lengkap `GET/POST /api/connect-session`. |
+| `api/connect-session.ts` **(baru)** | Serverless Function Vercel yang meneruskan permintaan ke `handleApiRequest()`. |
+| `src/app/lib/api.ts` | Helper klien `fetchConnectSession()`, `updateConnectSession()`, `sendConnectCommand()`, dan `clearConnectCommand()`. |
+| `src/app/store/playerStore.ts` | `PanelMode = 'info' | 'queue' | 'connect'`, state `connectCode`/`connectHostName`/`connectReceiverName`/`connectOutputTarget`/`connectSinkId`/`connectSinkLabel`, aksi terkait, normalisasi kode enam digit dari penyimpanan, dan state timer tidur. |
+| `src/app/components/Tooltip.tsx` **(baru)** | Tooltip ber-`createPortal(..., document.body)` dengan tunda 250 ms, penempatan `top`/`bottom`/`right`, clamp ke viewport, `aria-describedby`, dan penutupan pada pointer/focus keluar. |
+| `src/app/components/PlayerBar.tsx` | Menghapus popover sambung, memakai `Tooltip` pada seluruh tombol, indikator hijau aktif, menu `...` berisi enam opsi timer dan tautan **Pengaturan Audio & EQ**, serta pill hitung mundur saat timer aktif. |
+| `src/app/components/RightPanel.tsx` | `ConnectView` lengkap: kartu perangkat aktif, kartu output komputer/ponsel, pemilih output audio, QR + kode, status ponsel, panduan, dan footer berupa modal. |
+| `src/app/components/AudioControls.tsx` | Toggle memakai kelas eksak `w-11 h-6 rounded-full p-0.5 flex items-center` dengan thumb `w-5 h-5 rounded-full bg-white transition-transform duration-200`; anchor `#timer` untuk pengaturan dari pemutar. |
+| `src/app/pages/SettingsPage.tsx` | Pengaturan audio lanjutan, crossfade, EQ, dan timer tidur tersatu di satu halaman dengan anchor `#audio`. |
+| `src/app/player/audioEngine.ts` | `applyOutputSink()` memanggil `setSinkId()` bila didukung; output lokal dibisukan ketika target `phone` tanpa menghentikan progres atau lirik. |
+| `src/app/player/AudioBridge.tsx` | Publikasi sesi tiap 1,2 detik, konsumsi perintah ponsel sekali per `id`, sinkronisasi `receiverName`/`outputTarget`, dan `clearConnectCommand()` setelah perintah dipakai. |
+| `src/app/pages/ConnectReceiverPage.tsx` **(baru)** | Halaman ponsel: input kode, polling 1,5 detik saat tersambung, pemutaran `/api/stream`, kontrol transport, dan penyesuaian posisi bila selisih lebih dari 2,5 detik. |
+| `src/App.tsx` | Rute `/connect` ditambahkan sebagai saudara rute `/app/*`, di luar `DesktopOnlyGuard`. |
+| `src/index.css` | `--font-sans: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif`, antialiasing, dan `font-variant-numeric: tabular-nums`. |
+| `index.html` | Memuat Inter dan Plus Jakarta Sans dari Google Fonts. |
+| `src/app/components/AppIcons.tsx` | Ikon Connect, Queue, Mic, Home, Search, Browse, Library, Bluetooth, Phone-Speaker, CheckCircle, PlusCircle, dan Moon diseragamkan dengan `strokeWidth={1.85}`, `strokeLinecap="round"`, `strokeLinejoin="round"`. |
+| `src/config/screenshots.ts`, `src/app/components/TopBar.tsx`, `src/app/pages/SearchPage.tsx`, `src/app/pages/HomePage.tsx`, `src/components/Sidebar.tsx` | Teks tampilan yang sebelumnya menyebut layanan pihak ketiga diganti menjadi Dengerin atau kata umum; identifier, jalur API, dan komentar internal tidak diubah. |
+
+### 15.3 Arsitektur teknis
+
+#### 15.3.1 Tipografi dan ikon
+
+Satu variabel `--font-sans` dipakai seluruh aplikasi. Skala dirapikan ke 11 px untuk eyebrow, 13–14 px untuk label/body padat, 14–16 px untuk body, 22–24 px untuk judul seksi, dan 40–64 px untuk judul utama. Angka pada waktu, posisi, dan hitung mundur memakai `tabular-nums` agar tidak bergeser saat berubah. Semua ikon stroke mengikuti satu pola goresan `1.85` dengan ujung dan sambungan bulat, sehingga ikon panel kanan, footer, dan halaman ponsel terasa satu keluarga.
+
+#### 15.3.2 Tooltip kustom
+
+`Tooltip` membungkus child dalam `<span>` yang memantau `pointerenter`, `pointerleave`, `pointercancel`, `focus`, dan `blur`. Timer 250 ms dibatalkan bila pointer keluar lebih cepat. Konten tooltip dirender di `document.body` memakai `createPortal`, sehingga tidak terpotong oleh kontainer `overflow-hidden` panel atau footer. Posisi dihitung dari `getBoundingClientRect()` dan dikoreksi ulang saat scroll/resize, dengan batas 8 px dari tepi viewport. Kelas tetap:
+
+```
+fixed bg-[#282828] text-white text-[13px] font-medium leading-none
+px-2.5 py-2 rounded-[4px] shadow-[0_8px_24px_rgba(0,0,0,0.65)]
+whitespace-nowrap pointer-events-none select-none z-[70]
+```
+
+Atribut DOM `title="..."` sudah tidak ada lagi di `src/`; kecocokan `title=` yang tersisa hanyalah prop `title` pada komponen `FeatureBento` dan `QuickGrid`, bukan atribut tooltip browser.
+
+#### 15.3.3 Panel sambung perangkat
+
+Klik tombol Connect mengubah `panelMode` menjadi `'connect'`; klik lagi menutupnya. Indikator aktif memakai ikon hijau `#24D065` dan titik `w-1 h-1 rounded-full bg-[#24D065]` tepat di bawah tombol. Panel menampilkan:
+
+1. Kartu komputer dengan nama host dan status output aktif.
+2. Dua kartu output — **Suara di komputer** (Bluetooth/`setSinkId`) dan **Suara di ponsel** — masing-masing dengan centang hijau saat dipilih.
+3. Daftar perangkat `audiooutput` dari `enumerateDevices()`, dengan `ondevicechange` untuk menyegarkan daftar. `selectAudioOutput()` dipanggil hanya bila API tersedia; `setSinkId(deviceId)` diterapkan ke elemen audio dan hasilnya ditulis ke sesi.
+4. QR `qrcode.react` untuk `${origin}/connect?code=XXXXXX`, kode dalam format `XXX XXX`, tautan langsung, serta status `Ponsel tersambung` / `Menunggu ponsel membuka kode`.
+5. Panduan singkat dan footer berisi modal bantuan; tidak ada teks promosi atau klaim komersial.
+
+Saat `outputTarget === 'phone'`, komputer tetap menghitung progres dan menampilkan lirik, tetapi jalur keluarnya dibisukan agar suara tidak terdengar dua kali.
+
+#### 15.3.4 Sesi koneksi dan perintah
+
+Kontrak `ConnectSession` berisi `code`, `hostName`, `receiverName`, `outputTarget`, `track` (`id`, `videoId`, `title`, `artist`, `coverUrl`, `duration`), `isPlaying`, `positionSec`, `updatedAt`, dan `command?`. Sesi disimpan di `Map` dalam memori proses dengan TTL dua jam; `cleanConnectSessions()` menghapus entri kedaluwarsa setiap permintaan. POST membuat sesi baru bila kode tidak ada atau tidak valid, lalu memperbarui field yang dikirim; kode enam digit dihasilkan klien dan divalidasi ulang server. Perintah divalidasi terhadap `play | pause | next | prev | seek`, diberi `id` unik, dihapus dengan `clearCommand: true` setelah dikonsumsi.
+
+Komputer menerbitkan kondisi pemutar tiap 1,2 detik. Ponsel membaca sesi, mengirim `receiverName`, dan mengirim perintah; komputer menerapkan perintah sekali per `id` lalu membersihkannya. Perubahan `outputTarget` dari ponsel langsung tercermin di panel komputer.
+
+#### 15.3.5 Halaman ponsel dan penyelarasan
+
+`/connect` memakai kanvas `#000000` dengan kartu `#121212`, satu kolom `max-w-md`, dan nol `border`. Kode bisa berasal dari query string atau diketik manual. Polling 1,5 detik hanya berjalan saat `connected === true`. Sumber audio adalah `/api/stream?id=<videoId>` dengan `preload="auto"` dan `playsInline`. Bila selisih antara posisi audio lokal dan `positionSec` sesi lebih dari 2,5 detik, posisi diselaraskan ulang; perubahan ini tidak memicu perintah balik. Tombol putar/jeda, lanjut, sebelumnya, dan seek mengirim perintah ke komputer.
+
+#### 15.3.6 Timer tidur dan pengaturan audio
+
+Menu `...` pada PlayerBar memuat **Mati**, **15 Menit**, **30 Menit**, **45 Menit**, **1 Jam**, **Akhir Lagu Ini**, dan tautan **Pengaturan Audio & EQ** yang mengarah ke `/app/settings#audio`. Saat timer aktif, tombol timer menampilkan ikon bulan halus dan hitung mundur ber-`tabular-nums`; klik membuka `/app/settings#timer`. Semua toggle memakai kelas eksak:
+
+```
+/* track */ flex h-6 w-11 shrink-0 items-center rounded-full p-0.5
+/* aktif */ bg-accent        /* nonaktif */ bg-elevated-2
+/* thumb */ h-5 w-5 rounded-full bg-white transition-transform duration-200
+/* geser */ translate-x-5    /* netral */ translate-x-0
+```
+
+Kualitas, crossfade, EQ, dan timer tidur kini hanya dikelola dari halaman pengaturan; panel Connect tidak lagi memuatnya.
+
+### 15.4 Hasil pengujian
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run build` | Lolos; 0 error TypeScript, 0 warning Vite, 121 modul ditransformasi, `✓ built in 1.21s`. |
+| Grep `border` di `src/` | 0 temuan. |
+| Grep istilah terlarang di `src/`, `api/`, `server/`, `shared/`, `index.html` | 0 temuan. |
+| Atribut DOM `title="..."` di `src/` | 0 temuan; 7 kecocokan `title="..."` semuanya prop komponen kustom (`FeatureBento`, `QuickGrid`, `SectionHeader`). |
+| Guard rute | `<Route path="/app/*" element={<DesktopOnlyGuard />} />` masih ada; `/connect` berada di luar guard. |
+| API buat sesi | POST mengembalikan kode 6 digit (`319117`), `GET ?code=319117` mengembalikan kode dan trek yang sama. |
+| API perintah | POST dengan `receiverName: "Ponsel Uji"` dan `command.type: "pause"` tersimpan; status ponsel terbaca dari GET. |
+| Halaman `/connect?code=319117` | `200`; headless Chrome merender header **Dengar dari ponsel**, kode, status, dan `<audio src="/api/stream?id=abc123">`. |
+| QA interaksi CDP `/app/` | Tooltip tidak muncul pada 120 ms, muncul pada 380 ms dengan teks **Hubungkan ke perangkat**, `role="tooltip"`, dan `parentElement === document.body`. |
+| QA panel Connect | Panel terbuka (`aria-expanded="true"`), memuat panduan, kartu output komputer/ponsel, kode, dan titik `absolute -bottom-0.5 w-1 h-1 rounded-full bg-[#24D065]`. |
+| QA menu pemutar | Enam opsi timer dan **Pengaturan Audio & EQ** semuanya hadir; memilih **Akhir Lagu Ini** memunculkan pill **Akhir lagu**. |
+| QA halaman pengaturan | `/app/settings` memuat **Pengaturan**, **Audio Lanjutan**, dan **Timer Tidur**; 3 toggle dengan track `w-11 h-6` dan thumb `w-5 h-5 ... translate-x-0`. |
+| Error runtime | 0 pengecualian dan 0 error konsol selama alur CDP di atas. |
+| QA desktop guard | `/app/` pada jendela headless kecil menampilkan layar guard; dengan `--window-size=1440,900` halaman pemutar beserta kartu Home tampil normal. |
+
+### 15.5 Catatan batas
+
+- Sesi Connect hanya hidup dalam memori proses dan kedaluwarsa setelah dua jam; restart atau redeploy mengosongkan semua ruang. Tidak ada penyimpanan persisten yang ditambahkan.
+- `selectAudioOutput()` dan `setSinkId()` tidak tersedia di semua browser. Bila tidak didukung, pemilih perangkat disembunyikan dan output komputer tetap memakai elemen audio bawaan.
+- Tooltip sengaja hanya mendukung sisi `top`, `bottom`, dan `right`; panel kanan memakai `right` agar tidak keluar dari kontainer.
+- Penyelarasan posisi ponsel bersifat satu arah (komputer → ponsel) bila selisih melebihi 2,5 detik, sehingga seek dari ponsel tidak memicu perintah seek balik.
+- Identifier, jalur API, dan komentar internal yang merujuk pada layanan pihak ketiga sengaja dipertahankan untuk kompatibilitas; teks yang terlihat pengguna memakai Dengerin atau kata umum.
+
+---
+
+## 16. Kesiapan Deploy Vercel dan Repositori GitHub (29 November 2026)
+
+### 16.1 Routing SPA
+
+`vercel.json` memakai satu rewrite untuk semua rute Non-API:
+
+```
+{ "source": "/((?!api/).*)", "destination": "/index.html" }
+```
+
+Dengan pola ini, `/`, `/pembaruan`, `/cara-pasang`, `/app/*`, dan `/connect` tetap merender aplikasi saat di-refresh, sementara seluruh endpoint di `api/` diteruskan ke Serverless Function. Vercel melayani file statis yang ada di `public/` lebih dulu, sehingga favicon, screenshot, dan aset unduhan tidak tertimpa rewrite.
+
+### 16.2 Serverless Functions
+
+Semua berkas di `api/` adalah wrapper tipis yang meneruskan `IncomingMessage`/`ServerResponse` ke `handleApiRequest()` di `server/musicApi.ts`. Tidak ada pengaturan header di `vercel.json`; oleh karena itu `Cache-Control` dan header `206 Range` untuk audio, serta `Cache-Control: public, max-age=604800, s-maxage=604800, immutable` pada proxy gambar, sepenuhnya dikendalikan oleh kode server.
+
+| Endpoint | `maxDuration` |
+| --- | --- |
+| `api/stream.ts` | 30 detik |
+| `api/search.ts` | 30 detik |
+| `api/category.ts` | 30 detik |
+| `api/browse-categories.ts` | 30 detik |
+| `api/ytm-playlist.ts` | 30 detik |
+| `api/import-spotify.ts` | 30 detik |
+| `api/resolve-track.ts` | 30 detik |
+| `api/img.ts` | 15 detik |
+| `api/connect-session.ts` | 15 detik |
+| `api/home.ts` | 15 detik |
+| `api/artist.ts` | 15 detik |
+
+### 16.3 Dependensi dan pengecualian file
+
+- `youtubei.js` berada di `dependencies` bersama `qrcode.react`, `react`, `react-dom`, `react-router-dom`, dan `zustand`, sehingga tersedia saat runtime serverless.
+- `.gitignore` mengecualikan `node_modules/`, `dist/`, `dist-ssr/`, `.vercel/`, `*.local`, `*.log`, `.env`, `.env.*`, dan biner APK di `public/downloads/`. Tidak ada berkas rahasia yang ikut ter-stage.
+
+### 16.4 Hasil verifikasi akhir
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run build` | Lolos; 0 error TypeScript, 0 warning Vite, 121 modul ditransformasi, `✓ built in 1.31s`. |
+| Grep `border` di `src/` | 0 temuan. |
+| Grep istilah terlarang di `src/`, `api/`, `server/`, `shared/`, `public/`, `index.html`, `package.json` | 0 temuan. |
+| `vercel.json` | Valid JSON; rewrite dan 11 entri `maxDuration` terbaca. |
+| Guard rute | `<Route path="/app/*" element={<DesktopOnlyGuard />} />` tetap ada; `/connect` di luar guard. |
+| `git status --short` sebelum commit | Hanya berkas sumber yang terdaftar; `node_modules/` dan `dist/` tidak masuk. |
+
+### 16.5 Repositori GitHub
+
+Repositori publik dibuat dengan GitHub CLI pada akun `mhafizhibrahim`:
+
+```
+gh repo create dengerin-web --public --source=. --remote=origin
+```
+
+- URL: **https://github.com/mhafizhibrahim/dengerin-web**
+- Branch awal: `main`
+- Remote: `origin`
+- Pesan commit awal: `feat: initial release Dengerin Web Player ready for Vercel`
+
+### 16.6 Catatan deploy
+
+Sesi Connect masih disimpan di memori proses dengan TTL dua jam. Pada deployment serverless multi-instance, ruang sambung tidak otomatis bersama lintas instance; untuk produksi skala besar, `connectSessions` perlu dipindahkan ke penyimpanan KV/Redis dengan TTL yang sama. Hal ini tidak memengaruhi pemutaran lokal maupun rute lain.
+

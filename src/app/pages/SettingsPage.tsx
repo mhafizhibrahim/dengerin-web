@@ -1,0 +1,204 @@
+import { useEffect, useRef, useState } from 'react'
+import { useLocation } from 'react-router-dom'
+import type { AudioQuality } from '../../../shared/types'
+import { qualityDetails } from '../lib/format'
+import { usePlayerStore, type CollectionBackup } from '../store/playerStore'
+import { CheckIcon, DownloadIcon, ImportIcon, TrashIcon } from '../components/AppIcons'
+import AudioControls from '../components/AudioControls'
+
+const OPTIONS: Array<{ id: AudioQuality; title: string; extra: string }> = [
+  { id: 'standard', title: 'Standar Stabil (~3–4 MB/lagu)', extra: 'Jernih dan aman untuk koneksi stabil.' },
+  { id: 'saver', title: 'Hemat Data (~1,8 MB/lagu)', extra: 'Paling ringan untuk kuota terbatas.' },
+]
+
+export default function SettingsPage() {
+  const quality = usePlayerStore((state) => state.quality)
+  const setQuality = usePlayerStore((state) => state.setQuality)
+  const preResolve = usePlayerStore((state) => state.preResolve)
+  const setPreResolve = usePlayerStore((state) => state.setPreResolve)
+  const historyCount = usePlayerStore((state) => state.history.length)
+  const clearHistory = usePlayerStore((state) => state.clearHistory)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const [message, setMessage] = useState('')
+  const location = useLocation()
+
+  useEffect(() => {
+    const id = location.hash.slice(1)
+    if (!id) return
+    const target = document.getElementById(id)
+    if (!target) return
+    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const timer = window.setTimeout(() => {
+      target.scrollIntoView({ behavior: reduced ? 'auto' : 'smooth', block: 'start' })
+    }, 80)
+    return () => window.clearTimeout(timer)
+  }, [location.hash])
+
+  const exportBackup = () => {
+    const state = usePlayerStore.getState()
+    const backup: CollectionBackup = {
+      liked: state.liked,
+      playlists: state.playlists,
+      history: state.history,
+      following: state.following,
+      spotifyCache: state.spotifyCache ?? {},
+    }
+    const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `dengerin-backup-${new Date().toISOString().slice(0, 10)}.json`
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    setMessage('Backup koleksi berhasil disimpan.')
+  }
+
+  const importBackup = async (file: File | undefined) => {
+    if (!file) return
+    try {
+      const parsed = JSON.parse(await file.text()) as Partial<CollectionBackup>
+      if (!Array.isArray(parsed.liked) || !Array.isArray(parsed.playlists)) {
+        throw new Error('Format backup tidak dikenali')
+      }
+      usePlayerStore.getState().importBackup(parsed as CollectionBackup)
+      setMessage('Koleksi dari backup berhasil dipulihkan.')
+    } catch {
+      setMessage('Backup tidak dapat dibaca. Gunakan berkas JSON dari Dengerin.')
+    }
+  }
+
+  return (
+    <div className="mx-auto max-w-3xl px-6 pb-12 pt-8">
+      <p className="dengerin-text-eyebrow text-muted">Player</p>
+      <h1 className="dengerin-text-display mt-1">Pengaturan</h1>
+
+      <section className="mt-7">
+        <h2 className="text-xl font-bold tracking-[-0.03em]">Kualitas Audio Desktop</h2>
+        <p className="mt-1 text-sm text-secondary">Pilih aliran audio yang paling nyaman untuk perangkatmu.</p>
+        <div className="mt-4 grid gap-3 md:grid-cols-2">
+          {OPTIONS.map((option) => {
+            const details = qualityDetails(option.id)
+            const selected = quality === option.id
+            return (
+              <button
+                key={option.id}
+                type="button"
+                onClick={() => setQuality(option.id)}
+                className={`relative rounded-2xl p-5 text-left transition-colors duration-200 ${
+                  selected ? 'bg-elevated' : 'bg-panel hover:bg-elevated'
+                }`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h3 className="text-base font-extrabold">{option.title}</h3>
+                    <p className="mt-2 text-sm font-bold text-accent">{details.size}</p>
+                  </div>
+                  {selected && (
+                    <span className="flex h-6 w-6 items-center justify-center rounded-full bg-accent text-canvas">
+                      <CheckIcon className="h-3.5 w-3.5" />
+                    </span>
+                  )}
+                </div>
+                <p className="mt-3 text-xs leading-relaxed text-secondary">{option.extra}</p>
+                <p className="mt-3 text-[11px] text-muted">Codec {details.codec} • audio-only</p>
+              </button>
+            )
+          })}
+        </div>
+      </section>
+
+      <section id="audio" className="mt-7 scroll-mt-24">
+        <h2 className="dengerin-text-section">Audio Lanjutan</h2>
+        <p className="mt-1 text-sm text-secondary">Crossfade, equalizer, dan timer tidur mengikuti pemutar desktop.</p>
+        <div className="mt-4">
+          <AudioControls />
+        </div>
+      </section>
+
+      <section className="mt-7 rounded-2xl bg-panel p-5">
+        <div className="flex items-start justify-between gap-5">
+          <div>
+            <h2 className="text-base font-extrabold">Pre-resolve Lagu Berikutnya</h2>
+            <p className="mt-2 text-sm leading-relaxed text-secondary">
+              Siapkan tautan audio lagu berikutnya 15 detik sebelum selesai. Hanya metadata yang disiapkan, tanpa mengunduh audio lebih awal.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={preResolve}
+            aria-label="Pre-resolve lagu berikutnya"
+            onClick={() => setPreResolve(!preResolve)}
+            className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 ${
+              preResolve ? 'bg-accent' : 'bg-elevated-2'
+            }`}
+          >
+            <span
+              className={`h-5 w-5 rounded-full bg-white transition-transform duration-200 ease-soft ${
+                preResolve ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
+        </div>
+      </section>
+
+      <section className="mt-7 rounded-2xl bg-panel p-5">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div>
+            <h2 className="text-base font-extrabold">Riwayat Lokal</h2>
+            <p className="mt-2 text-sm text-secondary">{historyCount} lagu tersimpan di perangkat ini.</p>
+          </div>
+          <button
+            type="button"
+            onClick={clearHistory}
+            disabled={historyCount === 0}
+            className="flex items-center gap-2 rounded-full bg-elevated px-4 py-2.5 text-xs font-bold text-secondary transition-colors duration-200 hover:bg-hover hover:text-ink disabled:opacity-50"
+          >
+            <TrashIcon className="h-4 w-4" />
+            Bersihkan riwayat
+          </button>
+        </div>
+      </section>
+
+      <section className="mt-7 rounded-2xl bg-panel p-5">
+        <h2 className="text-base font-extrabold">Cadangkan Koleksi</h2>
+        <p className="mt-2 text-sm leading-relaxed text-secondary">
+          Simpan atau pulihkan Lagu Disukai, playlist lokal, playlist impor, riwayat, dan artis yang diikuti dalam satu berkas JSON.
+        </p>
+        <div className="mt-4 flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={exportBackup}
+            className="flex items-center gap-2 rounded-full bg-ink px-4 py-2.5 text-xs font-bold text-canvas transition-transform duration-200 hover:scale-[1.02]"
+          >
+            <DownloadIcon className="h-4 w-4" />
+            Ekspor backup
+          </button>
+          <button
+            type="button"
+            onClick={() => fileRef.current?.click()}
+            className="flex items-center gap-2 rounded-full bg-elevated px-4 py-2.5 text-xs font-bold text-secondary transition-colors duration-200 hover:bg-hover hover:text-ink"
+          >
+            <ImportIcon className="h-4 w-4" />
+            Impor backup
+          </button>
+          <input
+            ref={fileRef}
+            type="file"
+            accept="application/json,.json"
+            aria-label="Berkas backup JSON"
+            className="hidden"
+            onChange={(event) => {
+              void importBackup(event.target.files?.[0])
+              event.target.value = ''
+            }}
+          />
+        </div>
+        {message && <p className="mt-3 text-xs font-semibold text-accent">{message}</p>}
+      </section>
+
+      <p className="mt-8 text-xs leading-relaxed text-muted">
+        Lagu Disukai, playlist, riwayat, volume, dan kualitas disimpan di browser. Susunan ini siap disambungkan ke akun saat layanan akun tersedia.
+      </p>
+    </div>
+  )
+}

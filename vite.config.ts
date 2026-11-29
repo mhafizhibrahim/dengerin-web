@@ -1,0 +1,18 @@
+import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
+import tailwindcss from '@tailwindcss/vite'
+import { createApiMiddleware } from './server/musicApi'
+
+const api = {
+  name: 'dengerin-api',
+  configureServer(server: { middlewares: { use: (fn: ReturnType<typeof createApiMiddleware>) => void } }) {
+    server.middlewares.use(createApiMiddleware())
+  },
+  configurePreviewServer(server: { middlewares: { use: (fn: ReturnType<typeof createApiMiddleware>) => void } }) {
+    server.middlewares.use(createApiMiddleware())
+  },
+}
+
+export default defineConfig({
+  plugins: [react(), tailwindcss(), api],
+})

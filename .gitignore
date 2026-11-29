@@ -1,0 +1,12 @@
+node_modules
+dist
+dist-ssr
+.vercel/
+*.local
+*.log
+.DS_Store
+.env
+.env.*
+
+# Biner APK tidak disimpan di repo; produksi memakai aset GitHub Releases.
+public/downloads/*.apk

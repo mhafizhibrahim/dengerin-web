@@ -1,0 +1,118 @@
+import { useEffect } from 'react'
+import { Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { useArtworkColor } from './lib/color'
+import AudioBridge from './player/AudioBridge'
+import { selectCurrentTrack, usePlayerStore } from './store/playerStore'
+import ContextMenuLayer from './components/ContextMenu'
+import PlayerBar from './components/PlayerBar'
+import RightPanel from './components/RightPanel'
+import Sidebar from './components/Sidebar'
+import TopBar from './components/TopBar'
+import ArtistPage from './pages/ArtistPage'
+import CategoryPage from './pages/CategoryPage'
+import CollectionPage from './pages/CollectionPage'
+import HomePage from './pages/HomePage'
+import LyricsPage from './pages/LyricsPage'
+import SearchPage from './pages/SearchPage'
+import SettingsPage from './pages/SettingsPage'
+import YtmPlaylistPage from './pages/YtmPlaylistPage'
+import './app.css'
+
+export default function AppPlayer() {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const panelOpen = usePlayerStore((state) => state.panelOpen)
+  const track = usePlayerStore(selectCurrentTrack)
+  const gradient = useArtworkColor(track?.coverUrl || track?.thumbnail, track?.videoId)
+
+  useEffect(() => {
+    const root = document.documentElement
+    const body = document.body
+    const previous = {
+      rootOverflow: root.style.overflow,
+      rootHeight: root.style.height,
+      bodyOverflow: body.style.overflow,
+      bodyHeight: body.style.height,
+    }
+    root.style.overflow = 'clip'
+    root.style.height = '100%'
+    body.style.overflow = 'clip'
+    body.style.height = '100%'
+    window.scrollTo(0, 0)
+    return () => {
+      root.style.overflow = previous.rootOverflow
+      root.style.height = previous.rootHeight
+      body.style.overflow = previous.bodyOverflow
+      body.style.height = previous.bodyHeight
+    }
+  }, [])
+
+  useEffect(() => {
+    const openLyrics = () => {
+      if (location.pathname !== '/app/lyrics') navigate('/app/lyrics')
+    }
+    window.addEventListener('dengerin:open-lyrics', openLyrics)
+    return () => window.removeEventListener('dengerin:open-lyrics', openLyrics)
+  }, [location.pathname, navigate])
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return
+      const target = event.target as HTMLElement | null
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
+        event.preventDefault()
+        target.blur()
+        return
+      }
+
+      if (document.querySelector('[data-overlay="true"]')) return
+
+      if (location.pathname !== '/app') {
+        event.preventDefault()
+        const idx = window.history.state?.idx
+        if (typeof idx === 'number' && idx > 0) navigate(-1)
+        else navigate('/app')
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [location.pathname, navigate])
+
+  return (
+    <div data-dengerin-shell className="fixed inset-0 h-dvh w-screen select-none flex flex-col overflow-clip bg-black">
+      <AudioBridge />
+      <ContextMenuLayer />
+      <TopBar />
+
+      <div className="flex min-h-0 flex-1 gap-2 overflow-clip px-2">
+        <Sidebar />
+
+        <main className="dengerin-scroll relative min-w-0 flex-1 overflow-y-auto rounded-lg bg-[#121212]">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-0 top-0 h-72 opacity-25 transition-colors duration-700"
+            style={{ background: `linear-gradient(180deg, ${gradient} 0%, rgba(18,18,18,0) 100%)` }}
+          />
+          <div className="relative">
+            <Routes>
+              <Route index element={<HomePage />} />
+              <Route path="search" element={<SearchPage />} />
+              <Route path="category/:id" element={<CategoryPage />} />
+              <Route path="lyrics" element={<LyricsPage />} />
+              <Route path="liked" element={<CollectionPage variant="liked" />} />
+              <Route path="playlist/:id" element={<CollectionPage />} />
+              <Route path="ytm-playlist/:id" element={<YtmPlaylistPage />} />
+              <Route path="artist/:id" element={<ArtistPage />} />
+              <Route path="settings" element={<SettingsPage />} />
+              <Route path="*" element={<HomePage />} />
+            </Routes>
+          </div>
+        </main>
+
+        {panelOpen && <RightPanel />}
+      </div>
+
+      <PlayerBar />
+    </div>
+  )
+}

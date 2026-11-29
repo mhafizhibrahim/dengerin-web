@@ -1,0 +1,804 @@
+import { create } from 'zustand'
+import { createJSONStorage, persist, type PersistStorage } from 'zustand/middleware'
+import type {
+  ApiTrack as Track,
+  AudioQuality,
+  ConnectOutputTarget,
+  EqBands,
+  EqPreset,
+  SleepTimerMode,
+  YtmPlaylistResponse,
+} from '../../../shared/types'
+import {
+  EQ_PRESETS,
+  MAX_PLAYLIST_TRACKS,
+  SLEEP_TIMER_MINUTES,
+} from '../../../shared/types'
+import { coverCacheKey, dedupeByIdentity, trackIdentity } from '../lib/trackKey'
+
+export type PanelMode = 'info' | 'queue' | 'connect'
+export type RepeatMode = 'off' | 'all' | 'one'
+
+export interface LocalPlaylist {
+  id: string
+  name: string
+  tracks: Track[]
+  createdAt: number
+  source?: 'local' | 'spotify_import' | 'ytm'
+  spotifyId?: string
+  ytmPlaylistId?: string
+  description?: string
+  coverUrl?: string
+  pinned?: boolean
+}
+
+export interface CollectionBackup {
+  liked: Track[]
+  playlists: LocalPlaylist[]
+  history: Track[]
+  following: string[]
+  spotifyCache: Record<string, string>
+  coverCache?: Record<string, string>
+  playlistCovers?: Record<string, string>
+}
+
+export interface PlaybackContext {
+  name: string
+  path: string
+}
+
+interface PlayerState {
+  queue: Track[]
+  index: number
+  isPlaying: boolean
+  isLoading: boolean
+  currentTime: number
+  resumeTime: number
+  duration: number
+  bufferedRatio: number
+  seekToken: number
+  volume: number
+  muted: boolean
+  shuffle: boolean
+  repeat: RepeatMode
+  quality: AudioQuality
+  preResolve: boolean
+  crossfadeEnabled: boolean
+  crossfadeSeconds: number
+  eqEnabled: boolean
+  eqPreset: EqPreset
+  eqBands: EqBands
+  sleepTimerMode: SleepTimerMode
+  sleepTimerEndAt: number | null
+  connectCode: string
+  connectHostName: string
+  connectReceiverName: string | null
+  connectOutputTarget: ConnectOutputTarget
+  connectSinkId: string
+  connectSinkLabel: string
+  panelMode: PanelMode
+  panelOpen: boolean
+  sidebarCollapsed: boolean
+  liked: Track[]
+  following: string[]
+  playlists: LocalPlaylist[]
+  history: Track[]
+  spotifyCache: Record<string, string>
+  coverCache: Record<string, string>
+  playlistCovers: Record<string, string>
+  contextName: string
+  contextPath: string
+  resumePending: boolean
+
+  playTrack: (track: Track, context?: Track[], playbackContext?: PlaybackContext) => void
+  playQueue: (tracks: Track[], index?: number, playbackContext?: PlaybackContext) => void
+  togglePlay: () => void
+  setPlaying: (value: boolean) => void
+  next: (auto?: boolean) => void
+  previous: () => void
+  seek: (seconds: number) => void
+  setCurrentTime: (seconds: number) => void
+  setResumeTime: (seconds: number) => void
+  clearResumePending: () => void
+  setDuration: (seconds: number) => void
+  setBufferedRatio: (ratio: number) => void
+  setLoading: (value: boolean) => void
+  setVolume: (value: number) => void
+  toggleMute: () => void
+  cycleRepeat: () => void
+  toggleShuffle: () => void
+  setPanel: (mode: PanelMode, open?: boolean) => void
+  closePanel: () => void
+  togglePanel: () => void
+  setSidebarCollapsed: (value: boolean) => void
+  toggleLike: (track: Track) => void
+  toggleFollow: (id: string) => void
+  createPlaylist: (name?: string) => string
+  addImportedPlaylist: (playlist: LocalPlaylist) => void
+  /** Simpan playlist YTM ke koleksi; mengembalikan false bila sudah tersimpan. */
+  saveYtmPlaylist: (playlist: YtmPlaylistResponse) => boolean
+  renamePlaylist: (id: string, name: string) => void
+  togglePinPlaylist: (id: string) => void
+  deletePlaylist: (id: string) => void
+  addToPlaylist: (id: string, track: Track) => void
+  removeFromPlaylist: (id: string, trackId: string) => void
+  addToQueue: (track: Track) => void
+  removeFromQueue: (index: number) => void
+  reorderQueue: (from: number, to: number) => void
+  /** Ganti lagu aktif setelah crossfade tanpa membatalkan posisi audio baru. */
+  advanceForCrossfade: (seconds: number) => void
+  recordHistory: (track: Track) => void
+  clearHistory: () => void
+  setResolvedVideoId: (key: string, videoId: string) => void
+  applyResolvedVideo: (trackId: string, videoId: string, thumbnail?: string) => void
+  setCoverCache: (key: string, coverUrl: string) => void
+  importBackup: (backup: CollectionBackup) => void
+  setQuality: (value: AudioQuality) => void
+  setPreResolve: (value: boolean) => void
+  setCrossfadeEnabled: (value: boolean) => void
+  setCrossfade: (seconds: number) => void
+  setEqEnabled: (value: boolean) => void
+  setEqPreset: (preset: EqPreset) => void
+  setEqBand: (index: number, db: number) => void
+  setSleepTimer: (mode: SleepTimerMode) => void
+  clearSleepTimer: () => void
+  setConnectReceiverName: (name: string | null) => void
+  setConnectOutputTarget: (target: ConnectOutputTarget) => void
+  setConnectSink: (deviceId: string, label: string) => void
+}
+
+function pushHistory(history: Track[], track: Track): Track[] {
+  const key = trackIdentity(track)
+  const existing = history.find((item) => trackIdentity(item) === key)
+  const merged: Track = existing
+    ? {
+        ...existing,
+        ...track,
+        thumbnail: track.thumbnail || existing.thumbnail,
+        coverUrl: track.coverUrl || existing.coverUrl,
+        videoId: track.videoId || existing.videoId,
+      }
+    : track
+  return [merged, ...history.filter((item) => trackIdentity(item) !== key)].slice(0, 50)
+}
+
+function dedupePlaylists(playlists: LocalPlaylist[]): LocalPlaylist[] {
+  const seenIds = new Set<string>()
+  const seenSpotify = new Set<string>()
+  const seenYtm = new Set<string>()
+  return playlists.filter((playlist) => {
+    if (seenIds.has(playlist.id)) return false
+    seenIds.add(playlist.id)
+    if (playlist.spotifyId) {
+      if (seenSpotify.has(playlist.spotifyId)) return false
+      seenSpotify.add(playlist.spotifyId)
+    }
+    if (playlist.ytmPlaylistId) {
+      if (seenYtm.has(playlist.ytmPlaylistId)) return false
+      seenYtm.add(playlist.ytmPlaylistId)
+    }
+    return true
+  })
+}
+
+function normalizeRecord(value: unknown): Record<string, string> {
+  if (!value || typeof value !== 'object') return {}
+  const result: Record<string, string> = {}
+  for (const [key, item] of Object.entries(value)) {
+    if (typeof item === 'string' && item) result[key] = item
+  }
+  return result
+}
+
+function makeId(prefix: string): string {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
+}
+
+function makeConnectCode(): string {
+  return String(100000 + Math.floor(Math.random() * 900000))
+}
+
+function clampTime(seconds: unknown): number {
+  return typeof seconds === 'number' && Number.isFinite(seconds) ? Math.max(0, seconds) : 0
+}
+
+function clampIndex(index: unknown, length: number): number {
+  if (length <= 0) return 0
+  const value = typeof index === 'number' && Number.isFinite(index) ? Math.round(index) : 0
+  return Math.max(0, Math.min(value, length - 1))
+}
+
+function normalizeQueueTracks(value: unknown): Track[] {
+  const tracks = Array.isArray(value) ? value.filter((item): item is Track => Boolean(item && typeof item === 'object' && 'id' in item)) : []
+  return tracks.slice(0, MAX_PLAYLIST_TRACKS)
+}
+
+function capTracks(tracks: Track[]): Track[] {
+  return tracks.length > MAX_PLAYLIST_TRACKS ? tracks.slice(0, MAX_PLAYLIST_TRACKS) : tracks
+}
+
+function clampDb(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value)
+    ? Math.max(-12, Math.min(12, Math.round(value)))
+    : 0
+}
+
+function normalizeEqBands(value: unknown): EqBands {
+  const source = Array.isArray(value) ? value : EQ_PRESETS.flat
+  return [clampDb(source[0]), clampDb(source[1]), clampDb(source[2]), clampDb(source[3]), clampDb(source[4])]
+}
+
+function isEqPreset(value: unknown): value is EqPreset {
+  return value === 'flat' || value === 'bass_boost' || value === 'vocal'
+    || value === 'pop' || value === 'rock' || value === 'lofi' || value === 'custom'
+}
+
+function isSleepMode(value: unknown): value is SleepTimerMode {
+  return value === 'off' || value === '15m' || value === '30m'
+    || value === '45m' || value === '60m' || value === 'end_of_track'
+}
+
+function normalizeSleep(modeValue: unknown, endValue: unknown): { mode: SleepTimerMode; endAt: number | null } {
+  const mode = isSleepMode(modeValue) ? modeValue : 'off'
+  if (mode === 'off' || mode === 'end_of_track') return { mode, endAt: null }
+  const endAt = typeof endValue === 'number' && Number.isFinite(endValue) && endValue > Date.now()
+    ? endValue
+    : null
+  return endAt ? { mode, endAt } : { mode: 'off', endAt: null }
+}
+
+function normalizeAudioSettings(state: Partial<PlayerState>): Partial<PlayerState> {
+  const sleep = normalizeSleep(state.sleepTimerMode, state.sleepTimerEndAt)
+  return {
+    crossfadeEnabled: typeof state.crossfadeEnabled === 'boolean' ? state.crossfadeEnabled : false,
+    crossfadeSeconds: Number.isFinite(state.crossfadeSeconds)
+      ? Math.max(0, Math.min(12, Math.round(state.crossfadeSeconds as number)))
+      : 0,
+    eqEnabled: typeof state.eqEnabled === 'boolean' ? state.eqEnabled : false,
+    eqPreset: isEqPreset(state.eqPreset) ? state.eqPreset : 'flat',
+    eqBands: normalizeEqBands(state.eqBands),
+    sleepTimerMode: sleep.mode,
+    sleepTimerEndAt: sleep.endAt,
+  }
+}
+
+function normalizeConnectSettings(state: Partial<PlayerState>): Partial<PlayerState> {
+  const code = typeof state.connectCode === 'string' && /^\d{6}$/.test(state.connectCode)
+    ? state.connectCode
+    : makeConnectCode()
+  return {
+    connectCode: code,
+    connectHostName: 'Dengerin Desktop',
+    connectReceiverName: null,
+    connectOutputTarget: state.connectOutputTarget === 'phone' ? 'phone' : 'host',
+    connectSinkId: typeof state.connectSinkId === 'string' ? state.connectSinkId : '',
+    connectSinkLabel: typeof state.connectSinkLabel === 'string' ? state.connectSinkLabel : '',
+  }
+}
+
+/** Koleksi sangat besar tetap bisa dipakai walau penyimpanan browser penuh. */
+function createSafeStorage<T>(): PersistStorage<T> {
+  const storage = createJSONStorage<T>(() => localStorage)
+  return {
+    getItem: (name) => {
+      try {
+        return storage?.getItem(name) ?? null
+      } catch {
+        return null
+      }
+    },
+    setItem: (name, value) => {
+      try {
+        storage?.setItem(name, value)
+      } catch {
+        // Kapasitas penyimpanan habis: sesi putar tetap berjalan di memori.
+      }
+    },
+    removeItem: (name) => {
+      try {
+        storage?.removeItem(name)
+      } catch {
+        // Penyimpanan tidak tersedia; tidak ada yang perlu dibersihkan.
+      }
+    },
+  }
+}
+
+export const usePlayerStore = create<PlayerState>()(
+  persist(
+    (set, get) => ({
+      queue: [],
+      index: 0,
+      isPlaying: false,
+      isLoading: false,
+      currentTime: 0,
+      resumeTime: 0,
+      duration: 0,
+      bufferedRatio: 0,
+      seekToken: 0,
+      volume: 0.72,
+      muted: false,
+      shuffle: false,
+      repeat: 'off',
+      quality: 'standard',
+      preResolve: true,
+      crossfadeEnabled: false,
+      crossfadeSeconds: 0,
+      eqEnabled: false,
+      eqPreset: 'flat',
+      eqBands: [...EQ_PRESETS.flat],
+      sleepTimerMode: 'off',
+      sleepTimerEndAt: null,
+      connectCode: makeConnectCode(),
+      connectHostName: 'Dengerin Desktop',
+      connectReceiverName: null,
+      connectOutputTarget: 'host',
+      connectSinkId: '',
+      connectSinkLabel: '',
+      panelMode: 'info',
+      panelOpen: true,
+      sidebarCollapsed: false,
+      liked: [],
+      following: [],
+      playlists: [],
+      history: [],
+      spotifyCache: {},
+      coverCache: {},
+      playlistCovers: {},
+      contextName: '',
+      contextPath: '',
+      resumePending: false,
+
+      playTrack: (track, context, playbackContext) => {
+        const source = capTracks(context?.length ? context : [track])
+        const found = source.findIndex((item) => item.id === track.id)
+        const index = found >= 0 ? found : 0
+        const queue = found >= 0 ? source : [track, ...source]
+        const current = get()
+        const alreadyPlaying = current.isPlaying && current.queue[current.index]?.id === queue[index]?.id
+        set((state) => ({
+          queue,
+          index,
+          currentTime: 0,
+          resumeTime: 0,
+          resumePending: false,
+          bufferedRatio: 0,
+          seekToken: state.seekToken + 1,
+          isPlaying: true,
+          isLoading: alreadyPlaying ? state.isLoading : true,
+          duration: queue[index]?.duration ?? track.duration ?? 0,
+          contextName: playbackContext?.name ?? state.contextName,
+          contextPath: playbackContext?.path ?? state.contextPath,
+        }))
+      },
+
+      playQueue: (tracks, index = 0, playbackContext) => {
+        if (!tracks.length) return
+        const capped = capTracks(tracks)
+        const safeIndex = Math.max(0, Math.min(index, capped.length - 1))
+        const current = get()
+        const alreadyPlaying = current.isPlaying && current.queue[current.index]?.id === capped[safeIndex]?.id
+        set((state) => ({
+          queue: capped,
+          index: safeIndex,
+          currentTime: 0,
+          resumeTime: 0,
+          resumePending: false,
+          bufferedRatio: 0,
+          seekToken: state.seekToken + 1,
+          isPlaying: true,
+          isLoading: alreadyPlaying ? state.isLoading : true,
+          duration: capped[safeIndex]?.duration ?? 0,
+          contextName: playbackContext?.name ?? state.contextName,
+          contextPath: playbackContext?.path ?? state.contextPath,
+        }))
+      },
+
+      togglePlay: () => set((state) => ({ isPlaying: !state.isPlaying })),
+      setPlaying: (value) => set({ isPlaying: value }),
+
+      next: (auto = false) => {
+        const state = get()
+        if (!state.queue.length) return
+        if (auto && state.repeat === 'one') {
+          set((current) => ({
+            currentTime: 0,
+            resumeTime: 0,
+            resumePending: false,
+            bufferedRatio: 0,
+            seekToken: current.seekToken + 1,
+            isPlaying: true,
+            isLoading: true,
+          }))
+          return
+        }
+        const nextIndex = state.index + 1
+        if (nextIndex >= state.queue.length) {
+          if (state.repeat === 'all') {
+            get().playQueue(state.queue, 0)
+          } else {
+            set({ isPlaying: false, currentTime: 0, resumeTime: 0, resumePending: false, bufferedRatio: 0 })
+          }
+          return
+        }
+        get().playQueue(state.queue, nextIndex)
+      },
+
+      previous: () => {
+        const state = get()
+        if (!state.queue.length) return
+        if (state.currentTime > 3) {
+          state.seek(0)
+          return
+        }
+        const index = state.index > 0 ? state.index - 1 : state.repeat === 'all' ? state.queue.length - 1 : 0
+        if (index === state.index) {
+          state.seek(0)
+          return
+        }
+        get().playQueue(state.queue, index)
+      },
+
+      seek: (seconds) => set((state) => {
+        const currentTime = clampTime(seconds)
+        return {
+          currentTime,
+          resumeTime: currentTime,
+          seekToken: state.seekToken + 1,
+        }
+      }),
+      setCurrentTime: (seconds) => set({ currentTime: clampTime(seconds) }),
+      setResumeTime: (seconds) => set({ resumeTime: clampTime(seconds) }),
+      clearResumePending: () => set({ resumePending: false }),
+      setDuration: (seconds) => set({ duration: clampTime(seconds) }),
+      setBufferedRatio: (ratio) => set({
+        bufferedRatio: Number.isFinite(ratio) ? Math.max(0, Math.min(1, ratio)) : 0,
+      }),
+      setLoading: (value) => set({ isLoading: value }),
+
+      setVolume: (value) => {
+        const volume = Math.max(0, Math.min(1, value))
+        set({ volume, muted: volume === 0 ? true : false })
+      },
+      toggleMute: () => set((state) => ({ muted: !state.muted })),
+      cycleRepeat: () => set((state) => ({
+        repeat: state.repeat === 'off' ? 'all' : state.repeat === 'all' ? 'one' : 'off',
+      })),
+      toggleShuffle: () => set((state) => ({ shuffle: !state.shuffle })),
+
+      setPanel: (mode, open = true) => set({ panelMode: mode, panelOpen: open }),
+      closePanel: () => set({ panelOpen: false }),
+      togglePanel: () => set((state) => ({ panelOpen: !state.panelOpen })),
+      setSidebarCollapsed: (value) => set({ sidebarCollapsed: value }),
+
+      toggleLike: (track) => set((state) => {
+        const exists = state.liked.some((item) => item.id === track.id)
+        return {
+          liked: exists ? state.liked.filter((item) => item.id !== track.id) : [track, ...state.liked],
+        }
+      }),
+
+      toggleFollow: (id) => set((state) => ({
+        following: state.following.includes(id)
+          ? state.following.filter((item) => item !== id)
+          : [id, ...state.following],
+      })),
+
+      createPlaylist: (name) => {
+        const id = makeId('pl')
+        set((state) => ({
+          playlists: [
+            {
+              id,
+              name: name?.trim() || `Playlist Baru ${state.playlists.length + 1}`,
+              tracks: [],
+              createdAt: Date.now(),
+            },
+            ...state.playlists,
+          ],
+        }))
+        return id
+      },
+
+      addImportedPlaylist: (playlist) => set((state) => ({
+        playlists: dedupePlaylists([{ ...playlist, tracks: capTracks(playlist.tracks) }, ...state.playlists]),
+        playlistCovers: {
+          ...(state.playlistCovers ?? {}),
+          [playlist.spotifyId || playlist.id]: playlist.coverUrl || '',
+        },
+      })),
+
+      saveYtmPlaylist: (playlist) => {
+        const state = get()
+        const id = `ytm-${playlist.playlistId}`
+        if (state.playlists.some((item) => item.ytmPlaylistId === playlist.playlistId || item.id === id)) return false
+        const tracks: Track[] = capTracks(playlist.tracks.map((track) => ({
+          id: track.videoId,
+          videoId: track.videoId,
+          title: track.title,
+          artist: track.artist,
+          artists: [track.artist],
+          duration: track.duration,
+          thumbnail: track.coverUrl,
+          coverUrl: track.coverUrl,
+          source: 'ytm',
+        })))
+        set({
+          playlists: dedupePlaylists([{
+            id,
+            name: playlist.title,
+            tracks,
+            createdAt: Date.now(),
+            source: 'ytm',
+            ytmPlaylistId: playlist.playlistId,
+            coverUrl: playlist.coverUrl,
+            description: playlist.author,
+          }, ...state.playlists]),
+          playlistCovers: { ...(state.playlistCovers ?? {}), [id]: playlist.coverUrl },
+        })
+        return true
+      },
+
+      renamePlaylist: (id, name) => set((state) => ({
+        playlists: state.playlists.map((playlist) => playlist.id === id
+          ? { ...playlist, name: name.trim() || playlist.name }
+          : playlist),
+      })),
+
+      togglePinPlaylist: (id) => set((state) => ({
+        playlists: state.playlists.map((playlist) => playlist.id === id
+          ? { ...playlist, pinned: !playlist.pinned }
+          : playlist),
+      })),
+
+      deletePlaylist: (id) => set((state) => ({
+        playlists: state.playlists.filter((playlist) => playlist.id !== id),
+      })),
+
+      addToPlaylist: (id, track) => set((state) => ({
+        playlists: state.playlists.map((playlist) => {
+          if (playlist.id !== id) return playlist
+          if (playlist.tracks.length >= MAX_PLAYLIST_TRACKS) return playlist
+          if (playlist.tracks.some((item) => item.id === track.id)) return playlist
+          return { ...playlist, tracks: [...playlist.tracks, track] }
+        }),
+      })),
+
+      removeFromPlaylist: (id, trackId) => set((state) => ({
+        playlists: state.playlists.map((playlist) => playlist.id === id
+          ? { ...playlist, tracks: playlist.tracks.filter((item) => item.id !== trackId) }
+          : playlist),
+      })),
+
+      addToQueue: (track) => set((state) => ({
+        queue: state.queue.length >= MAX_PLAYLIST_TRACKS || state.queue.some((item) => item.id === track.id)
+          ? state.queue
+          : [...state.queue, track],
+      })),
+
+      removeFromQueue: (index) => set((state) => {
+        if (index === state.index || index < 0 || index >= state.queue.length) return state
+        return { queue: state.queue.filter((_, position) => position !== index) }
+      }),
+
+      reorderQueue: (from, to) => set((state) => {
+        if (from === to || from < 0 || to < 0 || from >= state.queue.length || to >= state.queue.length) return state
+        const queue = [...state.queue]
+        const [moved] = queue.splice(from, 1)
+        queue.splice(to, 0, moved)
+        let index = state.index
+        if (from === index) index = to
+        else if (from < index && to >= index) index -= 1
+        else if (from > index && to <= index) index += 1
+        return { queue, index }
+      }),
+
+      advanceForCrossfade: (seconds) => set((state) => {
+        const nextIndex = state.index + 1
+        if (nextIndex >= state.queue.length) return state
+        const time = clampTime(seconds)
+        return {
+          index: nextIndex,
+          currentTime: time,
+          resumeTime: time,
+          resumePending: false,
+          bufferedRatio: 0,
+          isLoading: false,
+        }
+      }),
+
+      recordHistory: (track) => set((state) => ({
+        history: pushHistory(state.history, track),
+      })),
+
+      clearHistory: () => set({ history: [] }),
+
+      setResolvedVideoId: (key, videoId) => set((state) => ({
+        spotifyCache: { ...(state.spotifyCache ?? {}), [key]: videoId },
+      })),
+
+      setCoverCache: (key, coverUrl) => set((state) => ({
+        coverCache: { ...(state.coverCache ?? {}), [key]: coverUrl },
+      })),
+
+      applyResolvedVideo: (trackId, videoId, thumbnail) => set((state) => {
+        const playlistId = /^spotify:([^:]+):/.exec(trackId)?.[1] ?? ''
+        const playlistCover = playlistId ? (state.playlistCovers ?? {})[playlistId] || '' : ''
+        const cacheUpdates: Record<string, string> = {}
+        const patch = (track: Track): Track => {
+          if (track.id !== trackId) return track
+          const needsCover = Boolean(thumbnail) && thumbnail !== track.coverUrl
+            && (!track.coverUrl || !track.thumbnail || (Boolean(playlistCover) && track.thumbnail === playlistCover)
+              || track.source === 'spotify_import')
+          if (needsCover && thumbnail) {
+            cacheUpdates[coverCacheKey(track)] = thumbnail
+            cacheUpdates[`id:${trackId}`] = thumbnail
+            return { ...track, videoId, coverUrl: thumbnail, thumbnail }
+          }
+          return { ...track, videoId }
+        }
+        return {
+          queue: state.queue.map(patch),
+          liked: state.liked.map(patch),
+          history: state.history.map(patch),
+          playlists: state.playlists.map((playlist) => ({
+            ...playlist,
+            tracks: playlist.tracks.map(patch),
+          })),
+          coverCache: Object.keys(cacheUpdates).length
+            ? { ...(state.coverCache ?? {}), ...cacheUpdates }
+            : state.coverCache,
+        }
+      }),
+
+      importBackup: (backup) => set(() => ({
+        liked: Array.isArray(backup.liked) ? dedupeByIdentity(backup.liked) : [],
+        playlists: Array.isArray(backup.playlists)
+          ? dedupePlaylists(backup.playlists).map((playlist) => ({ ...playlist, tracks: capTracks(playlist.tracks) }))
+          : [],
+        history: Array.isArray(backup.history) ? dedupeByIdentity(backup.history).slice(0, 50) : [],
+        following: Array.isArray(backup.following) ? backup.following : [],
+        spotifyCache: normalizeRecord(backup.spotifyCache),
+        coverCache: normalizeRecord(backup.coverCache),
+        playlistCovers: normalizeRecord(backup.playlistCovers),
+      })),
+
+      setQuality: (value) => set({ quality: value }),
+      setPreResolve: (value) => set({ preResolve: value }),
+
+      setCrossfadeEnabled: (value) => set({ crossfadeEnabled: Boolean(value) }),
+      setCrossfade: (seconds) => set({
+        crossfadeSeconds: Number.isFinite(seconds) ? Math.max(0, Math.min(12, Math.round(seconds))) : 0,
+      }),
+      setEqEnabled: (value) => set({ eqEnabled: Boolean(value) }),
+      setEqPreset: (preset) => set((state) => ({
+        eqPreset: preset,
+        eqBands: preset === 'custom' ? state.eqBands : [...EQ_PRESETS[preset]],
+      })),
+      setEqBand: (index, db) => set((state) => {
+        if (index < 0 || index > 4) return state
+        const eqBands = [...state.eqBands] as EqBands
+        eqBands[index] = clampDb(db)
+        return { eqBands, eqPreset: 'custom' as EqPreset }
+      }),
+      setSleepTimer: (mode) => {
+        const minutes = mode === 'off' || mode === 'end_of_track' ? 0 : SLEEP_TIMER_MINUTES[mode]
+        set({
+          sleepTimerMode: mode,
+          sleepTimerEndAt: minutes > 0 ? Date.now() + minutes * 60_000 : null,
+        })
+      },
+      clearSleepTimer: () => set({ sleepTimerMode: 'off', sleepTimerEndAt: null }),
+      setConnectReceiverName: (name) => set({
+        connectReceiverName: name?.trim() ? name.trim().slice(0, 60) : null,
+      }),
+      setConnectOutputTarget: (target) => set({ connectOutputTarget: target === 'phone' ? 'phone' : 'host' }),
+      setConnectSink: (deviceId, label) => set({
+        connectSinkId: deviceId,
+        connectSinkLabel: label.slice(0, 80),
+      }),
+    }),
+    {
+      name: 'dengerin-web-player-v1',
+      version: 5,
+      storage: createSafeStorage(),
+      partialize: (state) => ({
+        queue: state.queue,
+        index: state.index,
+        currentTime: state.currentTime,
+        resumeTime: state.resumeTime,
+        duration: state.duration,
+        volume: state.volume,
+        muted: state.muted,
+        shuffle: state.shuffle,
+        repeat: state.repeat,
+        quality: state.quality,
+        preResolve: state.preResolve,
+        crossfadeEnabled: state.crossfadeEnabled,
+        crossfadeSeconds: state.crossfadeSeconds,
+        eqEnabled: state.eqEnabled,
+        eqPreset: state.eqPreset,
+        eqBands: state.eqBands,
+        sleepTimerMode: state.sleepTimerMode,
+        sleepTimerEndAt: state.sleepTimerEndAt,
+        connectCode: state.connectCode,
+        connectOutputTarget: state.connectOutputTarget,
+        connectSinkId: state.connectSinkId,
+        connectSinkLabel: state.connectSinkLabel,
+        sidebarCollapsed: state.sidebarCollapsed,
+        liked: state.liked,
+        following: state.following,
+        playlists: state.playlists,
+        history: state.history,
+        spotifyCache: state.spotifyCache,
+        coverCache: state.coverCache,
+        playlistCovers: state.playlistCovers,
+        contextName: state.contextName,
+        contextPath: state.contextPath,
+      }),
+      merge: (persisted, current) => {
+        const state = (persisted ?? {}) as Partial<PlayerState>
+        const queue = normalizeQueueTracks(state.queue)
+        const index = clampIndex(state.index, queue.length)
+        const track = queue[index]
+        const currentTime = clampTime(state.resumeTime ?? state.currentTime)
+        const duration = clampTime(state.duration) || clampTime(track?.duration)
+        return {
+          ...current,
+          ...state,
+          ...normalizeAudioSettings(state),
+          ...normalizeConnectSettings(state),
+          queue,
+          index,
+          isPlaying: false,
+          isLoading: false,
+          currentTime,
+          resumeTime: currentTime,
+          duration,
+          bufferedRatio: 0,
+          seekToken: 0,
+          resumePending: Boolean(track && currentTime > 0),
+          history: Array.isArray(state.history) ? dedupeByIdentity(state.history).slice(0, 50) : [],
+          playlists: Array.isArray(state.playlists) ? dedupePlaylists(state.playlists) : [],
+          spotifyCache: normalizeRecord(state.spotifyCache),
+          coverCache: normalizeRecord(state.coverCache),
+          playlistCovers: normalizeRecord(state.playlistCovers),
+          contextName: typeof state.contextName === 'string' ? state.contextName : '',
+          contextPath: typeof state.contextPath === 'string' ? state.contextPath : '',
+        } as PlayerState
+      },
+      migrate: (persisted) => {
+        const state = (persisted ?? {}) as Partial<PlayerState>
+        const queue = normalizeQueueTracks(state.queue)
+        const index = clampIndex(state.index, queue.length)
+        const currentTime = clampTime(state.resumeTime ?? state.currentTime)
+        return {
+          ...state,
+          ...normalizeAudioSettings(state),
+          ...normalizeConnectSettings(state),
+          queue,
+          index,
+          isPlaying: false,
+          isLoading: false,
+          currentTime,
+          resumeTime: currentTime,
+          duration: clampTime(state.duration),
+          bufferedRatio: 0,
+          seekToken: 0,
+          resumePending: Boolean(queue[index] && currentTime > 0),
+          history: Array.isArray(state.history) ? dedupeByIdentity(state.history).slice(0, 50) : [],
+          playlists: Array.isArray(state.playlists) ? dedupePlaylists(state.playlists) : [],
+          spotifyCache: normalizeRecord(state.spotifyCache),
+          coverCache: normalizeRecord(state.coverCache),
+          playlistCovers: normalizeRecord(state.playlistCovers),
+          contextName: typeof state.contextName === 'string' ? state.contextName : '',
+          contextPath: typeof state.contextPath === 'string' ? state.contextPath : '',
+        } as PlayerState
+      },
+    },
+  ),
+)
+
+export function selectCurrentTrack(state: PlayerState): Track | null {
+  return state.queue[state.index] ?? null
+}

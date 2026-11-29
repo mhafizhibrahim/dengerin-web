@@ -1,0 +1,191 @@
+import { useEffect } from 'react'
+import { clearConnectCommand, fetchConnectSession, updateConnectSession } from '../lib/api'
+import { selectCurrentTrack, usePlayerStore } from '../store/playerStore'
+import { audioEngine } from './audioEngine'
+import { ensureResolved } from './resolveTrack'
+
+const SAVE_MS = 4000
+const CHANNEL_NAME = 'dengerin-playback-sync'
+
+function saveResumePosition(): void {
+  const state = usePlayerStore.getState()
+  const track = selectCurrentTrack(state)
+  if (!track) return
+  const audio = audioEngine.getCurrentTime()
+  const next = Number.isFinite(audio) ? audio : state.currentTime
+  if (next >= 0) state.setResumeTime(next)
+}
+
+export default function AudioBridge() {
+  const trackId = usePlayerStore((state) => state.queue[state.index]?.id)
+  const quality = usePlayerStore((state) => state.quality)
+  const isPlaying = usePlayerStore((state) => state.isPlaying)
+  const seekToken = usePlayerStore((state) => state.seekToken)
+  const position = usePlayerStore((state) => state.currentTime)
+  const volume = usePlayerStore((state) => state.volume)
+  const muted = usePlayerStore((state) => state.muted)
+  const eqEnabled = usePlayerStore((state) => state.eqEnabled)
+  const eqPreset = usePlayerStore((state) => state.eqPreset)
+  const eqBands = usePlayerStore((state) => state.eqBands)
+  const crossfadeEnabled = usePlayerStore((state) => state.crossfadeEnabled)
+  const crossfadeSeconds = usePlayerStore((state) => state.crossfadeSeconds)
+  const sleepTimerMode = usePlayerStore((state) => state.sleepTimerMode)
+  const sleepTimerEndAt = usePlayerStore((state) => state.sleepTimerEndAt)
+  const connectCode = usePlayerStore((state) => state.connectCode)
+  const connectOutputTarget = usePlayerStore((state) => state.connectOutputTarget)
+  const connectSinkId = usePlayerStore((state) => state.connectSinkId)
+
+  useEffect(() => {
+    audioEngine.attach()
+    return () => audioEngine.detach(true)
+  }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    const state = usePlayerStore.getState()
+    const track = state.queue[state.index] ?? null
+    if (!track) {
+      audioEngine.loadCurrent()
+      return () => { cancelled = true }
+    }
+    if ((state.isPlaying || state.resumePending) && !audioEngine.matchesCurrent(track)) state.setLoading(true)
+    void ensureResolved(track).then(() => {
+      if (!cancelled) audioEngine.loadCurrent()
+    })
+    return () => { cancelled = true }
+  }, [trackId, quality])
+
+  useEffect(() => {
+    audioEngine.setPlaying(isPlaying)
+  }, [isPlaying])
+
+  useEffect(() => {
+    audioEngine.seekTo(position)
+  }, [seekToken])
+
+  useEffect(() => {
+    audioEngine.applyVolume()
+  }, [volume, muted, connectOutputTarget])
+
+  useEffect(() => {
+    void audioEngine.applyOutputSink()
+  }, [connectSinkId])
+
+  useEffect(() => {
+    audioEngine.applyAudioSettings()
+  }, [eqEnabled, eqPreset, eqBands, crossfadeEnabled, crossfadeSeconds, sleepTimerMode, sleepTimerEndAt])
+
+  useEffect(() => {
+    if (!/^\d{6}$/.test(connectCode)) return
+    let cancelled = false
+    let inFlight = false
+    let lastCommandId = ''
+
+    const applyCommand = (command: { id: string; type: string; value?: number }) => {
+      const state = usePlayerStore.getState()
+      if (command.type === 'play') state.setPlaying(true)
+      else if (command.type === 'pause') state.setPlaying(false)
+      else if (command.type === 'next') state.next()
+      else if (command.type === 'prev') state.previous()
+      else if (command.type === 'seek') state.seek(command.value ?? 0)
+    }
+
+    const publish = async () => {
+      if (cancelled || inFlight) return
+      inFlight = true
+      try {
+        const state = usePlayerStore.getState()
+        const track = selectCurrentTrack(state)
+        const engineTime = audioEngine.getCurrentTime()
+        const positionSec = Number.isFinite(engineTime) ? engineTime : state.currentTime
+        await updateConnectSession({
+          code: connectCode,
+          hostName: state.connectHostName,
+          outputTarget: state.connectOutputTarget,
+          positionSec,
+          isPlaying: state.isPlaying,
+          track: track ? {
+            id: track.id,
+            videoId: track.videoId ?? '',
+            title: track.title,
+            artist: track.artist,
+            coverUrl: track.coverUrl || track.thumbnail || '',
+            duration: track.duration || state.duration || 0,
+          } : null,
+        })
+
+        const response = await fetchConnectSession(connectCode)
+        const session = response.session
+        if (cancelled || !session) return
+        const latest = usePlayerStore.getState()
+        if (session.receiverName !== latest.connectReceiverName) {
+          latest.setConnectReceiverName(session.receiverName)
+        }
+        if (session.outputTarget !== latest.connectOutputTarget) {
+          latest.setConnectOutputTarget(session.outputTarget)
+        }
+        const command = session.command
+        if (command && command.id !== lastCommandId) {
+          lastCommandId = command.id
+          applyCommand(command)
+          void clearConnectCommand(connectCode).catch(() => {})
+        }
+      } catch {
+        // Jaringan bisa terputus; siklus berikutnya mencoba lagi.
+      } finally {
+        inFlight = false
+      }
+    }
+
+    void publish()
+    const timer = window.setInterval(() => { void publish() }, 1200)
+    return () => {
+      cancelled = true
+      window.clearInterval(timer)
+    }
+  }, [connectCode])
+
+  useEffect(() => {
+    if (!isPlaying) return
+    const timer = window.setInterval(saveResumePosition, SAVE_MS)
+    return () => window.clearInterval(timer)
+  }, [isPlaying, trackId])
+
+  useEffect(() => {
+    const onPause = () => saveResumePosition()
+    const onPageHide = () => saveResumePosition()
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') saveResumePosition()
+    }
+    window.addEventListener('dengerin:save-resume', onPause)
+    window.addEventListener('pagehide', onPageHide)
+    document.addEventListener('visibilitychange', onVisibility)
+    return () => {
+      window.removeEventListener('dengerin:save-resume', onPause)
+      window.removeEventListener('pagehide', onPageHide)
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (typeof BroadcastChannel === 'undefined') return
+    const tabId = `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+    const channel = new BroadcastChannel(CHANNEL_NAME)
+    const onMessage = (event: MessageEvent<{ type?: string; sender?: string }>) => {
+      if (event.data?.type !== 'play' || event.data.sender === tabId) return
+      const state = usePlayerStore.getState()
+      if (state.isPlaying) {
+        saveResumePosition()
+        state.setPlaying(false)
+      }
+    }
+    channel.addEventListener('message', onMessage)
+    if (isPlaying) channel.postMessage({ type: 'play', sender: tabId })
+    return () => {
+      channel.removeEventListener('message', onMessage)
+      channel.close()
+    }
+  }, [isPlaying])
+
+  return null
+}

@@ -1,0 +1,240 @@
+import { useEffect, useState, type CSSProperties } from 'react'
+import {
+  EQ_BAND_FREQUENCIES,
+  EQ_PRESET_LABELS,
+  type EqPreset,
+  type SleepTimerMode,
+} from '../../../shared/types'
+import { formatTime } from '../lib/format'
+import { usePlayerStore } from '../store/playerStore'
+
+const BAND_LABELS = ['60 Hz', '230 Hz', '910 Hz', '3,6 kHz', '14 kHz']
+
+const SLEEP_OPTIONS: Array<{ id: SleepTimerMode; label: string }> = [
+  { id: 'off', label: 'Mati' },
+  { id: '15m', label: '15 Menit' },
+  { id: '30m', label: '30 Menit' },
+  { id: '45m', label: '45 Menit' },
+  { id: '60m', label: '1 Jam' },
+  { id: 'end_of_track', label: 'Akhir Lagu Ini' },
+]
+
+/** Hitungan mundur timer tidur, dipakai pengaturan dan bilah pemutar. */
+export function useSleepCountdown() {
+  const mode = usePlayerStore((state) => state.sleepTimerMode)
+  const endAt = usePlayerStore((state) => state.sleepTimerEndAt)
+  const [now, setNow] = useState(() => Date.now())
+
+  useEffect(() => {
+    if (!endAt || mode === 'off' || mode === 'end_of_track') return
+    const update = () => setNow(Date.now())
+    update()
+    const timer = window.setInterval(update, 1000)
+    return () => window.clearInterval(timer)
+  }, [endAt, mode])
+
+  const remaining = endAt ? Math.max(0, endAt - now) : 0
+  return {
+    mode,
+    endAt,
+    remaining,
+    label: endAt && mode !== 'off' && mode !== 'end_of_track'
+      ? formatTime(Math.ceil(remaining / 1000))
+      : '',
+  }
+}
+
+function Switch({
+  checked,
+  onChange,
+  label,
+  disabled = false,
+}: {
+  checked: boolean
+  onChange: (value: boolean) => void
+  label: string
+  disabled?: boolean
+}) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={() => onChange(!checked)}
+      className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 disabled:opacity-40 ${
+        checked ? 'bg-accent' : 'bg-elevated-2'
+      }`}
+    >
+      <span
+        className={`h-5 w-5 rounded-full bg-white transition-transform duration-200 ease-soft ${
+          checked ? 'translate-x-5' : 'translate-x-0'
+        }`}
+      />
+    </button>
+  )
+}
+
+function CrossfadeControl() {
+  const enabled = usePlayerStore((state) => state.crossfadeEnabled)
+  const seconds = usePlayerStore((state) => state.crossfadeSeconds)
+  const setEnabled = usePlayerStore((state) => state.setCrossfadeEnabled)
+  const setSeconds = usePlayerStore((state) => state.setCrossfade)
+
+  return (
+    <div className="rounded-xl bg-white/[0.04] p-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-xs font-bold text-white">Crossfade</p>
+          <p className="mt-1 text-[11px] leading-relaxed text-secondary">Lagu berikutnya masuk sebelum lagu ini selesai.</p>
+        </div>
+        <Switch
+          checked={enabled}
+          label="Aktifkan crossfade"
+          onChange={(value) => {
+            setEnabled(value)
+            if (value && seconds === 0) setSeconds(4)
+          }}
+        />
+      </div>
+      <div className="mt-3 flex items-center gap-3">
+        <input
+          type="range"
+          min={0}
+          max={12}
+          step={1}
+          value={seconds}
+          disabled={!enabled}
+          aria-label="Durasi crossfade dalam detik"
+          onChange={(event) => setSeconds(Number(event.target.value))}
+          style={{ '--dengerin-fill': `${(seconds / 12) * 100}%` } as CSSProperties}
+          className="dengerin-range min-w-0 flex-1 disabled:opacity-40"
+        />
+        <span className="w-12 shrink-0 text-right text-[11px] tabular-nums text-secondary">{seconds} dtk</span>
+      </div>
+    </div>
+  )
+}
+
+function EqualizerControl() {
+  const enabled = usePlayerStore((state) => state.eqEnabled)
+  const preset = usePlayerStore((state) => state.eqPreset)
+  const bands = usePlayerStore((state) => state.eqBands)
+  const setEnabled = usePlayerStore((state) => state.setEqEnabled)
+  const setPreset = usePlayerStore((state) => state.setEqPreset)
+  const setBand = usePlayerStore((state) => state.setEqBand)
+
+  return (
+    <div className="rounded-xl bg-white/[0.04] p-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-xs font-bold text-white">Equalizer 5 Band</p>
+          <p className="mt-1 text-[11px] leading-relaxed text-secondary">Sesuaikan bass sampai treble, −12 dB sampai +12 dB.</p>
+        </div>
+        <Switch checked={enabled} label="Aktifkan equalizer" onChange={setEnabled} />
+      </div>
+
+      <label className="mt-3 block">
+        <span className="sr-only">Preset equalizer</span>
+        <select
+          value={preset}
+          disabled={!enabled}
+          onChange={(event) => setPreset(event.target.value as EqPreset)}
+          className="h-9 w-full cursor-pointer rounded-lg bg-elevated px-3 text-xs font-semibold text-secondary transition-colors duration-200 hover:bg-hover hover:text-ink focus:outline-none disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          {(Object.keys(EQ_PRESET_LABELS) as EqPreset[]).map((value) => (
+            <option key={value} value={value} className="bg-elevated text-ink">
+              {EQ_PRESET_LABELS[value]}
+            </option>
+          ))}
+        </select>
+      </label>
+
+      <div className="mt-3 flex items-end justify-between gap-1.5">
+        {EQ_BAND_FREQUENCIES.map((frequency, index) => {
+          const db = bands[index] ?? 0
+          return (
+            <label key={frequency} className="flex flex-1 flex-col items-center gap-1.5">
+              <span className="text-[10px] tabular-nums text-secondary">{db > 0 ? `+${db}` : db} dB</span>
+              <input
+                type="range"
+                min={-12}
+                max={12}
+                step={1}
+                value={db}
+                disabled={!enabled}
+                aria-label={`Equalizer ${BAND_LABELS[index]}`}
+                onChange={(event) => setBand(index, Number(event.target.value))}
+                style={{ '--dengerin-fill': `${((db + 12) / 24) * 100}%` } as CSSProperties}
+                className="dengerin-range dengerin-vertical disabled:opacity-40"
+              />
+              <span className="text-[9px] font-semibold text-muted">{BAND_LABELS[index]}</span>
+            </label>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+function SleepTimerControl() {
+  const setSleepTimer = usePlayerStore((state) => state.setSleepTimer)
+  const clearSleepTimer = usePlayerStore((state) => state.clearSleepTimer)
+  const { mode, label } = useSleepCountdown()
+
+  const detail = label
+    ? `Berhenti dalam ${label}`
+    : mode === 'end_of_track'
+      ? 'Berhenti setelah lagu ini selesai.'
+      : 'Putar terus sampai timer dimatikan.'
+
+  return (
+    <div id="timer" className="scroll-mt-24 rounded-xl bg-white/[0.04] p-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-xs font-bold text-white">Timer Tidur</p>
+          <p className="mt-1 text-[11px] leading-relaxed text-secondary">{detail}</p>
+        </div>
+        {mode !== 'off' && (
+          <button
+            type="button"
+            onClick={clearSleepTimer}
+            className="shrink-0 rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-bold text-secondary transition-colors duration-200 hover:bg-white/20 hover:text-ink"
+          >
+            Hentikan
+          </button>
+        )}
+      </div>
+      <div className="mt-3 flex flex-wrap gap-1.5">
+        {SLEEP_OPTIONS.map((option) => {
+          const active = mode === option.id
+          return (
+            <button
+              key={option.id}
+              type="button"
+              onClick={() => option.id === 'off' ? clearSleepTimer() : setSleepTimer(option.id)}
+              className={`rounded-full px-2.5 py-1.5 text-[10px] font-bold transition-colors duration-200 ${
+                active
+                  ? 'bg-accent text-canvas'
+                  : 'bg-elevated text-secondary hover:bg-hover hover:text-ink'
+              }`}
+            >
+              {option.label}
+            </button>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
+export default function AudioControls() {
+  return (
+    <div className="space-y-3">
+      <CrossfadeControl />
+      <EqualizerControl />
+      <SleepTimerControl />
+    </div>
+  )
+}
