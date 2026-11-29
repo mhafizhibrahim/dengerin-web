@@ -1,5 +1,6 @@
 import { Route, Routes } from 'react-router-dom'
 import DesktopOnlyGuard from './app/DesktopOnlyGuard'
+import WebComingSoonPage from './app/pages/WebComingSoonPage'
 import Layout from './components/Layout'
 import ConnectReceiverPage from './app/pages/ConnectReceiverPage'
 import ChangelogPage from './pages/ChangelogPage'
@@ -8,6 +9,9 @@ import LandingPage from './pages/LandingPage'
 import NotFoundPage from './pages/NotFoundPage'
 
 export default function App() {
+  const isDesktopApp = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+  const isWebPlayerEnabled = import.meta.env.VITE_ENABLE_WEB_PLAYER === 'true'
+
   return (
     <Routes>
       <Route element={<Layout />}>
@@ -17,7 +21,12 @@ export default function App() {
         <Route path="*" element={<NotFoundPage />} />
       </Route>
       <Route path="/connect" element={<ConnectReceiverPage />} />
-      <Route path="/app/*" element={<DesktopOnlyGuard />} />
+      <Route
+        path="/app/*"
+        element={
+          isDesktopApp || isWebPlayerEnabled ? <DesktopOnlyGuard /> : <WebComingSoonPage />
+        }
+      />
     </Routes>
   )
 }

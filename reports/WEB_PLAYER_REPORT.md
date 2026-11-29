@@ -1949,3 +1949,75 @@ Artefak `.esm-test/` dihapus setelah uji selesai, sehingga tidak ikut masuk ke r
 | Pre-warm bergantung pada `state.preResolve` | Pre-warm otomatis pada sisa 25 detik |
 | `waiting`/`stalled` bisa mengubah status putar | Status putar tidak diubah; auto-resume dari `canplay`/`progress`/`playing` |
 
+---
+
+## 20. Feature Flag "Coming Soon" untuk Rute `/app/*` (30 November 2026)
+
+### 20.1 Tujuan dan saklar
+
+Rute `/app/*` kini dibuka oleh satu variabel lingkungan. Nilai bawaan (variabel tidak ada atau bukan `true`) menampilkan halaman **Coming Soon** di browser, termasuk saat dibuka dari deploy Vercel. Pemutar penuh tetap tersedia tanpa syarat di aplikasi desktop berbasis Tauri.
+
+```text
+VITE_ENABLE_WEB_PLAYER=true   → Web Player penuh di browser
+VITE_ENABLE_WEB_PLAYER=false  → halaman Coming Soon (default)
+variabel tidak diatur         → halaman Coming Soon (default)
+__TAURI_INTERNALS__ ada       → Web Player penuh, apa pun nilai variabel
+```
+
+Cara mengaktifkan kembali: tambahkan `VITE_ENABLE_WEB_PLAYER=true` pada Environment Variables proyek Vercel (atau `.env.local` untuk pengembangan), lalu build ulang. Cara menonaktifkan: ubah nilainya menjadi `false` atau hapus variabel, lalu build ulang. Tidak ada berkas sumber lain yang perlu disentuh.
+
+### 20.2 Perubahan berkas
+
+| File | Perubahan |
+| --- | --- |
+| `src/app/pages/WebComingSoonPage.tsx` **(baru)** | Halaman penuh gelap dengan gradasi lembut, dua pendar hijau radial, mark Dengerin, pesan Web Player sedang disiapkan, arahan ke Dengerin Desktop (.exe) yang lebih cepat dan bebas buffer, serta tautan kembali ke `/`. |
+| `src/App.tsx` | Menambah dua konstanta deteksi (`isDesktopApp`, `isWebPlayerEnabled`) dan memilih elemen untuk rute `/app/*`. Baris rute lama `<DesktopOnlyGuard />` tidak dihapus; ia tetap menjadi cabang saat saklar aktif. |
+| `reports/WEB_PLAYER_REPORT.md` | Dokumentasi Revisi 14 ini. |
+
+Yang **tidak** diubah: `DesktopOnlyGuard.tsx`, `AppPlayer.tsx`, seluruh halaman/komponen/store/audio engine di `src/app/`, seluruh endpoint di `api/` termasuk `_lib/musicApi.ts`, dan konfigurasi `vercel.json`. Kode Web Player tetap utuh sehingga bisa langsung dipakai kembali setelah nilai variabel diubah.
+
+### 20.3 Deteksi dan aturan routing
+
+Kode yang ditambahkan di `src/App.tsx`:
+
+```ts
+const isDesktopApp = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+const isWebPlayerEnabled = import.meta.env.VITE_ENABLE_WEB_PLAYER === 'true'
+```
+
+| Kondisi | Elemen yang dirender di `/app/*` |
+| --- | --- |
+| `isDesktopApp === true` | `<DesktopOnlyGuard />` (pemutar penuh seperti semula) |
+| `isWebPlayerEnabled === true` | `<DesktopOnlyGuard />` (pemutar penuh seperti semula) |
+| Keduanya `false` | `<WebComingSoonPage />` |
+
+Halaman Coming Soon berada di luar `<Layout />`, sehingga benar-benar menempati layar penuh. Rute `/connect` dan halaman pemasaran (`/`, `/pembaruan`, `/cara-pasang`) tidak tersentuh.
+
+### 20.4 Gaya halaman Coming Soon
+
+- Kanvas `bg-canvas`, kartu `bg-panel`, wadah ikon `bg-elevated`, teks `text-ink`/`text-secondary`/`text-muted`; hijau `text-accent` hanya pada mark, pendaran, dan tombol utama.
+- Tipografi memakai `Plus Jakarta Sans` lewat utilitas `dengerin-text-eyebrow` dan `dengerin-text-display`; judul memakai skala `clamp(40px, 5.2vw, 64px)`.
+- Pemisahan memakai kontras permukaan, bayangan halus, dan ruang napas; **0 properti `border`**.
+- Masuk bertahap memakai `animate-reveal-soft` dengan jeda 80–320 ms, `animate-soft-pulse` pada mark, dan `animate-float-soft` pada pendaran. Semua animasi hanya mengubah `opacity`/`transform` dan dimatikan oleh aturan `prefers-reduced-motion: reduce` yang sudah ada di `src/index.css`.
+- Satu kolom di 360 px dengan `px-5`; kartu dan tombol melebar rapi sampai `max-w-3xl` pada 1440 px ke atas.
+
+### 20.5 Hasil verifikasi
+
+```text
+npm run build
+> tsc --noEmit && vite build
+
+✓ 122 modules transformed.
+✓ built in 1.50s
+```
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| Error TypeScript | **0** |
+| Warning Vite | **0** |
+| Properti `border` di `src/` | **0 kecocokan** |
+| Terma terlarang (pola proyek) pada `src/` dan berkas yang diubah | **0 kecocokan** |
+| Kode Web Player dihapus/dimodifikasi | **Tidak ada** |
+| Endpoint `/api/*` dihapus/dimodifikasi | **Tidak ada** |
+| Cabang pemutar penuh di `/app/*` | `<DesktopOnlyGuard />` tetap ada |
+
