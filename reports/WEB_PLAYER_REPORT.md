@@ -1735,3 +1735,35 @@ Simulasi memakai mock `IncomingMessage`/`ServerResponse` dan `fetch` yang sengaj
 - `UniversalCache(false)` tetap menulis ke `/tmp`; ini disengaja dan diizinkan pada runtime serverless. Tidak ada penulisan ke direktori proyek atau `node_modules`.
 - Commit perbaikan ini di-push ke `origin/main` sehingga Vercel memicu deployment baru dengan konfigurasi yang sudah disederhanakan.
 
+### 18.9 Deployment baru dan uji asap produksi
+
+Setelah push, commit `ae5b36e` memicu deployment Vercel baru:
+
+```text
+deployment: AxKDugxyn1JFcjHMNi8rKweZ6WCE
+context: Vercel
+state: success
+description: Deployment has completed
+target_url: https://vercel.com/ibrahimhafiz840-2443s-projects/dengerin-web/AxKDugxyn1JFcjHMNi8rKweZ6WCE
+```
+
+Status GitHub berubah dari `pending` menjadi `success`; dengan demikian build deployment kini **100% hijau**. Uji asap langsung terhadap alias produksi `https://dengerin-web.vercel.app` memberi hasil:
+
+| Path | Status | Catatan |
+| --- | --- | --- |
+| `/api/home` | 200 | 12.126 byte, empat seksi. |
+| `/api/browse-categories?ids=charts` | 200 | 336 byte, kategori `charts`. |
+| `/api/category?id=charts` | 200 | 102 byte. |
+| `/api/search?q=dengerin` | 200 | 2.233 byte. |
+| `/api/stream?id=invalid` | 400 | `INVALID_STREAM_ID`, bukan 500. |
+| `/api/connect-session?code=000000` | 404 | `CONNECT_SESSION_NOT_FOUND`, bukan 500. |
+| `/api/artist?id=nonexistent&name=nonexistent` | 200 | 1.603 byte, fallback artis aktif. |
+| `/api/img` | 400 | `INVALID_QUERY`, bukan 500. |
+| `/api/ytm-playlist` | 400 | `INVALID_QUERY`, bukan 500. |
+| `/api/resolve-track?title=dengerin&artist=dengerin` | 200 | 144 byte, respons terstruktur. |
+| `/api/import-spotify` | 400 | `INVALID_PLAYLIST_URL`, bukan 500. |
+| `/connect?code=000000` | 200 | Halaman ponsel dirender. |
+| `/app/` | 200 | Pemutar desktop dirender melalui rewrite SPA. |
+
+Tidak ada satu pun path yang menghasilkan HTTP 500. Status 400 dan 404 yang muncul berasal dari validasi parameter atau sesi yang memang tidak ditemukan, dan semuanya membawa badan JSON terstruktur dengan `code`.
+
