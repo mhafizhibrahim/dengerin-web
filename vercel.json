@@ -3,6 +3,9 @@
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ],
   "functions": {
+    "api/**/*.ts": {
+      "maxDuration": 30
+    },
     "api/stream.ts": { "maxDuration": 30 },
     "api/search.ts": { "maxDuration": 30 },
     "api/category.ts": { "maxDuration": 30 },
@@ -10,9 +13,9 @@
     "api/ytm-playlist.ts": { "maxDuration": 30 },
     "api/import-spotify.ts": { "maxDuration": 30 },
     "api/resolve-track.ts": { "maxDuration": 30 },
-    "api/img.ts": { "maxDuration": 15 },
-    "api/connect-session.ts": { "maxDuration": 15 },
-    "api/home.ts": { "maxDuration": 15 },
-    "api/artist.ts": { "maxDuration": 15 }
+    "api/img.ts": { "maxDuration": 30 },
+    "api/connect-session.ts": { "maxDuration": 30 },
+    "api/home.ts": { "maxDuration": 30 },
+    "api/artist.ts": { "maxDuration": 30 }
   }
 }

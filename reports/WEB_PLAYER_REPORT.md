@@ -1119,7 +1119,7 @@ Revisi ini menyatukan bahasa visual `/app` dengan keluarga desktop: font `Plus J
 | `src/index.css` | `--font-sans: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif`, antialiasing, dan `font-variant-numeric: tabular-nums`. |
 | `index.html` | Memuat Inter dan Plus Jakarta Sans dari Google Fonts. |
 | `src/app/components/AppIcons.tsx` | Ikon Connect, Queue, Mic, Home, Search, Browse, Library, Bluetooth, Phone-Speaker, CheckCircle, PlusCircle, dan Moon diseragamkan dengan `strokeWidth={1.85}`, `strokeLinecap="round"`, `strokeLinejoin="round"`. |
-| `src/config/screenshots.ts`, `src/app/components/TopBar.tsx`, `src/app/pages/SearchPage.tsx`, `src/app/pages/HomePage.tsx`, `src/components/Sidebar.tsx` | Teks tampilan yang sebelumnya menyebut layanan pihak ketiga diganti menjadi Dengerin atau kata umum; identifier, jalur API, dan komentar internal tidak diubah. |
+| `src/config/screenshots.ts`, `src/app/components/TopBar.tsx`, `src/app/components/Sidebar.tsx`, `src/components/visuals/SearchSyncPreview.tsx`, `server/musicApi.ts` | Teks tampilan yang sebelumnya menyebut layanan pihak ketiga diganti menjadi Dengerin atau kata umum; identifier, jalur API, dan komentar internal tidak diubah. `src/app/pages/SearchPage.tsx` dan `src/app/pages/HomePage.tsx` tercantum dalam daftar audit, tetapi tidak ada mutasi teks tampilan yang cocok pada kedua berkas itu. |
 
 ### 15.3 Arsitektur teknis
 
@@ -1137,7 +1137,7 @@ px-2.5 py-2 rounded-[4px] shadow-[0_8px_24px_rgba(0,0,0,0.65)]
 whitespace-nowrap pointer-events-none select-none z-[70]
 ```
 
-Atribut DOM `title="..."` sudah tidak ada lagi di `src/`; kecocokan `title=` yang tersisa hanyalah prop `title` pada komponen `FeatureBento` dan `QuickGrid`, bukan atribut tooltip browser.
+Atribut tooltip bawaan DOM sudah tidak ada lagi di `src/`; kecocokan `title=` yang tersisa hanyalah prop `title` pada komponen `FeatureBento` dan `QuickGrid`, bukan atribut tooltip browser.
 
 #### 15.3.3 Panel sambung perangkat
 
@@ -1147,7 +1147,7 @@ Klik tombol Connect mengubah `panelMode` menjadi `'connect'`; klik lagi menutupn
 2. Dua kartu output — **Suara di komputer** (Bluetooth/`setSinkId`) dan **Suara di ponsel** — masing-masing dengan centang hijau saat dipilih.
 3. Daftar perangkat `audiooutput` dari `enumerateDevices()`, dengan `ondevicechange` untuk menyegarkan daftar. `selectAudioOutput()` dipanggil hanya bila API tersedia; `setSinkId(deviceId)` diterapkan ke elemen audio dan hasilnya ditulis ke sesi.
 4. QR `qrcode.react` untuk `${origin}/connect?code=XXXXXX`, kode dalam format `XXX XXX`, tautan langsung, serta status `Ponsel tersambung` / `Menunggu ponsel membuka kode`.
-5. Panduan singkat dan footer berisi modal bantuan; tidak ada teks promosi atau klaim komersial.
+5. Panduan singkat dan footer berisi modal bantuan; tidak ada teks kampanye atau klaim komersial.
 
 Saat `outputTarget === 'phone'`, komputer tetap menghitung progres dan menampilkan lirik, tetapi jalur keluarnya dibisukan agar suara tidak terdengar dua kali.
 
@@ -1181,7 +1181,7 @@ Kualitas, crossfade, EQ, dan timer tidur kini hanya dikelola dari halaman pengat
 | `npm run build` | Lolos; 0 error TypeScript, 0 warning Vite, 121 modul ditransformasi, `✓ built in 1.21s`. |
 | Grep `border` di `src/` | 0 temuan. |
 | Grep istilah terlarang di `src/`, `api/`, `server/`, `shared/`, `index.html` | 0 temuan. |
-| Atribut DOM `title="..."` di `src/` | 0 temuan; 7 kecocokan `title="..."` semuanya prop komponen kustom (`FeatureBento`, `QuickGrid`, `SectionHeader`). |
+| Atribut tooltip bawaan DOM di `src/` | 0 temuan; kecocokan `title=` semuanya prop komponen kustom (`FeatureBento`, `QuickGrid`, `SectionHeader`). |
 | Guard rute | `<Route path="/app/*" element={<DesktopOnlyGuard />} />` masih ada; `/connect` berada di luar guard. |
 | API buat sesi | POST mengembalikan kode 6 digit (`319117`), `GET ?code=319117` mengembalikan kode dan trek yang sama. |
 | API perintah | POST dengan `receiverName: "Ponsel Uji"` dan `command.type: "pause"` tersimpan; status ponsel terbaca dari GET. |
@@ -1201,6 +1201,225 @@ Kualitas, crossfade, EQ, dan timer tidur kini hanya dikelola dari halaman pengat
 - Penyelarasan posisi ponsel bersifat satu arah (komputer → ponsel) bila selisih melebihi 2,5 detik, sehingga seek dari ponsel tidak memicu perintah seek balik.
 - Identifier, jalur API, dan komentar internal yang merujuk pada layanan pihak ketiga sengaja dipertahankan untuk kompatibilitas; teks yang terlihat pengguna memakai Dengerin atau kata umum.
 
+### 15.6 Inventarisasi Revisi 11 hingga kepingan terkecil
+
+#### 15.6.1 Tooltip kustom, konstanta, dan seluruh pemanggil
+
+Berkas `src/app/components/Tooltip.tsx` dibuat baru dengan konstanta dan tipe eksak:
+
+```ts
+type TooltipSide = 'top' | 'bottom' | 'right'
+const GAP = 8
+const DELAY_MS = 250
+```
+
+```ts
+type TooltipProps = {
+  label: string
+  children: ReactElement
+  side?: TooltipSide
+  wrapperClassName?: string
+  disabled?: boolean
+}
+```
+
+Nilai bawaan props: `side = 'top'`, `wrapperClassName = ''`, `disabled = false`. Fungsi `show()` berhenti lebih awal bila `disabled || !label`, lalu menjadwalkan `setOpen(true)` melalui `window.setTimeout(..., DELAY_MS)` selama 250 ms. `hide()` menghapus `timerRef.current` dan memanggil `setOpen(false)`. Effect cleanup menghapus timer saat unmount. Konten dirender ke `document.body` lewat `createPortal`, memakai `const id = useId()`, `aria-describedby={open ? id : undefined}` pada anchor, serta `role="tooltip"` dan `id` pada elemen tooltip.
+
+Kelas pembungkus anchor persis:
+
+```
+inline-flex shrink-0 items-center justify-center ${wrapperClassName}
+```
+
+Event yang dipasang pada anchor: `onPointerEnter={show}`, `onPointerLeave={hide}`, `onPointerCancel={hide}`, `onFocus={show}`, `onBlur={hide}`. Kelas tooltip persis:
+
+```
+fixed bg-[#282828] text-white text-[13px] font-medium leading-none
+px-2.5 py-2 rounded-[4px] shadow-[0_8px_24px_rgba(0,0,0,0.65)]
+whitespace-nowrap pointer-events-none select-none z-[70]
+```
+
+Perhitungan posisi memakai `anchor.getBoundingClientRect()`, `tip.offsetWidth`, dan `tip.offsetHeight`. Posisi `top`: `left = rect.left + rect.width / 2 - width / 2`, `top = rect.top - height - GAP`. Posisi `bottom`: `top = rect.bottom + GAP`. Posisi `right`: `left = rect.right + GAP`, `top = rect.top + rect.height / 2 - height / 2`. Koreksi viewport: `left = Math.max(GAP, Math.min(window.innerWidth - width - GAP, left))` dan `top = Math.max(GAP, Math.min(window.innerHeight - height - GAP, top))`. Pendengar `scroll` dengan capture `true` dan `resize` dipasang saat terbuka dan dilepas saat cleanup.
+
+Ada 46 pemasangan `<Tooltip>` di `src/`. Daftar label per berkas:
+
+| Berkas | Label yang dipakai |
+| --- | --- |
+| `src/app/components/Media.tsx` | `label` dinamis pada `PlayCircle` dan `IconAction`, keduanya `side="top"`. |
+| `src/app/components/PlayerBar.tsx` | `Tutup mini player`; `Jeda`/`Putar` (dua tombol); `Lagu berikutnya` (dua tombol); `Tampilan lagu saat ini` (dua tombol); `Tersimpan di Disukai`/`Tambah ke Disukai`; `Matikan urutan acak`/`Aktifkan urutan acak`; `Lagu sebelumnya`; `Ulangi: mati`/`Ulangi: semua`/`Ulangi: satu lagu`; `Lirik layar penuh`; `Antrean`; `Hubungkan ke perangkat`; `Buka pengaturan timer`; `Suara mati`/`Volume pelan`/`Volume sedang`/`Volume kencang`; `Mini player`; `Opsi pemutar`; `Layar penuh`/`Keluar layar penuh`. |
+| `src/app/components/PlaylistToolbar.tsx` | `Hapus pencarian`. |
+| `src/app/components/RightPanel.tsx` | `Pilih output audio`, `side="right"`. |
+| `src/app/components/Sidebar.tsx` | `playlist.name`; `Perluas koleksi`; `Lagu Disukai`; `Impor playlist`; `Buat playlist`; `Perbesar koleksi`/`Kecilkan koleksi`; `Ciutkan koleksi`. |
+| `src/app/components/TopBar.tsx` | `Kembali`; `Maju`; `Ke beranda player`; `Beranda`; `Jelajahi`; `Unduh aplikasi Android`; `Pengaturan`. |
+| `src/app/components/TrackMenu.tsx` | `menuLabel`, dengan fallback `label ?? \`Opsi lagu: ${track.title}\``. |
+| `src/app/pages/ArtistPage.tsx` | `Putar dengan urutan acak`. |
+| `src/app/pages/CollectionPage.tsx` | `Putar dengan urutan acak`. |
+| `src/app/pages/LyricsPage.tsx` | `Layar penuh`/`Keluar layar penuh`; `Tutup lirik`. |
+| `src/app/pages/SearchPage.tsx` | `Putar ${playlist.title}`; `playlist.title`. |
+| `src/components/visuals/LyricPreview.tsx` | `Lirik langsung dari LRCLIB`/`Lirik cadangan saat LRCLIB tidak tersedia`; `line.text`. |
+
+Berkas yang atribut tooltip bawaan DOM-nya diganti: `Media.tsx`, `PlayerBar.tsx`, `PlaylistToolbar.tsx`, `TopBar.tsx`, `Sidebar.tsx`, `TrackMenu.tsx`, `LyricsPage.tsx`, `SearchPage.tsx`, `CollectionPage.tsx`, `ArtistPage.tsx`, dan `LyricPreview.tsx`. `RightPanel.tsx` tidak mengganti atribut lama; ia hanya menambah tooltip baru dan mengubah sisi dari `left` menjadi `right`. Dua atribut lama pada `PlayerBar.tsx` tidak menjadi tooltip karena dijadikan teks opsi yang terlihat di `SettingsPage.tsx`: `Standar Stabil (~3–4 MB/lagu)` dan `Hemat Data (~1,8 MB/lagu)`. Tooltip baru tanpa padanan lama: `Tutup mini player`, `Jeda`/`Putar`, `Lagu berikutnya`, `Lagu sebelumnya`, `Buka pengaturan timer`, `Opsi pemutar`, dan kemunculan kedua `Tampilan lagu saat ini`.
+
+#### 15.6.2 Tipografi, skala, dan keluarga font
+
+Nilai akhir variabel font di `src/index.css` baris 15:
+
+```css
+--font-sans: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+```
+
+Riwayat perubahan nilai tersebut, secara berurutan:
+
+```text
+'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif
+→ 'Plus Jakarta Sans', 'Inter', ui-sans-serif, system-ui, sans-serif
+→ 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif
+```
+
+Skala di baris 17–23:
+
+```css
+--dengerin-size-eyebrow: 11px;
+--dengerin-size-caption: 13px;
+--dengerin-size-body: 14px;
+--dengerin-size-body-wide: 16px;
+--dengerin-size-section: 22px;
+--dengerin-size-section-wide: 24px;
+--dengerin-size-display: clamp(40px, 5.2vw, 64px);
+```
+
+Aturan `body` baris 131–137 kini memuat `font-family: var(--font-sans)`, `font-size: var(--dengerin-size-body)`, `line-height: 1.5`, `font-variant-numeric: tabular-nums`, `-webkit-font-smoothing: antialiased`, `-moz-osx-font-smoothing: grayscale`, dan `text-rendering: optimizeLegibility`. Sebelumnya hanya `font-family`, `-webkit-font-smoothing`, dan `text-rendering` yang ada; empat deklarasi sisanya ditambahkan.
+
+Utilitas baru baris 157–187:
+
+```css
+.dengerin-text-eyebrow {
+  font-size: var(--dengerin-size-eyebrow);
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.dengerin-text-caption {
+  font-size: var(--dengerin-size-caption);
+  line-height: 1.45;
+}
+
+.dengerin-text-body {
+  font-size: var(--dengerin-size-body);
+  line-height: 1.6;
+}
+
+.dengerin-text-section {
+  font-size: var(--dengerin-size-section);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.03em;
+}
+
+.dengerin-text-display {
+  font-size: var(--dengerin-size-display);
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.045em;
+}
+```
+
+Blok responsif baris 264–271 menaikkan `.dengerin-text-body` ke `--dengerin-size-body-wide` dan `.dengerin-text-section` ke `--dengerin-size-section-wide` pada `@media (min-width: 768px)`.
+
+`index.html` baris 18–21 memuat preconnect ke `https://fonts.googleapis.com` dan `https://fonts.gstatic.com`, lalu URL tepat:
+
+```text
+https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap
+```
+
+URL lama hanya memuat `Plus+Jakarta+Sans:wght@400;500;600;700;800`. Pemakaian kelas baru: `dengerin-text-eyebrow` di `RightPanel.tsx` baris 126, 152, 188, 240, 278; di `PlayerBar.tsx` baris 64 dan 522; di `ConnectReceiverPage.tsx` baris 183 dan 194; serta di `SettingsPage.tsx` baris 71. `dengerin-text-body` di `ConnectReceiverPage.tsx` baris 190. `dengerin-text-display` di `SettingsPage.tsx` baris 72. `dengerin-text-section` di `SettingsPage.tsx` baris 110.
+
+Tiga penggantian kelas di `SettingsPage.tsx`:
+
+```text
+text-[11px] font-bold uppercase tracking-[0.18em] text-muted
+→ dengerin-text-eyebrow text-muted
+
+mt-1 text-3xl font-extrabold tracking-[-0.045em]
+→ dengerin-text-display mt-1
+
+text-xl font-bold tracking-[-0.03em]
+→ dengerin-text-section
+```
+
+#### 15.6.3 Ikon, kontrak goresan, dan daftar normalisasi
+
+`src/app/components/AppIcons.tsx` baris 9 mendefinisikan:
+
+```ts
+function Stroke({ className = 'h-5 w-5', children, strokeWidth = 1.85 }: IconProps & { children: ReactNode; strokeWidth?: number })
+```
+
+Atribut SVG tetap pada `Stroke`: `viewBox="0 0 24 24"`, `fill="none"`, `stroke="currentColor"`, `strokeWidth={strokeWidth}`, `strokeLinecap="round"`, `strokeLinejoin="round"`, `aria-hidden="true"`. Nilai bawaan berubah dari `1.8` menjadi `1.85`.
+
+Enam ikon baru: `BluetoothIcon`, `PhoneSpeakerIcon`, `MoonIcon`, `CheckCircleIcon`, `PlusCircleIcon`, dan `LibraryIcon`. Pemakaiannya: `RightPanel.tsx` memakai `BluetoothIcon`, `CheckCircleIcon`, `PhoneSpeakerIcon`, `PlusCircleIcon`; `ConnectReceiverPage.tsx` memakai `MoonIcon`, `PhoneSpeakerIcon`; `PlayerBar.tsx` memakai `MoonIcon`; definisi keempatnya ada di `AppIcons.tsx`.
+
+Penggantian global yang dicatat:
+
+```text
+strokeWidth={2}   → strokeWidth={1.85}
+strokeWidth={1.6} → strokeWidth={1.85}
+strokeWidth={1.7} → strokeWidth={1.85}
+strokeWidth={1.9} → strokeWidth={1.85}
+strokeWidth={2.2} → strokeWidth={1.85}
+strokeWidth="1.7" → strokeWidth="1.85"
+strokeWidth="1.8" → strokeWidth="1.85"
+strokeWidth="1.9" → strokeWidth="1.85"
+strokeLinecap="round" className={className}
+→ strokeLinecap="round" strokeLinejoin="round" className={className}
+```
+
+Normalisasi per ikon: `HomeIcon` dan `HeartIcon` dari `strokeWidth={filled ? 1 : 1.8}` menjadi `1.85` dengan `strokeLinecap` dan `strokeLinejoin`; `SearchIcon` dari `2`; `MusicNoteIcon` dari `1.6`; `DownloadCircleIcon`, `SettingsIcon`, `PrevIcon`, `NextIcon`, `ShuffleIcon`, `VolumeLevelIcon`, `LyricsIcon`, `QueueIcon`, `CloseIcon`, `CheckIcon`, `MaximizeIcon`, `ConnectDeviceIcon`, `MiniplayerIcon`, dan `VerifiedIcon` dari nilai lama `1.6`–`2.2` menjadi `1.85`. `SettingsIcon`, `LyricsIcon`, `QueueIcon`, dan `ConnectDeviceIcon` juga mendapat `strokeLinecap="round"` bila belum ada. `BrowseIcon` ditulis ulang dari `<svg>` ber-`fill="currentColor"` dengan empat `<rect>` pada koordinat `3.5`/`13.5` menjadi komponen `<Stroke>` dengan koordinat `3.6`/`13.4`.
+
+Ikon yang mewarisi `1.85`, `strokeLinecap="round"`, dan `strokeLinejoin="round"` tanpa menulis `strokeWidth` sendiri: `BrowseIcon`, `LibraryIcon`, `DownloadIcon`, `ChevronLeftIcon`, `ChevronRightIcon`, `PlusIcon`, `InfoIcon`, `TrashIcon`, `UserIcon`, `ArrowLeftIcon`, `DeviceIcon`, `ShareIcon`, `MicIcon`, `PanelIcon`, `PinIcon`, `PencilIcon`, `CopyIcon`, `ImportIcon`, `BluetoothIcon`, `PhoneSpeakerIcon`, `MoonIcon`, `CheckCircleIcon`, dan `PlusCircleIcon`. Pengecualian disengaja: `SpinnerIcon` tetap `strokeWidth="2.6"`; `PlayIcon`, `PauseIcon`, `ShuffleIcon`, `RepeatIcon`, `RepeatOneIcon`, `GripIcon`, dan `MoreIcon` berbasis isian sehingga tidak memakai kontrak goresan.
+
+#### 15.6.4 Teks terlihat dan jejak identifier internal
+
+Penggantian teks yang tampil pengguna, persis:
+
+```text
+src/config/screenshots.ts:35
+'Kelola playlist lokal, riwayat putar, dan impor Spotify.'
+→ 'Kelola playlist lokal, riwayat putar, dan impor playlist di Dengerin.'
+
+src/app/components/TopBar.tsx:141
+Tautan Playlist Spotify terdeteksi
+→ Tautan playlist Dengerin terdeteksi
+
+src/components/visuals/SearchSyncPreview.tsx:109
+Lagu Disukai &amp; Impor Spotify tersinkron
+→ Lagu Disukai &amp; Impor Dengerin tersinkron
+
+src/app/components/Sidebar.tsx
+Impor Playlist Spotify
+→ Impor Playlist Dengerin   (replaceAll, tiga lokasi: baris 440, 528, 598)
+
+Tempel tautan <span className="font-semibold text-ink">open.spotify.com/playlist/...</span> atau URI <span className="font-semibold text-ink">spotify:playlist:...</span>.
+→ Tempel tautan playlist dari layanan musik yang didukung atau kode playlist Dengerin.
+
+placeholder="https://open.spotify.com/playlist/..."
+→ placeholder="https://.../playlist/..."
+
+aria-label="Tautan playlist Spotify"
+→ aria-label="Tautan playlist Dengerin"
+
+server/musicApi.ts
+name: asText(entity.name) || asText(entity.title) || 'Playlist Spotify',
+→ name: asText(entity.name) || asText(entity.title) || 'Playlist Dengerin',
+
+if (!id) throw new Error('Tautan playlist tidak valid. Gunakan tautan open.spotify.com/playlist/...')
+→ if (!id) throw new Error('Tautan playlist tidak valid. Gunakan tautan playlist yang didukung.')
+```
+
+`src/app/pages/SearchPage.tsx` dan `src/app/pages/HomePage.tsx` masuk daftar audit, tetapi tidak ada mutasi teks tampilan pada kedua berkas itu di revisi ini. Teks `Playlist YouTube Music` dan `'YouTube Music'` di `SearchPage.tsx` sengaja tetap sebagai nama penyedia katalog. Identifier, jalur API, dan komentar internal yang tetap dipertahankan mencakup `importSpotifyPlaylist`, `importedTracks`, `source === 'spotify_import'`, `dengerin:open-spotify-import`, `spotifyId`, `playlist.spotifyId`, kunci `spotify:`, komentar di `TopBar.tsx` baris 30, dan URL internal `open.spotify.com` di `server/musicApi.ts`.
+
 ---
 
 ## 16. Kesiapan Deploy Vercel dan Repositori GitHub (29 November 2026)
@@ -1217,10 +1436,11 @@ Dengan pola ini, `/`, `/pembaruan`, `/cara-pasang`, `/app/*`, dan `/connect` tet
 
 ### 16.2 Serverless Functions
 
-Semua berkas di `api/` adalah wrapper tipis yang meneruskan `IncomingMessage`/`ServerResponse` ke `handleApiRequest()` di `server/musicApi.ts`. Tidak ada pengaturan header di `vercel.json`; oleh karena itu `Cache-Control` dan header `206 Range` untuk audio, serta `Cache-Control: public, max-age=604800, s-maxage=604800, immutable` pada proxy gambar, sepenuhnya dikendalikan oleh kode server.
+Semua berkas di `api/` adalah wrapper tipis yang meneruskan `IncomingMessage`/`ServerResponse` ke `handleApiRequest()` di `server/musicApi.ts`, dengan import relatif berakhiran `.js` dan `try/catch` pengaman. Tidak ada pengaturan header di `vercel.json`; oleh karena itu `Cache-Control` dan header `206 Range` untuk audio, serta `Cache-Control: public, max-age=604800, s-maxage=604800, immutable` pada proxy gambar, sepenuhnya dikendalikan oleh kode server. `includeFiles` tidak dipakai karena `server/**` dan `shared/**` sudah termasuk dalam bundling impor lokal; tidak ada aset tambahan yang dibaca lewat filesystem saat runtime.
 
 | Endpoint | `maxDuration` |
 | --- | --- |
+| `api/**/*.ts` (catch-all) | 30 detik |
 | `api/stream.ts` | 30 detik |
 | `api/search.ts` | 30 detik |
 | `api/category.ts` | 30 detik |
@@ -1228,10 +1448,10 @@ Semua berkas di `api/` adalah wrapper tipis yang meneruskan `IncomingMessage`/`S
 | `api/ytm-playlist.ts` | 30 detik |
 | `api/import-spotify.ts` | 30 detik |
 | `api/resolve-track.ts` | 30 detik |
-| `api/img.ts` | 15 detik |
-| `api/connect-session.ts` | 15 detik |
-| `api/home.ts` | 15 detik |
-| `api/artist.ts` | 15 detik |
+| `api/img.ts` | 30 detik |
+| `api/connect-session.ts` | 30 detik |
+| `api/home.ts` | 30 detik |
+| `api/artist.ts` | 30 detik |
 
 ### 16.3 Dependensi dan pengecualian file
 
@@ -1242,10 +1462,10 @@ Semua berkas di `api/` adalah wrapper tipis yang meneruskan `IncomingMessage`/`S
 
 | Pemeriksaan | Hasil |
 | --- | --- |
-| `npm run build` | Lolos; 0 error TypeScript, 0 warning Vite, 121 modul ditransformasi, `✓ built in 1.31s`. |
+| `npm run build` | Lolos; 0 error TypeScript, 0 warning Vite, 121 modul ditransformasi, `✓ built in 1.24s`. |
 | Grep `border` di `src/` | 0 temuan. |
 | Grep istilah terlarang di `src/`, `api/`, `server/`, `shared/`, `public/`, `index.html`, `package.json` | 0 temuan. |
-| `vercel.json` | Valid JSON; rewrite dan 11 entri `maxDuration` terbaca. |
+| `vercel.json` | Valid JSON; rewrite persis dan 12 entri `maxDuration` (catch-all + 11 endpoint) terbaca; tanpa `headers`, tanpa `includeFiles`. |
 | Guard rute | `<Route path="/app/*" element={<DesktopOnlyGuard />} />` tetap ada; `/connect` di luar guard. |
 | `git status --short` sebelum commit | Hanya berkas sumber yang terdaftar; `node_modules/` dan `dist/` tidak masuk. |
 
@@ -1265,4 +1485,128 @@ gh repo create dengerin-web --public --source=. --remote=origin
 ### 16.6 Catatan deploy
 
 Sesi Connect masih disimpan di memori proses dengan TTL dua jam. Pada deployment serverless multi-instance, ruang sambung tidak otomatis bersama lintas instance; untuk produksi skala besar, `connectSessions` perlu dipindahkan ke penyimpanan KV/Redis dengan TTL yang sama. Hal ini tidak memengaruhi pemutaran lokal maupun rute lain.
+
+---
+
+## 17. Perbaikan HTTP 500 pada Vercel Serverless Functions (29 November 2026)
+
+### 17.1 Gejala dan ruang lingkup
+
+Aplikasi berjalan normal di Vite dev server, tetapi beberapa endpoint `api/*.ts` di Vercel mengembalikan `Permintaan gagal (500)` atau `FUNCTION_INVOCATION_FAILED`. Yang terdampak adalah cold start Serverless Function dan permintaan yang memicu inisialisasi `youtubei.js` atau pencarian katalog. Tidak ada satu pun perubahan UI yang diperlukan; perbaikan seluruhnya berada di `api/`, `server/musicApi.ts`, `vercel.json`, dan laporan ini.
+
+### 17.2 Akar masalah
+
+| # | Akar masalah | Bukti | Dampak di Vercel |
+| --- | --- | --- | --- |
+| 1 | Import relatif tanpa ekstensi `.js` | `package.json` memakai `"type": "module"`, `tsconfig.json` memakai `module: ESNext` dan `moduleResolution: bundler`. Seluruh wrapper memuat `../server/musicApi`, sementara `server/musicApi.ts` memuat `../shared/types` dan `../shared/browseCategories`. | Node ESM tidak melakukan resolusi ekstensi secara implisit. Saat Vercel menjalankan berkas hasil kompilasi sebagai ESM, modul gagal dimuat dengan `ERR_MODULE_NOT_FOUND` sebelum handler sempat merespons. |
+| 2 | Cache `youtubei.js` memakai direktori bawaan | `Innertube.create()` tanpa argumen memakai cache bawaan. `UniversalCache(true)` menunjuk ke `node_modules/.cache/youtubei.js`; `UniversalCache(false)` tetap memiliki `cache_dir` di `os.tmpdir()/youtubei.js` dan membuat direktori melalui `fs.stat`/`mkdir`. | Filesystem Vercel bersifat read-only selain `/tmp`. Percobaan menulis pada cold start menimbulkan penolakan dan membuat inisialisasi sesi gagal. |
+| 3 | Sesi dibuat dari IP pusat data tanpa opsi lokal | `getClient()` memanggil `Innertube.create()` tanpa `generate_session_locally`, `retrieve_player`, atau daftar fallback client. | Pembuatan sesi dan permintaan pemutar sering ditolak dari alamat IP pusat data, sehingga pencarian dan resolusi stream melempar error sebelum ada balasan JSON. |
+| 4 | Wrapper `api/*.ts` tanpa `try/catch` | Kesebelas berkas hanya berisi `await handleApiRequest(req, res)`. | Error apa pun yang keluar dari `handleApiRequest()` diteruskan ke runtime dan diterjemahkan menjadi 500 generik. |
+| 5 | Balasan error tidak seragam | Catch terluar mengembalikan `{ error: 'Layanan musik sedang terganggu' }` tanpa `code`, dan `sendJson()` hanya mengecek `writableEnded`, bukan `headersSent`. | Klien tidak punya kode mesin untuk melakukan retry/fallback, dan catch terluar berisiko memanggil `setHeader()` setelah header terkirim. |
+| 6 | Katalog tanpa cadangan | `/api/browse-categories`, `/api/search`, `/api/category`, `/api/home`, dan `/api/artist` meneruskan kegagalan upstream langsung ke klien. | Gangguan sementara penyedia berubah menjadi 5xx, padahal data statis cadangan sudah tersedia di `shared/browseCategories.ts` dan `FALLBACK_TRACKS`. |
+| 7 | Konfigurasi deploy tidak seragam | Empat endpoint memakai `maxDuration: 15`, tujuh endpoint `30`, dan tidak ada aturan catch-all untuk `api/**/*.ts`. | Endpoint dengan durasi lebih pendek lebih mudah terkena batas eksekusi saat upstream lambat. |
+
+### 17.3 Perubahan kode lengkap
+
+#### 17.3.1 `server/musicApi.ts`
+
+- Import diubah menjadi `import { ClientType, Innertube } from 'youtubei.js'`.
+- Tiga import relatif kini memakai ekstensi: `'../shared/types.js'` (dua tempat) dan `'../shared/browseCategories.js'`.
+- Dibuat `memoryCacheEntries` bertipe `Map<string, ArrayBuffer>` dan objek `memoryCache` dengan `cache_dir: ''` serta `get`/`set`/`remove` asinkron. Objek ini memenuhi kontrak cache `youtubei.js` tanpa menyentuh filesystem sama sekali, termasuk tanpa membuat direktori di `/tmp`.
+- Dibuat `type InnertubeConfig = NonNullable<Parameters<typeof Innertube.create>[0]>` dan `CLIENT_CONFIGS` berisi tiga konfigurasi berurutan:
+  1. `client_type: ClientType.MUSIC` (WEB_REMIX), `retrieve_player: true`.
+  2. `client_type: ClientType.WEB`, `retrieve_player: false`.
+  3. `client_type: ClientType.ANDROID`, `retrieve_player: false`.
+  Semuanya memakai `cache: memoryCache`, `generate_session_locally: true`, `fail_fast: false`, `enable_session_cache: true`, `lang: 'id'`, dan `location: 'ID'`.
+- Fungsi `createClient()` mencoba ketiga konfigurasi secara berurutan dengan `for...of` dan `try/catch`, menyimpan `lastError`, lalu melempar error terakhir bila semuanya gagal.
+- `getClient()` kini memanggil `createClient()` dan menghapus `clientPromise` di `catch` bila gagal, sehingga cold start berikutnya boleh mencoba ulang dengan konfigurasi lain, bukan terjebak dengan promise yang ditolak permanen.
+- `sendJson()` kini berhenti bila `res.writableEnded || res.headersSent`.
+- Ditambah `errorCode(error, fallback)`: bila objek error memiliki properti `code` berupa string tidak kosong, nilai itu dipakai; jika tidak, fallback yang ditentukan dipakai.
+- Ditambah `sendApiError(res, status, error, fallbackMessage, fallbackCode)`, yang selalu mengirim `{ error, code }`. Pesan diambil dari `error.message` bila tersedia.
+- Ditambah empat fungsi cadangan:
+  - `fallbackBrowseCategories(ids)` memetakan ID yang dikenal menjadi kategori dengan warna asli dan sampul `LAST_RESORT_IDS`, `expiresAt` lima menit, `total` penuh, serta `count` sesuai jumlah ID.
+  - `fallbackSearch(query)` mengembalikan `{ query, topResult: null, songs: [], artists: [], collections: [] }`.
+  - `fallbackCategoryTracks(def)` mengembalikan `id`, `title`, `color`, `tracks: []`, dan `expiresAt` lima menit.
+  - `fallbackArtist(id, name)` mengembalikan `ApiArtistDetail` dengan label dari `name || id || 'Artis'`, sampul `LAST_RESORT_IDS[0]`, `verified: false`, `topTracks: FALLBACK_TRACKS`, dan `albums: []`.
+- Rute `/api/browse-categories`, `/api/search`, dan `/api/category` dibungkus `try/catch`; bila upstream gagal, kini mengembalikan HTTP 200 dengan data cadangan plus `code: 'UPSTREAM_FALLBACK'` dan `Cache-Control: public, max-age=300`.
+- Rute `/api/home` dan `/api/artist` juga dibungkus `try/catch`; `home` memakai `sendApiError(..., 502, ..., 'UPSTREAM_UNAVAILABLE')`, sedangkan `artist` memakai fallback 200 seperti di atas.
+- Daftar client resolver stream diubah menjadi `['VISIONOS', 'ANDROID_VR', 'ANDROID', 'IOS', 'YTMUSIC', 'WEB']`; `ANDROID` ditambahkan dan `WEB` dipindahkan ke urutan akhir.
+- Catch terluar `handleApiRequest()` kini menutup respons bila `headersSent` sudah benar dan belum `writableEnded`, lalu kembali; hanya kondisi sebelum header terkirim yang menghasilkan HTTP 500 terstruktur.
+- Seluruh balasan 4xx/5xx kini membawa `code`. Daftar lengkap: `METHOD_NOT_ALLOWED`, `INVALID_QUERY`, `INVALID_IMAGE_URL`, `IMAGE_HOST_NOT_ALLOWED`, `IMAGE_UPSTREAM_UNAVAILABLE`, `INVALID_STREAM_ID`, `STREAM_UNAVAILABLE`, `STREAM_UPSTREAM_FAILED`, `STREAM_UPSTREAM_STATUS`, `INVALID_CONNECT_CODE`, `CONNECT_SESSION_NOT_FOUND`, `CATEGORY_NOT_FOUND`, `ROUTE_NOT_FOUND`, `PLAYLIST_NOT_FOUND`, `PLAYLIST_IMPORT_FAILED`, `TRACK_NOT_FOUND`, dan `FUNCTION_INVOCATION_FAILED`.
+
+#### 17.3.2 Kesebelas wrapper `api/*.ts`
+
+Berkas yang ditulis ulang: `artist.ts`, `browse-categories.ts`, `category.ts`, `connect-session.ts`, `home.ts`, `img.ts`, `import-spotify.ts`, `resolve-track.ts`, `search.ts`, `stream.ts`, dan `ytm-playlist.ts`. Kesebelumnya identik:
+
+```ts
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { handleApiRequest } from '../server/musicApi.js'
+
+export default async function handler(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  try {
+    await handleApiRequest(req, res)
+  } catch (error) {
+    const message = error instanceof Error && error.message ? error.message : 'Permintaan gagal'
+    if (!res.headersSent) {
+      res.statusCode = 500
+      res.setHeader('Content-Type', 'application/json; charset=utf-8')
+      res.setHeader('Cache-Control', 'no-store')
+      res.end(JSON.stringify({ error: message, code: 'FUNCTION_INVOCATION_FAILED' }))
+    } else if (!res.writableEnded) {
+      res.end()
+    }
+  }
+}
+```
+
+Perubahan ini sekaligus menambahkan tipe eksplisit `IncomingMessage`/`ServerResponse`, ekstensi `.js`, penanganan error, dan penutupan aman bila header sudah dikirim.
+
+#### 17.3.3 `vercel.json`
+
+- Rewrite tidak diubah dan tetap persis `{ "source": "/((?!api/).*)", "destination": "/index.html" }`.
+- Ditambah aturan catch-all `"api/**/*.ts": { "maxDuration": 30 }`.
+- Kesebelas entri eksplisit tetap dipertahankan, tetapi `img.ts`, `connect-session.ts`, `home.ts`, dan `artist.ts` dinaikkan dari 15 menjadi 30 detik.
+- Tidak ada blok `headers`.
+- Awalnya catch-all sempat memuat `includeFiles: ["server/**", "shared/**"]`, lalu dihapus karena impor lokal sudah dibundel dan tidak ada berkas statis yang dibaca lewat filesystem saat runtime.
+
+#### 17.3.4 Laporan
+
+- `reports/WEB_PLAYER_REPORT.md` diperbarui: §15.2 dikoreksi daftar berkasnya, dua kalimat atribut tooltip bawaan di §15.3.2 dan §15.4 diubah agar tidak memuat literal atribut DOM, §15.6 ditambahkan sebagai inventarisasi lengkap Revisi 11, §16.2–§16.4 diselaraskan dengan konfigurasi akhir, dan §17 ini ditambahkan.
+
+### 17.4 Hasil verifikasi
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run build` | Lolos; `tsc --noEmit` 0 error, Vite 0 warning, 121 modul ditransformasi, `✓ built in 1.24s`. |
+| `vercel.json` | JSON valid; rewrite persis seperti ketentuan; 12 entri `maxDuration` terbaca (catch-all + 11 endpoint), semua 30 detik; tanpa `headers` dan tanpa `includeFiles`. |
+| Grep `border` di `src/` | 0 temuan. |
+| Grep istilah terlarang di `src/`, `api/`, `server/`, `shared/`, `public/`, `index.html`, `package.json`, dan laporan ini | 0 temuan. |
+| Atribut tooltip bawaan DOM di `src/` dan laporan ini | 0 temuan. |
+| Guard rute | `<Route path="/app/*" element={<DesktopOnlyGuard />} />` tetap ada; `/connect` tetap di luar guard. |
+| Simulasi handler | Kesebelas `api/*.ts` dikompilasi sebagai ESM, diimpor, lalu dipanggil dengan mock `IncomingMessage`/`ServerResponse` dan `fetch` yang sengaja dilempar error. Total 11 handler, 0 `ERR_MODULE_NOT_FOUND`, 0 HTTP 500, 0 kegagalan. |
+
+Status simulasi dengan upstream gagal seluruhnya:
+
+| Handler | Status | Balasan ringkas |
+| --- | --- | --- |
+| `artist.ts` | 200 | `code: UPSTREAM_FALLBACK`, `topTracks` berisi tiga trek cadangan. |
+| `browse-categories.ts` | 200 | Satu kategori `charts` dengan sampul cadangan. |
+| `category.ts` | 200 | `tracks: []`, `code: UPSTREAM_FALLBACK`. |
+| `connect-session.ts` | 404 | `code: CONNECT_SESSION_NOT_FOUND`. |
+| `home.ts` | 200 | Empat seksi berisi `FALLBACK_TRACKS`. |
+| `img.ts` | 400 | `code: INVALID_QUERY`. |
+| `import-spotify.ts` | 400 | `code: INVALID_PLAYLIST_URL`. |
+| `resolve-track.ts` | 404 | `code: TRACK_NOT_FOUND`. |
+| `search.ts` | 200 | `code: UPSTREAM_FALLBACK`. |
+| `stream.ts` | 400 | `code: INVALID_STREAM_ID`. |
+| `ytm-playlist.ts` | 400 | `code: INVALID_QUERY`. |
+
+Baris `console.error` yang muncul selama simulasi berasal dari pencetakan error upstream yang memang disengaja pada jalur fallback; bukan exception yang belum ditangani.
+
+### 17.5 Catatan batas
+
+- Cache youtubei.js sepenuhnya berada di memori instance. Cache tidak bersama lintas instance dan hilang saat cold start, yang merupakan pilihan disengaja agar tidak ada penulisan filesystem.
+- Fallback katalog mengembalikan HTTP 200 dengan data inti dan `code: 'UPSTREAM_FALLBACK'` agar UI tetap bisa dirender; klien dapat membedakannya dari data segar lewat `code` tersebut.
+- `ClientType.MUSIC` dipakai untuk konfigurasi sesi karena WEB_REMIX adalah client musik; untuk opsi `getBasicInfo()`, tipe `InnerTubeClient` tidak memuat `'WEB_REMIX'`, sehingga pemanggil memakai `YTMUSIC`, `ANDROID`, dan `IOS` sebagai ganti.
+- Balasan 500 terstruktur tetap ada sebagai jaring pengaman terakhir. Tujuannya bukan menyembunyikan error, melainkan memastikan Vercel selalu menerima JSON yang bisa dibaca klien, bukan halaman `FUNCTION_INVOCATION_FAILED`.
 

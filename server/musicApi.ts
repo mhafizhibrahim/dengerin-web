@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Readable } from 'node:stream'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
-import { Innertube } from 'youtubei.js'
+import { ClientType, Innertube } from 'youtubei.js'
 import type {
   ApiArtist,
   ApiArtistDetail,
@@ -26,10 +26,10 @@ import type {
   YtmPlaylistResponse,
   YtmPlaylistSummary,
   YtmPlaylistTrack,
-} from '../shared/types'
+} from '../shared/types.js'
 import type { Types } from 'youtubei.js'
-import { BROWSE_CATEGORIES, findBrowseCategory, genreArtistsFor, type BrowseCategoryDefinition } from '../shared/browseCategories'
-import { MAX_PLAYLIST_TRACKS } from '../shared/types'
+import { BROWSE_CATEGORIES, findBrowseCategory, genreArtistsFor, type BrowseCategoryDefinition } from '../shared/browseCategories.js'
+import { MAX_PLAYLIST_TRACKS } from '../shared/types.js'
 
 type LooseItem = Record<string, any>
 
@@ -91,6 +91,78 @@ const resolvedStreamCache = new Map<string, StreamInfo & { url: string }>()
 const streamCache = new Map<string, StreamMetadata>()
 let homeCacheEntry: { expiresAt: number; value: HomeResponse } | null = null
 let clientPromise: Promise<Innertube> | null = null
+
+/**
+ * Cache youtubei.js disimpan sepenuhnya di memori proses. Cache bawaan
+ * UniversalCache(false) tetap membuat direktori di os.tmpdir(), sedangkan
+ * UniversalCache(true) menulis ke node_modules/.cache. Keduanya tidak aman
+ * pada runtime serverless dengan filesystem read-only selain /tmp.
+ */
+const memoryCacheEntries = new Map<string, ArrayBuffer>()
+const memoryCache = {
+  cache_dir: '',
+  async get(key: string): Promise<ArrayBuffer | undefined> {
+    return memoryCacheEntries.get(key)
+  },
+  async set(key: string, value: ArrayBuffer): Promise<void> {
+    memoryCacheEntries.set(key, value)
+  },
+  async remove(key: string): Promise<void> {
+    memoryCacheEntries.delete(key)
+  },
+}
+
+type InnertubeConfig = NonNullable<Parameters<typeof Innertube.create>[0]>
+
+/**
+ * WEB_REMIX (YTMUSIC) dipakai lebih dulu, lalu WEB, lalu ANDROID.
+ * generate_session_locally menghindari panggilan pembuatan sesi yang sering
+ * ditolak dari alamat IP pusat data. fail_fast=false memberi fallback lokal.
+ */
+const CLIENT_CONFIGS: InnertubeConfig[] = [
+  {
+    cache: memoryCache,
+    client_type: ClientType.MUSIC,
+    generate_session_locally: true,
+    retrieve_player: true,
+    fail_fast: false,
+    enable_session_cache: true,
+    lang: 'id',
+    location: 'ID',
+  },
+  {
+    cache: memoryCache,
+    client_type: ClientType.WEB,
+    generate_session_locally: true,
+    retrieve_player: false,
+    fail_fast: false,
+    enable_session_cache: true,
+    lang: 'id',
+    location: 'ID',
+  },
+  {
+    cache: memoryCache,
+    client_type: ClientType.ANDROID,
+    generate_session_locally: true,
+    retrieve_player: false,
+    fail_fast: false,
+    enable_session_cache: true,
+    lang: 'id',
+    location: 'ID',
+  },
+]
+
+async function createClient(): Promise<Innertube> {
+  let lastError: unknown
+  for (const config of CLIENT_CONFIGS) {
+    try {
+      return await Innertube.create(config)
+    } catch (error) {
+      lastError = error
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('Sesi musik tidak tersedia')
+}
 
 interface CoverEntry {
   coverUrl: string
@@ -183,7 +255,12 @@ function sliceUpstreamBody(
 }
 
 function getClient(): Promise<Innertube> {
-  if (!clientPromise) clientPromise = Innertube.create()
+  if (!clientPromise) {
+    clientPromise = createClient().catch((error) => {
+      clientPromise = null
+      throw error
+    })
+  }
   return clientPromise
 }
 
@@ -1040,6 +1117,56 @@ async function browseCategories(ids: string[], refreshIds: Set<string>): Promise
   }
 }
 
+/** Katalog tetap terisi bila pencarian upstream gagal seluruhnya. */
+function fallbackBrowseCategories(ids: string[]): BrowseCategoriesResponse {
+  const categories = ids
+    .map((id) => findBrowseCategory(id))
+    .filter((def): def is BrowseCategoryDefinition => Boolean(def))
+    .map((def, index) => {
+      const cover = youtubeFallbackUrl(LAST_RESORT_IDS[index % LAST_RESORT_IDS.length])
+      return {
+        id: def.id,
+        title: def.title,
+        color: def.color,
+        coverUrl: cover,
+        coverFallbackUrl: cover,
+      }
+    })
+  return {
+    categories,
+    expiresAt: Date.now() + 5 * 60 * 1000,
+    total: BROWSE_CATEGORIES.length,
+    count: categories.length,
+  }
+}
+
+function fallbackSearch(query: string): SearchResponse {
+  return { query, topResult: null, songs: [], artists: [], collections: [] }
+}
+
+function fallbackCategoryTracks(def: BrowseCategoryDefinition): CategoryTracksResponse {
+  return {
+    id: def.id,
+    title: def.title,
+    color: def.color,
+    tracks: [],
+    expiresAt: Date.now() + 5 * 60 * 1000,
+  }
+}
+
+/** Detail artis tetap bisa dirender bila seluruh pencarian upstream gagal. */
+function fallbackArtist(id: string, name: string): ApiArtistDetail {
+  const label = name || id || 'Artis'
+  return {
+    id: id || label,
+    name: label,
+    thumbnail: youtubeFallbackUrl(LAST_RESORT_IDS[0]),
+    verified: false,
+    topTracks: FALLBACK_TRACKS,
+    albums: [],
+  }
+}
+
 /** Kategori yang memang ambient/instrumental boleh menyimpan kata instrumental. */
 const AMBIENT_CATEGORY_IDS = new Set(['lofi-belajar', 'tidur-sleep', 'instrumental'])
 const AMBIENT_ALLOWED = new Set(['instrumental', 'sped up', 'nightcore', '8d audio', 'slowed', 'reverb'])
@@ -1438,7 +1565,7 @@ async function resolveStream(id: string, quality: AudioQuality, force = false): 
   if (!force && cached && cached.expiresAt > Date.now()) return cached
 
   let lastError: unknown
-  const clients: Types.InnerTubeClient[] = ['VISIONOS', 'ANDROID_VR', 'IOS', 'WEB', 'YTMUSIC']
+  const clients: Types.InnerTubeClient[] = ['VISIONOS', 'ANDROID_VR', 'ANDROID', 'IOS', 'YTMUSIC', 'WEB']
   for (const name of clients) {
     try {
       const client = await getClient()
@@ -1477,11 +1604,31 @@ async function resolveStream(id: string, quality: AudioQuality, force = false): 
 }
 
 function sendJson(res: ServerResponse, status: number, value: unknown): void {
-  if (res.writableEnded) return
+  if (res.writableEnded || res.headersSent) return
   res.statusCode = status
   res.setHeader('Content-Type', 'application/json; charset=utf-8')
   if (!res.hasHeader('Cache-Control')) res.setHeader('Cache-Control', 'no-store')
   res.end(JSON.stringify(value))
+}
+
+function errorCode(error: unknown, fallback: string): string {
+  if (error && typeof error === 'object' && 'code' in error) {
+    const code = (error as { code?: unknown }).code
+    if (typeof code === 'string' && code) return code
+  }
+  return fallback
+}
+
+/** Balasan gagal selalu berbentuk { error, code } agar klien tidak menerima 500 mentah. */
+function sendApiError(
+  res: ServerResponse,
+  status: number,
+  error: unknown,
+  fallbackMessage: string,
+  fallbackCode: string,
+): void {
+  const message = error instanceof Error && error.message ? error.message : fallbackMessage
+  sendJson(res, status, { error: message, code: errorCode(error, fallbackCode) })
 }
 
 /** Ruang sambung perangkat disimpan di memori proses, bukan di penyimpanan permanen. */
@@ -1635,18 +1782,18 @@ async function fetchImage(url: string): Promise<CachedImage> {
 async function imageProxy(res: ServerResponse, url: URL): Promise<void> {
   const raw = url.searchParams.get('url')?.trim() ?? ''
   if (!raw) {
-    sendJson(res, 400, { error: 'Parameter url wajib diisi' })
+    sendJson(res, 400, { error: 'Parameter url wajib diisi', code: 'INVALID_QUERY' })
     return
   }
   let parsed: URL
   try {
     parsed = new URL(raw)
   } catch {
-    sendJson(res, 400, { error: 'URL gambar tidak valid' })
+    sendJson(res, 400, { error: 'URL gambar tidak valid', code: 'INVALID_IMAGE_URL' })
     return
   }
   if (!isAllowedImageUrl(parsed)) {
-    sendJson(res, 400, { error: 'Host gambar tidak diizinkan' })
+    sendJson(res, 400, { error: 'Host gambar tidak diizinkan', code: 'IMAGE_HOST_NOT_ALLOWED' })
     return
   }
   try {
@@ -1660,7 +1807,7 @@ async function imageProxy(res: ServerResponse, url: URL): Promise<void> {
     res.setHeader('X-Dengerin-Image', 'cache')
     res.end(image.body)
   } catch {
-    sendJson(res, 502, { error: 'Gambar tidak tersedia' })
+    sendJson(res, 502, { error: 'Gambar tidak tersedia', code: 'IMAGE_UPSTREAM_UNAVAILABLE' })
   }
 }
 
@@ -1718,7 +1865,7 @@ async function getStreamMetadata(id: string, quality: AudioQuality, force = fals
 async function stream(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
   const id = url.searchParams.get('id')?.trim() ?? ''
   if (!VIDEO_ID.test(id)) {
-    sendJson(res, 400, { error: 'ID audio tidak valid' })
+    sendJson(res, 400, { error: 'ID audio tidak valid', code: 'INVALID_STREAM_ID' })
     return
   }
   const quality: AudioQuality = url.searchParams.get('quality') === 'saver' ? 'saver' : 'standard'
@@ -1728,7 +1875,7 @@ async function stream(req: IncomingMessage, res: ServerResponse, url: URL): Prom
   try {
     metadata = await getStreamMetadata(id, quality)
   } catch (error) {
-    sendJson(res, 502, { error: error instanceof Error ? error.message : 'Gagal menyiapkan audio' })
+    sendApiError(res, 502, error, 'Gagal menyiapkan audio', 'STREAM_UNAVAILABLE')
     return
   }
 
@@ -1778,13 +1925,13 @@ async function stream(req: IncomingMessage, res: ServerResponse, url: URL): Prom
         signal: AbortSignal.timeout(30_000),
       })
     } catch (error) {
-      sendJson(res, 502, { error: error instanceof Error ? error.message : 'Audio tidak tersedia' })
+      sendApiError(res, 502, error, 'Audio tidak tersedia', 'STREAM_UPSTREAM_FAILED')
       return
     }
   }
   if (upstream.status !== 200 && upstream.status !== 206) {
     await upstream.body?.cancel()
-    sendJson(res, 502, { error: `Sumber audio merespons ${upstream.status}` })
+    sendJson(res, 502, { error: `Sumber audio merespons ${upstream.status}`, code: 'STREAM_UPSTREAM_STATUS' })
     return
   }
 
@@ -1849,7 +1996,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
     if (pathname === '/api/img') {
       if (req.method !== 'GET') {
         res.setHeader('Allow', 'GET')
-        sendJson(res, 405, { error: 'Metode tidak didukung' })
+        sendJson(res, 405, { error: 'Metode tidak didukung', code: 'METHOD_NOT_ALLOWED' })
         return
       }
       await imageProxy(res, url)
@@ -1862,12 +2009,12 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       if (req.method === 'GET') {
         const code = url.searchParams.get('code')?.trim() ?? ''
         if (!CONNECT_CODE.test(code)) {
-          sendJson(res, 400, { error: 'Kode sambung harus enam angka' })
+          sendJson(res, 400, { error: 'Kode sambung harus enam angka', code: 'INVALID_CONNECT_CODE' })
           return
         }
         const session = connectSessions.get(code)
         if (!session) {
-          sendJson(res, 404, { session: null, url: connectUrl(code), error: 'Ruang sambung tidak ditemukan' })
+          sendJson(res, 404, { session: null, url: connectUrl(code), error: 'Ruang sambung tidak ditemukan', code: 'CONNECT_SESSION_NOT_FOUND' })
           return
         }
         sendJson(res, 200, { session: publicConnectSession(session), url: connectUrl(code) })
@@ -1929,36 +2076,41 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       }
 
       res.setHeader('Allow', 'GET, POST')
-      sendJson(res, 405, { error: 'Metode tidak didukung' })
+      sendJson(res, 405, { error: 'Metode tidak didukung', code: 'METHOD_NOT_ALLOWED' })
       return
     }
 
     if (pathname === '/api/search') {
       if (req.method !== 'GET') {
         res.setHeader('Allow', 'GET')
-        sendJson(res, 405, { error: 'Metode tidak didukung' })
+        sendJson(res, 405, { error: 'Metode tidak didukung', code: 'METHOD_NOT_ALLOWED' })
         return
       }
       const query = url.searchParams.get('q')?.trim() ?? ''
       if (!query) {
-        sendJson(res, 400, { error: 'Parameter q wajib diisi' })
+        sendJson(res, 400, { error: 'Parameter q wajib diisi', code: 'INVALID_QUERY' })
         return
       }
       const rawType = url.searchParams.get('type') ?? 'all'
       const type = rawType === 'songs' || rawType === 'artists' || rawType === 'playlists' ? rawType : 'all'
-      sendJson(res, 200, await search(query, type))
+      try {
+        sendJson(res, 200, await search(query, type))
+      } catch (error) {
+        console.error('[dengerin-api] search fallback', error)
+        sendJson(res, 200, { ...fallbackSearch(query), code: 'UPSTREAM_FALLBACK' })
+      }
       return
     }
 
     if (pathname === '/api/ytm-playlist') {
       if (req.method !== 'GET') {
         res.setHeader('Allow', 'GET')
-        sendJson(res, 405, { error: 'Metode tidak didukung' })
+        sendJson(res, 405, { error: 'Metode tidak didukung', code: 'METHOD_NOT_ALLOWED' })
         return
       }
       const id = url.searchParams.get('id')?.trim() ?? ''
       if (!id) {
-        sendJson(res, 400, { error: 'Parameter id wajib diisi' })
+        sendJson(res, 400, { error: 'Parameter id wajib diisi', code: 'INVALID_QUERY' })
         return
       }
       try {
@@ -1966,7 +2118,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         res.setHeader('Cache-Control', 'public, max-age=1800')
         sendJson(res, 200, value)
       } catch (error) {
-        sendJson(res, 404, { error: error instanceof Error ? error.message : 'Playlist tidak ditemukan' })
+        sendApiError(res, 404, error, 'Playlist tidak ditemukan', 'PLAYLIST_NOT_FOUND')
       }
       return
     }
@@ -1974,18 +2126,18 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
     if (pathname === '/api/import-spotify') {
       if (req.method !== 'GET') {
         res.setHeader('Allow', 'GET')
-        sendJson(res, 405, { error: 'Metode tidak didukung' })
+        sendJson(res, 405, { error: 'Metode tidak didukung', code: 'METHOD_NOT_ALLOWED' })
         return
       }
       const rawUrl = url.searchParams.get('url')?.trim() ?? ''
       if (!rawUrl) {
-        sendJson(res, 400, { error: 'Tautan playlist wajib diisi' })
+        sendJson(res, 400, { error: 'Tautan playlist wajib diisi', code: 'INVALID_PLAYLIST_URL' })
         return
       }
       try {
         sendJson(res, 200, await importSpotify(rawUrl))
       } catch (error) {
-        sendJson(res, 400, { error: error instanceof Error ? error.message : 'Playlist tidak dapat diimpor' })
+        sendApiError(res, 400, error, 'Playlist tidak dapat diimpor', 'PLAYLIST_IMPORT_FAILED')
       }
       return
     }
@@ -1993,20 +2145,20 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
     if (pathname === '/api/resolve-track') {
       if (req.method !== 'GET') {
         res.setHeader('Allow', 'GET')
-        sendJson(res, 405, { error: 'Metode tidak didukung' })
+        sendJson(res, 405, { error: 'Metode tidak didukung', code: 'METHOD_NOT_ALLOWED' })
         return
       }
       const title = url.searchParams.get('title')?.trim() ?? ''
       const artist = url.searchParams.get('artist')?.trim() ?? ''
       const durationMs = Number(url.searchParams.get('durationMs') ?? 0)
       if (!title || !artist) {
-        sendJson(res, 400, { error: 'Judul dan nama artis wajib diisi' })
+        sendJson(res, 400, { error: 'Judul dan nama artis wajib diisi', code: 'INVALID_QUERY' })
         return
       }
       try {
         sendJson(res, 200, await resolveSpotifyTrack(title, artist, Number.isFinite(durationMs) ? durationMs : 0))
       } catch (error) {
-        sendJson(res, 404, { error: error instanceof Error ? error.message : 'Lagu tidak ditemukan' })
+        sendApiError(res, 404, error, 'Lagu tidak ditemukan', 'TRACK_NOT_FOUND')
       }
       return
     }
@@ -2014,7 +2166,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
     if (pathname === '/api/browse-categories') {
       if (req.method !== 'GET') {
         res.setHeader('Allow', 'GET')
-        sendJson(res, 405, { error: 'Metode tidak didukung' })
+        sendJson(res, 405, { error: 'Metode tidak didukung', code: 'METHOD_NOT_ALLOWED' })
         return
       }
       const rawIds = url.searchParams.get('ids')
@@ -2022,7 +2174,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       if (rawIds !== null) {
         ids = rawIds.split(',').map((id) => id.trim()).filter((id) => Boolean(findBrowseCategory(id)))
         if (!ids.length) {
-          sendJson(res, 400, { error: 'Parameter ids tidak memiliki kategori yang dikenal' })
+          sendJson(res, 400, { error: 'Parameter ids tidak memiliki kategori yang dikenal', code: 'INVALID_QUERY' })
           return
         }
       } else {
@@ -2035,65 +2187,91 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         ids = BROWSE_CATEGORIES.slice(offset, offset + limit).map((category) => category.id)
       }
       const refreshIds = new Set(url.searchParams.get('refresh') === '1' ? ids : [])
-      const value = await browseCategories(ids, refreshIds)
-      res.setHeader('Cache-Control', 'public, max-age=86400')
-      sendJson(res, 200, value)
+      try {
+        const value = await browseCategories(ids, refreshIds)
+        res.setHeader('Cache-Control', 'public, max-age=86400')
+        sendJson(res, 200, value)
+      } catch (error) {
+        console.error('[dengerin-api] browse-categories fallback', error)
+        res.setHeader('Cache-Control', 'public, max-age=300')
+        sendJson(res, 200, { ...fallbackBrowseCategories(ids), code: 'UPSTREAM_FALLBACK' })
+      }
       return
     }
 
     if (pathname === '/api/category') {
       if (req.method !== 'GET') {
         res.setHeader('Allow', 'GET')
-        sendJson(res, 405, { error: 'Metode tidak didukung' })
+        sendJson(res, 405, { error: 'Metode tidak didukung', code: 'METHOD_NOT_ALLOWED' })
         return
       }
       const id = url.searchParams.get('id')?.trim() ?? ''
       const def = findBrowseCategory(id)
       if (!def) {
-        sendJson(res, 404, { error: 'Kategori tidak ditemukan' })
+        sendJson(res, 404, { error: 'Kategori tidak ditemukan', code: 'CATEGORY_NOT_FOUND' })
         return
       }
-      const value = await categoryTracks(def)
-      res.setHeader('Cache-Control', 'public, max-age=3600')
-      sendJson(res, 200, value)
+      try {
+        const value = await categoryTracks(def)
+        res.setHeader('Cache-Control', 'public, max-age=3600')
+        sendJson(res, 200, value)
+      } catch (error) {
+        console.error('[dengerin-api] category fallback', error)
+        res.setHeader('Cache-Control', 'public, max-age=300')
+        sendJson(res, 200, { ...fallbackCategoryTracks(def), code: 'UPSTREAM_FALLBACK' })
+      }
       return
     }
 
     if (pathname === '/api/home') {
-      sendJson(res, 200, await home())
+      try {
+        sendJson(res, 200, await home())
+      } catch (error) {
+        sendApiError(res, 502, error, 'Beranda tidak tersedia', 'UPSTREAM_UNAVAILABLE')
+      }
       return
     }
 
     if (pathname === '/api/artist') {
       if (req.method !== 'GET') {
         res.setHeader('Allow', 'GET')
-        sendJson(res, 405, { error: 'Metode tidak didukung' })
+        sendJson(res, 405, { error: 'Metode tidak didukung', code: 'METHOD_NOT_ALLOWED' })
         return
       }
       const id = url.searchParams.get('id')?.trim() ?? ''
       const name = url.searchParams.get('name')?.trim() ?? ''
       if (!id && !name) {
-        sendJson(res, 400, { error: 'Parameter id atau name wajib diisi' })
+        sendJson(res, 400, { error: 'Parameter id atau name wajib diisi', code: 'INVALID_QUERY' })
         return
       }
-      sendJson(res, 200, await artistById(id, name))
+      try {
+        sendJson(res, 200, await artistById(id, name))
+      } catch (error) {
+        console.error('[dengerin-api] artist fallback', error)
+        res.setHeader('Cache-Control', 'public, max-age=300')
+        sendJson(res, 200, { ...fallbackArtist(id, name), code: 'UPSTREAM_FALLBACK' })
+      }
       return
     }
 
     if (pathname === '/api/stream') {
       if (req.method !== 'GET' && req.method !== 'HEAD') {
         res.setHeader('Allow', 'GET, HEAD')
-        sendJson(res, 405, { error: 'Metode tidak didukung' })
+        sendJson(res, 405, { error: 'Metode tidak didukung', code: 'METHOD_NOT_ALLOWED' })
         return
       }
       await stream(req, res, url)
       return
     }
 
-    sendJson(res, 404, { error: 'Rute API tidak ditemukan' })
+    sendJson(res, 404, { error: 'Rute API tidak ditemukan', code: 'ROUTE_NOT_FOUND' })
   } catch (error) {
     console.error('[dengerin-api]', error)
-    sendJson(res, 500, { error: 'Layanan musik sedang terganggu' })
+    if (res.headersSent) {
+      if (!res.writableEnded) res.end()
+      return
+    }
+    sendJson(res, 500, { error: 'Layanan musik sedang terganggu', code: 'FUNCTION_INVOCATION_FAILED' })
   }
 }
 
