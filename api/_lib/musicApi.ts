@@ -750,40 +750,86 @@ function scoreCandidate(track: ApiTrack, title: string, artist: string, duration
   return score
 }
 
-async function findMatchingTrack(title: string, artist: string, durationMs: number): Promise<ApiTrack | null> {
-  const client = await getClient()
-  const queries = [`${artist} - ${title} official audio`, `${artist} ${title}`]
-  const candidates: ApiTrack[] = []
-  for (const query of queries) {
-    try {
-      const result = await withUpstreamLimit(() => client.music.search(query, { type: 'song' })) as unknown as LooseItem
-      candidates.push(...collectItems(result).map(trackFromItem).filter((track): track is ApiTrack => Boolean(track)))
-      if (candidates.length < 4) {
-        const general = await withUpstreamLimit(() => client.search(query, { type: 'video' }))
-        candidates.push(
-          ...general.results
-            .filter((node) => node.type === 'Video')
-            .map((node) => trackFromVideo(node as unknown as LooseItem))
-            .filter((track): track is ApiTrack => Boolean(track)),
-        )
-      }
-      if (candidates.length >= 4) break
-    } catch {
-      // Kueri berikutnya tetap dicoba bila satu bentuk kueri gagal.
-    }
-  }
-  if (!candidates.length) return null
-  const unique = dedupeTracks(candidates)
-  unique.sort((left, right) => scoreCandidate(right, title, artist, durationMs) - scoreCandidate(left, title, artist, durationMs))
-  return unique[0] ?? null
+/** Batas atas durasi lagu: menolak kompilasi berjam-jam dari pencarian umum. */
+const MAX_RESOLVE_DURATION = 15 * 60
+const NON_SONG_TITLE = /\b(1|2|3|4|5|6|8|10|12|24)\s*(hour|hr|jam)\b|\b(full album|nonstop|megamix|compilation|kumpulan lagu|playlist mix|loop)\b/i
+
+function isReasonableResolveCandidate(track: ApiTrack, strictDuration: boolean): boolean {
+  if (NON_SONG_TITLE.test(track.title)) return false
+  if (track.duration > MAX_RESOLVE_DURATION) return false
+  return !strictDuration || track.duration > 0
 }
 
-async function resolveSpotifyTrack(title: string, artist: string, durationMs: number): Promise<ResolvedTrack> {
+type ResolveSearchKind = 'song' | 'all' | 'video'
+
+async function searchResolveCandidates(query: string, kind: ResolveSearchKind): Promise<ApiTrack[]> {
+  try {
+    const client = await getClient()
+    if (kind === 'video') {
+      const result = await withUpstreamLimit(() => client.search(query, { type: 'video' }))
+      return result.results
+        .filter((node) => node.type === 'Video')
+        .map((node) => trackFromVideo(node as unknown as LooseItem))
+        .filter((track): track is ApiTrack => Boolean(track))
+    }
+    const result = await withUpstreamLimit(() => client.music.search(
+      query,
+      kind === 'song' ? { type: 'song' } : undefined,
+    )) as unknown as LooseItem
+    return collectItems(result).map(trackFromItem).filter((track): track is ApiTrack => Boolean(track))
+  } catch {
+    // Tingkat pencarian berikutnya tetap dicoba bila satu kueri gagal.
+    return []
+  }
+}
+
+/**
+ * Pencarian bertingkat: katalog musik, lalu katalog musik umum, lalu video YouTube.
+ * `exclude` selalu dipakai sebelum penilaian agar kandidat yang sudah gagal
+ * distream tidak pernah dipilih lagi.
+ */
+async function findMatchingTrack(
+  title: string,
+  artist: string,
+  durationMs: number,
+  exclude: Set<string>,
+): Promise<ApiTrack | null> {
+  const base = `${title} ${artist}`
+  const tiers: Array<{ query: string; kind: ResolveSearchKind; strictDuration: boolean }> = [
+    { query: base, kind: 'song', strictDuration: false },
+    { query: `${base} audio`, kind: 'all', strictDuration: false },
+    { query: `${base} official audio`, kind: 'video', strictDuration: true },
+  ]
+  for (const tier of tiers) {
+    const candidates = (await searchResolveCandidates(tier.query, tier.kind)).filter(
+      (track) => VIDEO_ID.test(track.id) && !exclude.has(track.id)
+        && isReasonableResolveCandidate(track, tier.strictDuration),
+    )
+    if (!candidates.length) continue
+    const unique = dedupeTracks(candidates)
+    unique.sort((left, right) => scoreCandidate(right, title, artist, durationMs) - scoreCandidate(left, title, artist, durationMs))
+    return unique[0] ?? null
+  }
+  return null
+}
+
+async function resolveSpotifyTrack(
+  title: string,
+  artist: string,
+  durationMs: number,
+  excludeIds: string[] = [],
+  force = false,
+): Promise<ResolvedTrack> {
+  const exclude = new Set(excludeIds.filter((id) => VIDEO_ID.test(id)))
   const key = `${normalizeText(artist)}|${normalizeText(title)}|${Math.round(durationMs / 1000)}`
-  const cached = resolveCache.get(key)
-  if (cached && cached.expiresAt > Date.now()) return cached.value
-  const track = await findMatchingTrack(title, artist, durationMs)
-  if (!track || !VIDEO_ID.test(track.id)) throw new Error('Audio YouTube untuk lagu ini tidak ditemukan.')
+  if (!exclude.size && !force) {
+    const cached = resolveCache.get(key)
+    if (cached && cached.expiresAt > Date.now() && !exclude.has(cached.value.videoId)) return cached.value
+  }
+  const track = await findMatchingTrack(title, artist, durationMs, exclude)
+  if (!track || !VIDEO_ID.test(track.id) || exclude.has(track.id)) {
+    throw new Error('Audio YouTube untuk lagu ini tidak ditemukan.')
+  }
   const value: ResolvedTrack = {
     videoId: track.id,
     title: track.title,
@@ -2436,12 +2482,23 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       const title = url.searchParams.get('title')?.trim() ?? ''
       const artist = url.searchParams.get('artist')?.trim() ?? ''
       const durationMs = Number(url.searchParams.get('durationMs') ?? 0)
+      const exclude = (url.searchParams.get('exclude') ?? '')
+        .split(',')
+        .map((id) => id.trim())
+        .filter((id) => VIDEO_ID.test(id))
+      const force = url.searchParams.get('force') === '1'
       if (!title || !artist) {
         sendJson(res, 400, { error: 'Judul dan nama artis wajib diisi', code: 'INVALID_QUERY' })
         return
       }
       try {
-        sendJson(res, 200, await resolveSpotifyTrack(title, artist, Number.isFinite(durationMs) ? durationMs : 0))
+        sendJson(res, 200, await resolveSpotifyTrack(
+          title,
+          artist,
+          Number.isFinite(durationMs) ? durationMs : 0,
+          exclude,
+          force,
+        ))
       } catch (error) {
         sendApiError(res, 404, error, 'Lagu tidak ditemukan', 'TRACK_NOT_FOUND')
       }

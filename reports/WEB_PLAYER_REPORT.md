@@ -2446,3 +2446,80 @@ Tujuan revisi ini adalah menghilangkan suara patah-patah pada Dengerin Desktop d
 
 **Diubah:** `scripts/copy-release.mjs`, `src-tauri/src/lib.rs`, `src/app/lib/api.ts`, `src-tauri/resources/backend/standalone.mjs` (generated), `release/Dengerin.exe`, `release/Dengerin-setup.exe`, `release/resources/backend/standalone.mjs` (baru), dan laporan ini.
 
+---
+
+## 27. Revisi 27 — Lagu playlist impor tidak lagi nyangkut loading (30 November 2026)
+
+### 27.1 Akar masalah
+
+Gabungan kebijakan §11 dan §25 menciptakan jalur buntu untuk lagu `spotify_import`:
+
+1. `playTrack()`/`playQueue()` menyalakan `isLoading: true` seketika (§11). Lagu impor belum memiliki `videoId`, jadi `AudioBridge` menunggu `ensureResolved()`.
+2. `ensureResolved()` lama tidak punya batas waktu dan menelan semua kegagalan: ia mengembalikan lagu asli tanpa `videoId`. `AudioBridge` lalu memanggil `loadCurrent()`; `load()` melihat `id` kosong dan **menyalakan lagi** `isLoading: true` tanpa jalan keluar. Satu lagu yang gagal di-resolve membuat spinner menyala selamanya, sehingga shuffle berhenti di lagu itu.
+3. Resolver server hanya memilih **satu** kandidat terbaik. Bila kandidat itu terkena pembatasan wilayah/usia, dihapus, atau `/api/stream` menjawab `502/404`, tidak ada kandidat alternatif; klien juga tidak punya jalur pemulihan karena §25 sengaja menghapus seluruh retry `src`.
+4. Karena §25 menghapus retry pada `waiting`/`stalled` **dan** pada `error`, kegagalan media nyata tidak pernah dibersihkan: `isPlaying` tetap `true`, `isLoading` tetap `true`, dan antrean tidak pernah melangkah.
+
+Perbaikan ini sengaja memisahkan dua hal: **buffer sementara tidak pernah memuat ulang sumber** (streaming zero-copy §25 tetap utuh), sedangkan **error media nyata** mendapat pemulihan terbatas.
+
+### 27.2 Perubahan server — `api/_lib/musicApi.ts`
+
+- `/api/resolve-track` menerima `exclude=<videoId>` (bisa beberapa, dipisah koma) dan `force=1`. `VIDEO_ID` dipakai untuk membuang nilai yang bukan ID video; `force`/`exclude` melewati cache resolve sehingga kandidat lama yang buruk tidak dikembalikan lagi.
+- `findMatchingTrack()` sekarang bertingkat dan selalu memfilter `exclude` sebelum penilaian:
+  1. YouTube Music `songs` dengan `"<title> <artist>"`;
+  2. YouTube Music `all` dengan `"<title> <artist> audio"`;
+  3. YouTube umum `client.search(..., { type: 'video' })` dengan `"<title> <artist> official audio"`.
+- `isReasonableResolveCandidate()` menolak judul kompilasi/`1 hour`/`full album`/`nonstop`/`mix`/`loop` dan apa pun yang lebih dari 15 menit. Tingkat ketiga juga mewajibkan durasi `> 0`, sehingga daftar putar berjam-jam tidak masuk.
+- `resolveSpotifyTrack()` memvalidasi hasil akhir terhadap `exclude` sekali lagi sebelum menulis cache. Nilai `ResolvedTrack` dan kontrak JSON tidak berubah.
+
+### 27.3 Perubahan klien
+
+| Berkas | Perubahan |
+| --- | --- |
+| `src/app/lib/api.ts` | `resolveTrack()` meneruskan `exclude` dan `force=1` sebagai parameter kueri. |
+| `src/app/player/resolveTrack.ts` | `tryResolve()` baru mengembalikan `{ track, ok }`; request dibungkus `AbortSignal.timeout(12000)`. Kegagalan/timeout/null menandai `failed`, memadamkan `isLoading` bila lagu itu sedang aktif, dan mengembalikan `ok: false`. `ensureResolved()` tetap ada sebagai pembungkus kompatibel. Cache dan `inFlight` dibedakan menurut `exclude`/`force`. |
+| `src/app/player/AudioBridge.tsx` | Efek resolusi memakai `tryResolve()`. Bila resolusi gagal/timeout atau tetap tanpa `videoId`, `audioEngine.notifyUnplayable()` dipanggil; spinner dipastikan mati dan antrean dilanjutkan. |
+| `src/app/store/playerStore.ts` | Aksi `clearResolvedVideo(trackId, videoId)` menghapus pasangan cache `spotifyCache` yang bermasalah dan membersihkan `videoId` pada queue, koleksi, riwayat, dan lagu tersimpan. |
+| `src/app/player/audioEngine.ts` | Hanya event `error` nyata yang memicu `handleMediaError()`. Lagu impor: hapus kandidat buruk dari cache, minta kandidat baru dengan `exclude` kumulatif + `force=1`, maksimal **2 kali**, lalu muat ulang elemen. Lagu YTM biasa: muat ulang sumber sekali dengan `retry=1`. Bila masih gagal, `failCurrentTrack()` mematikan `isLoading`, lalu `next(false)` setelah **400 ms** bila `queue.length > 1`; `failureStreak` menghentikan antrean bila semua lagu gagal sehingga tidak ada loop tak berujung. `playing` yang berhasil meng-reset streak. |
+
+### 27.4 Jaminan streaming §25
+
+- `waiting`/`stalled` tidak disentuh: tetap hanya menyalakan indikator buffer, tanpa `pause()`, `removeAttribute('src')`, watchdog, atau reload sumber.
+- `streamLocal()`, `Range` passthrough, `Readable.fromWeb(...).pipe(res)`, `AbortController`, `DIRECT_URL_TTL`, `playbackProgress`, dan `warm=1` tidak diubah. Pencarian alternatif hanya terjadi pada kegagalan resolusi/stream, bukan pada buffering normal.
+- `retry=1` hanya ditambahkan pada URL `/api/stream` saat error nyata; handler lokal mengabaikan parameter tersebut dan tetap menjawab `206` dengan `Content-Range` asli.
+
+### 27.5 Hasil verifikasi
+
+```text
+npm run build
+> tsc --noEmit && vite build
+✓ 559 modules transformed.
+✓ built in 1.91s          (0 error TypeScript, 0 warning Vite)
+
+cargo check (src-tauri/)  → 0 error, Finished dev profile in 17.37s
+npm run tauri:build       → sukses, NSIS 4.08 MiB
+[release] disalin: release\Dengerin.exe, release\Dengerin-setup.exe,
+                   release\resources\backend\standalone.mjs
+```
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| Grep `border` di `src/` | **0 temuan**. |
+| Grep terma terlarang pada kode aplikasi yang diubah | **0 temuan**. |
+| `/api/resolve-track` tanpa `exclude` | `200`, `videoId=NVc2La5AkGA`. |
+| `/api/resolve-track?exclude=NVc2La5AkGA&force=1` | `200`, `videoId=y2AB0W8ezxo` — berbeda dari kandidat pertama. |
+| `/api/resolve-track?exclude=NVc2La5AkGA,y2AB0W8ezxo&force=1` | `200`, `videoId=Rw2e2YhQby8` — tidak ada kandidat yang dikecualikan. |
+| `GET /api/stream?id=…&quality=standard&retry=1`, `Range: bytes=0-1023` | **206**, `Content-Range: bytes 0-1023/5602621`, `Content-Length: 1024`, `Accept-Ranges: bytes`, `X-Dengerin-Audio: aac-131`. |
+| Isi bundel backend | `MAX_RESOLVE_DURATION = 15 * 60`, kueri `"<base> official audio"`, dan parser `exclude` hadir di `standalone.mjs`. |
+| Artefak `release/` | `Dengerin.exe` 11.251.712 byte, `Dengerin-setup.exe` 4.272.049 byte, `resources/backend/standalone.mjs` 1.427.758 byte. |
+
+Proses `Dengerin.exe` lama ditutup lebih dulu sebelum `npm run tauri:build`, sehingga tidak ada bentrok berkas atau port `3001`.
+
+### 27.6 Dampak dan batas
+
+- Playlist impor sekarang mengalir melewati lagu yang videoId-nya buruk: kandidat alternatif diminta otomatis, atau bila benar-benar tidak ada lagu lanjut dalam `400 ms` dengan spinner mati.
+- Lagu YTM biasa tetap memakai satu sumber tanpa reload saat buffer; pemulihan hanya terjadi setelah error media nyata.
+- Batas dua percobaan pemulihan dan `failureStreak` mencegah permintaan resolve berulang tak berhenti bila seluruh antrean bermasalah.
+- Tidak ada perubahan pada `src/App.tsx`, guard `/app/*`, `vercel.json`, `tauri.conf.json`, `src-tauri/src/lib.rs`, atau konfigurasi animasi.
+
+**Diubah:** `api/_lib/musicApi.ts`, `src/app/lib/api.ts`, `src/app/player/resolveTrack.ts`, `src/app/player/audioEngine.ts`, `src/app/player/AudioBridge.tsx`, `src/app/store/playerStore.ts`, `src-tauri/resources/backend/standalone.mjs` (generated), `release/Dengerin.exe`, `release/Dengerin-setup.exe`, `release/resources/backend/standalone.mjs`, dan laporan ini.
+

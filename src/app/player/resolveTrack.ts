@@ -5,11 +5,32 @@ import { trackNeedsResolve } from '../lib/spotify'
 import { coverCacheKey, spotifyTrackKey } from '../lib/trackKey'
 import { usePlayerStore } from '../store/playerStore'
 
+const RESOLVE_TIMEOUT_MS = 12_000
 const inFlight = new Map<string, Promise<{ videoId: string; thumbnail: string }>>()
 const failed = new Set<string>()
 const coverQueue: Array<() => void> = []
 let coverActive = 0
 const MAX_COVER_CONCURRENCY = 3
+
+export interface ResolveOptions {
+  /** videoId yang sudah terbukti gagal distream; server harus mencari kandidat lain. */
+  exclude?: string
+  /** Lewati cache resolve saat kandidat tersimpan terbukti buruk. */
+  force?: boolean
+  timeoutMs?: number
+}
+
+export interface ResolveOutcome {
+  track: ApiTrack
+  ok: boolean
+}
+
+function resolveAbortSignal(timeoutMs: number): AbortSignal {
+  if (typeof AbortSignal.timeout === 'function') return AbortSignal.timeout(timeoutMs)
+  const controller = new AbortController()
+  window.setTimeout(() => controller.abort(), timeoutMs)
+  return controller.signal
+}
 
 function pumpCoverQueue(): void {
   while (coverActive < MAX_COVER_CONCURRENCY && coverQueue.length > 0) {
@@ -32,27 +53,43 @@ export function trackHasResolvedCover(track: ApiTrack, playlistCover?: string): 
   return Boolean(track.coverUrl)
 }
 
-export async function ensureResolved(track: ApiTrack): Promise<ApiTrack> {
-  if (!trackNeedsResolve(track)) return track
+/**
+ * Satu resolusi selalu memiliki batas waktu. Kegagalan jaringan, timeout, dan
+ * respons null tidak boleh membiarkan spinner menyala tanpa batas.
+ */
+export async function tryResolve(track: ApiTrack, options: ResolveOptions = {}): Promise<ResolveOutcome> {
+  if (!trackNeedsResolve(track)) return { track, ok: true }
 
-  const store = usePlayerStore.getState()
   const key = spotifyTrackKey(track)
-  const cached = store.spotifyCache?.[key]
-  if (cached) {
-    const stored = store.coverCache?.[key] || store.coverCache?.[coverCacheKey(track)] || ''
-    const cover = youtubeArtwork(cached) || stored
-    store.applyResolvedVideo(track.id, cached, cover || undefined)
-    return { ...track, videoId: cached, ...(cover ? { coverUrl: cover, thumbnail: cover } : {}) }
+  const excluded = new Set((options.exclude ?? '').split(',').map((id) => id.trim()).filter(Boolean))
+  if (!excluded.size && !options.force) {
+    const state = usePlayerStore.getState()
+    const cached = state.spotifyCache?.[key]
+    if (cached && !excluded.has(cached)) {
+      const stored = state.coverCache?.[key] || state.coverCache?.[coverCacheKey(track)] || ''
+      const cover = youtubeArtwork(cached) || stored
+      state.applyResolvedVideo(track.id, cached, cover || undefined)
+      return {
+        track: { ...track, videoId: cached, ...(cover ? { coverUrl: cover, thumbnail: cover } : {}) },
+        ok: true,
+      }
+    }
+    if (failed.has(key)) return { track, ok: false }
   }
-  if (failed.has(key)) return track
 
-  let promise = inFlight.get(key)
+  const attemptKey = `${key}|${options.exclude ?? ''}|${options.force ? 'force' : 'normal'}`
+  let promise = inFlight.get(attemptKey)
   if (!promise) {
     promise = resolveTrack({
       title: track.title,
       artist: track.artist,
       duration: track.duration,
-    }).then((result) => {
+      ...(options.exclude ? { exclude: options.exclude } : {}),
+      ...(options.force ? { force: true } : {}),
+    }, resolveAbortSignal(options.timeoutMs ?? RESOLVE_TIMEOUT_MS)).then((result) => {
+      if (!result.videoId || excluded.has(result.videoId)) {
+        throw new Error('Resolver mengembalikan kandidat yang tidak layak.')
+      }
       const state = usePlayerStore.getState()
       const cover = youtubeArtwork(result.videoId) || result.thumbnail
       state.setResolvedVideoId(key, result.videoId)
@@ -60,25 +97,40 @@ export async function ensureResolved(track: ApiTrack): Promise<ApiTrack> {
       if (cover) state.setCoverCache(coverCacheKey(track), cover)
       return { videoId: result.videoId, thumbnail: cover }
     }).finally(() => {
-      inFlight.delete(key)
+      inFlight.delete(attemptKey)
     })
-    inFlight.set(key, promise)
+    inFlight.set(attemptKey, promise)
   }
 
   try {
     const result = await promise
-    return { ...track, videoId: result.videoId, ...(result.thumbnail ? { coverUrl: result.thumbnail, thumbnail: result.thumbnail } : {}) }
+    if (!result.videoId || excluded.has(result.videoId)) return { track, ok: false }
+    failed.delete(key)
+    return {
+      track: {
+        ...track,
+        videoId: result.videoId,
+        ...(result.thumbnail ? { coverUrl: result.thumbnail, thumbnail: result.thumbnail } : {}),
+      },
+      ok: true,
+    }
   } catch {
     failed.add(key)
-    return track
+    const state = usePlayerStore.getState()
+    if (state.isLoading && state.queue[state.index]?.id === track.id) state.setLoading(false)
+    return { track, ok: false }
   }
+}
+
+export async function ensureResolved(track: ApiTrack, options: ResolveOptions = {}): Promise<ApiTrack> {
+  return (await tryResolve(track, options)).track
 }
 
 export function queueResolveTrackCover(track: ApiTrack, playlistCover?: string): void {
   if (trackHasResolvedCover(track, playlistCover)) return
   if (!track.title || !track.artist) return
   const key = spotifyTrackKey(track)
-  if (failed.has(key) || inFlight.has(key)) return
+  if (failed.has(key) || [...inFlight.keys()].some((entry) => entry.startsWith(`${key}|`))) return
 
   coverQueue.push(() => {
     coverActive += 1

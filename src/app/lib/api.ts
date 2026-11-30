@@ -148,7 +148,7 @@ export function importSpotifyPlaylist(url: string, signal?: AbortSignal) {
 }
 
 export function resolveTrack(
-  input: { title: string; artist: string; duration: number },
+  input: { title: string; artist: string; duration: number; exclude?: string; force?: boolean },
   signal?: AbortSignal,
 ) {
   const params = new URLSearchParams({
@@ -156,6 +156,8 @@ export function resolveTrack(
     artist: input.artist,
     durationMs: String(Math.round(input.duration * 1000)),
   })
+  if (input.exclude) params.set('exclude', input.exclude)
+  if (input.force) params.set('force', '1')
   return getJson<ResolvedTrack>(`/api/resolve-track?${params.toString()}`, signal)
 }
 

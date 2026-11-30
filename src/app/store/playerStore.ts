@@ -14,7 +14,7 @@ import {
   MAX_PLAYLIST_TRACKS,
   SLEEP_TIMER_MINUTES,
 } from '../../../shared/types'
-import { coverCacheKey, dedupeByIdentity, trackIdentity } from '../lib/trackKey'
+import { coverCacheKey, dedupeByIdentity, spotifyTrackKey, trackIdentity } from '../lib/trackKey'
 
 export type PanelMode = 'info' | 'queue' | 'connect'
 export type RepeatMode = 'off' | 'all' | 'one'
@@ -131,6 +131,8 @@ interface PlayerState {
   clearHistory: () => void
   setResolvedVideoId: (key: string, videoId: string) => void
   applyResolvedVideo: (trackId: string, videoId: string, thumbnail?: string) => void
+  /** Buang videoId gagal dari cache dan entri lagu supaya tidak dipakai ulang. */
+  clearResolvedVideo: (trackId: string, videoId: string) => void
   setCoverCache: (key: string, coverUrl: string) => void
   importBackup: (backup: CollectionBackup) => void
   setQuality: (value: AudioQuality) => void
@@ -648,6 +650,31 @@ export const usePlayerStore = create<PlayerState>()(
           coverCache: Object.keys(cacheUpdates).length
             ? { ...(state.coverCache ?? {}), ...cacheUpdates }
             : state.coverCache,
+        }
+      }),
+
+      clearResolvedVideo: (trackId, videoId) => set((state) => {
+        const current = state.queue.find((track) => track.id === trackId)
+          ?? state.playlists.flatMap((playlist) => playlist.tracks).find((track) => track.id === trackId)
+        const key = current ? spotifyTrackKey(current) : ''
+        const spotifyCache: Record<string, string> = {}
+        for (const [cacheKey, cachedId] of Object.entries(state.spotifyCache ?? {})) {
+          if (cachedId !== videoId && cacheKey !== key && cacheKey !== `id:${trackId}`) {
+            spotifyCache[cacheKey] = cachedId
+          }
+        }
+        const patch = (track: Track): Track => track.id === trackId
+          ? { ...track, videoId: undefined }
+          : track
+        return {
+          queue: state.queue.map(patch),
+          liked: state.liked.map(patch),
+          history: state.history.map(patch),
+          playlists: state.playlists.map((playlist) => ({
+            ...playlist,
+            tracks: playlist.tracks.map(patch),
+          })),
+          spotifyCache,
         }
       }),
 

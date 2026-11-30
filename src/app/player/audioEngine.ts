@@ -7,7 +7,7 @@ import { streamPath } from '../lib/api'
 import { isPlayableId, trackNeedsResolve } from '../lib/spotify'
 import { selectCurrentTrack, usePlayerStore } from '../store/playerStore'
 import { publishPlaybackProgress, resetPlaybackProgress } from './playbackProgress'
-import { ensureResolved } from './resolveTrack'
+import { ensureResolved, tryResolve } from './resolveTrack'
 
 type Cleanup = () => void
 type Track = ReturnType<typeof selectCurrentTrack>
@@ -50,6 +50,14 @@ class AudioEngine {
   private pendingLoadKey = ''
   private bound = new Set<HTMLAudioElement>()
   private playPending: Promise<void> | null = null
+  /** Pemulihan hanya dipakai pada error media nyata, bukan waiting/stalled. */
+  private recoveryTimer: number | null = null
+  private recoveryAttempts = new Map<string, number>()
+  private recoveryExcludes = new Map<string, string[]>()
+  private recovering = new Set<string>()
+  private failureStreak = 0
+  private lastFailureKey = ''
+  private recoveryTrackId = ''
 
   private ctx: AudioContext | null = null
   private master: GainNode | null = null
@@ -128,6 +136,10 @@ class AudioEngine {
       this.cancelCrossfade()
       this.token += 1
       this.playPending = null
+      if (this.recoveryTimer !== null) {
+        window.clearTimeout(this.recoveryTimer)
+        this.recoveryTimer = null
+      }
       window.dispatchEvent(new CustomEvent('dengerin:save-resume'))
       this.audio.pause()
       usePlayerStore.getState().setLoading(false)
@@ -137,6 +149,13 @@ class AudioEngine {
 
   getCurrentTime(): number {
     return this.audio?.currentTime ?? 0
+  }
+
+  /** Dipanggil bila resolve gagal/timeout: spinner dipadamkan, antrean mengalir. */
+  notifyUnplayable(trackId: string): void {
+    const state = usePlayerStore.getState()
+    if (selectCurrentTrack(state)?.id !== trackId) return
+    this.failCurrentTrack(trackId)
   }
 
   seekTo(seconds: number): void {
@@ -185,6 +204,10 @@ class AudioEngine {
     this.refCount -= 1
     if (this.refCount > 0) return
     this.cancelCrossfade()
+    if (this.recoveryTimer !== null) {
+      window.clearTimeout(this.recoveryTimer)
+      this.recoveryTimer = null
+    }
     if (this.sleepTimer !== null) window.clearInterval(this.sleepTimer)
     this.sleepTimer = null
     for (const cleanup of this.cleanups.splice(0)) cleanup()
@@ -236,6 +259,8 @@ class AudioEngine {
     const onPlaying = () => {
       if (element !== this.audio) return
       this.ensureContext(true)
+      this.failureStreak = 0
+      this.lastFailureKey = ''
       usePlayerStore.getState().setLoading(false)
       this.maybeResolveNext(usePlayerStore.getState())
       this.resumeIntendedPlayback(element)
@@ -251,8 +276,10 @@ class AudioEngine {
       usePlayerStore.getState().setLoading(true)
     }
     const onError = () => {
-      // Tidak ada reload src: itu yang dulu memotong suara di tengah lagu.
+      // waiting/stalled tetap tidak menyentuh src; hanya error nyata yang dipulihkan.
       if (this.transition?.to === element) this.cancelCrossfade()
+      if (element !== this.audio) return
+      this.handleMediaError()
     }
     const onEnded = () => {
       if (element !== this.audio) return
@@ -533,8 +560,9 @@ class AudioEngine {
     }
   }
 
-  private sourceFor(id: string, quality: AudioQuality): string {
-    return streamPath(id, quality)
+  private sourceFor(id: string, quality: AudioQuality, retry = false): string {
+    const path = streamPath(id, quality)
+    return retry ? `${path}&retry=1` : path
   }
 
   private mediaId(track: Track): string {
@@ -543,7 +571,7 @@ class AudioEngine {
     return isPlayableId(track.id) ? track.id : ''
   }
 
-  private load(track: Track, quality: AudioQuality, autoplay: boolean): void {
+  private load(track: Track, quality: AudioQuality, autoplay: boolean, retry = false): void {
     const audio = this.audio
     if (!audio) return
     const store = usePlayerStore.getState()
@@ -553,6 +581,18 @@ class AudioEngine {
     const id = this.mediaId(track)
     const loadKey = track && id ? `${track.id}:${id}:${quality}` : ''
     const isSameTrack = loadKey !== '' && loadKey === this.pendingLoadKey
+    // Percobaan pemulihan mengikuti identitas lagu, bukan videoId: setelah
+    // kandidat baru gagal, exclude lama tetap dipakai sampai batas 2x.
+    if ((track?.id ?? '') !== this.recoveryTrackId) {
+      this.recoveryTrackId = track?.id ?? ''
+      this.recoveryAttempts.clear()
+      this.recoveryExcludes.clear()
+      this.recovering.clear()
+    }
+    if (!isSameTrack && this.recoveryTimer !== null) {
+      window.clearTimeout(this.recoveryTimer)
+      this.recoveryTimer = null
+    }
     this.resumeAt = isSameTrack ? 0 : (store.resumePending ? store.resumeTime : 0)
 
     audio.pause()
@@ -570,7 +610,7 @@ class AudioEngine {
       return
     }
     this.pendingLoadKey = loadKey
-    audio.src = this.sourceFor(id, quality)
+    audio.src = this.sourceFor(id, quality, retry)
     audio.load()
     usePlayerStore.getState().setLoading(Boolean(autoplay || this.resumeAt > 0))
     if (autoplay) void this.safePlay()
@@ -613,6 +653,90 @@ class AudioEngine {
     } finally {
       if (this.playPending === play) this.playPending = null
     }
+  }
+
+  /**
+   * Hanya error media nyata yang masuk sini. Buffer sementara (waiting/stalled)
+   * tetap diserahkan ke elemen native agar streaming zero-copy tidak terputus.
+   */
+  private handleMediaError(): void {
+    const audio = this.audio
+    if (!audio) return
+    const state = usePlayerStore.getState()
+    const track = selectCurrentTrack(state)
+    const id = this.mediaId(track)
+    const loadKey = track && id ? `${track.id}:${id}:${state.quality}` : ''
+    if (!track || !id || this.pendingLoadKey !== loadKey) return
+    if (!audio.src.includes(this.sourceFor(id, state.quality))) return
+    if (this.transition) this.cancelCrossfade()
+
+    const attempts = this.recoveryAttempts.get(track.id) ?? 0
+    if (this.recoveryTimer !== null || this.recovering.has(track.id)) return
+
+    if (track.source === 'spotify_import') {
+      if (attempts >= 2) {
+        this.failCurrentTrack(track.id)
+        return
+      }
+      const previous = this.recoveryExcludes.get(track.id) ?? []
+      const excludes = [...new Set([...previous, id])]
+      this.recoveryExcludes.set(track.id, excludes)
+      this.recoveryAttempts.set(track.id, attempts + 1)
+      this.recovering.add(track.id)
+      state.clearResolvedVideo(track.id, id)
+      void tryResolve(track, { exclude: excludes.join(','), force: true })
+        .then((outcome) => {
+          this.recovering.delete(track.id)
+          const latest = usePlayerStore.getState()
+          const current = selectCurrentTrack(latest)
+          if (current?.id !== track.id) return
+          const nextId = this.mediaId(outcome.track)
+          if (!outcome.ok || !nextId || nextId === id || excludes.includes(nextId)) {
+            this.failCurrentTrack(track.id)
+            return
+          }
+          this.failureStreak = 0
+          this.lastFailureKey = ''
+          this.loadCurrent()
+        })
+        .catch(() => {
+          this.recovering.delete(track.id)
+          this.failCurrentTrack(track.id)
+        })
+      return
+    }
+
+    if (attempts >= 1) {
+      this.failCurrentTrack(track.id)
+      return
+    }
+    this.recoveryAttempts.set(track.id, 1)
+    this.load(track, state.quality, state.isPlaying, true)
+  }
+
+  /** Putuskan spinner dan lanjut ke lagu berikutnya tanpa loop tak berujung. */
+  private failCurrentTrack(trackId: string): void {
+    if (this.recoveryTimer !== null) {
+      window.clearTimeout(this.recoveryTimer)
+      this.recoveryTimer = null
+    }
+    const state = usePlayerStore.getState()
+    if (selectCurrentTrack(state)?.id !== trackId) return
+    state.setLoading(false)
+    if (state.queue.length <= 1 || !state.isPlaying) return
+
+    this.failureStreak = this.lastFailureKey === trackId ? this.failureStreak : this.failureStreak + 1
+    this.lastFailureKey = trackId
+    if (this.failureStreak >= state.queue.length) {
+      state.setPlaying(false)
+      return
+    }
+    this.recoveryTimer = window.setTimeout(() => {
+      this.recoveryTimer = null
+      const latest = usePlayerStore.getState()
+      if (!latest.isPlaying || selectCurrentTrack(latest)?.id !== trackId) return
+      latest.next(false)
+    }, 400)
   }
 
   /** Arahkan kedua elemen audio ke perangkat keluaran yang dipilih pengguna. */

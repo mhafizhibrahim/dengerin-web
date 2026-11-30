@@ -1,8 +1,9 @@
 import { useEffect } from 'react'
 import { clearConnectCommand, fetchConnectSession, updateConnectSession } from '../lib/api'
+import { trackNeedsResolve } from '../lib/spotify'
 import { selectCurrentTrack, usePlayerStore } from '../store/playerStore'
 import { audioEngine } from './audioEngine'
-import { ensureResolved } from './resolveTrack'
+import { tryResolve } from './resolveTrack'
 
 const SAVE_MS = 4000
 const CHANNEL_NAME = 'dengerin-playback-sync'
@@ -48,8 +49,15 @@ export default function AudioBridge() {
       return () => { cancelled = true }
     }
     if ((state.isPlaying || state.resumePending) && !audioEngine.matchesCurrent(track)) state.setLoading(true)
-    void ensureResolved(track).then(() => {
-      if (!cancelled) audioEngine.loadCurrent()
+    void tryResolve(track).then((outcome) => {
+      if (cancelled) return
+      if (!outcome.ok || trackNeedsResolve(outcome.track)) {
+        audioEngine.notifyUnplayable(track.id)
+        return
+      }
+      audioEngine.loadCurrent()
+    }).catch(() => {
+      if (!cancelled) audioEngine.notifyUnplayable(track.id)
     })
     return () => { cancelled = true }
   }, [trackId, quality])
