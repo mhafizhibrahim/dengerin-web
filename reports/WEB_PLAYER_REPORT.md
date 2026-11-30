@@ -2947,3 +2947,157 @@ Lagu pembanding `dQw4w9WgXcQ` juga memakai googlevideo langsung:
 
 **Diubah:** `api/_lib/musicApi.ts`, `server/standalone.ts`, `reports/WEB_PLAYER_REPORT.md`, `release/Dengerin.exe`, `release/Dengerin-setup.exe`, `release/node-x86_64-pc-windows-msvc.exe`, `release/resources/backend/standalone.mjs`, `release/resources/backend/build-info.json`, dan `release/resources/backend/dist`.
 
+---
+
+## 34. Revisi 34 - Keamanan Jaringan Lokal & URL Guard (1 Desember 2026)
+
+### 34.1 Tujuan
+
+Backend desktop tetap mendengarkan `0.0.0.0:3001` supaya ponsel di jaringan lokal bisa menyambung. Sebelum revisi ini, permukaan tersebut terlalu terbuka:
+
+- Origin yang tidak dikenal tetap menerima `Access-Control-Allow-Origin: *`.
+- `/health` dan `/api/network-info` dapat dibaca dari perangkat lain di LAN.
+- Seluruh `/api/*`, termasuk `/api/stream` dan `/api/connect-session`, tidak punya kunci untuk permintaan non-loopback.
+- Tautan yang dibuka dari webview hanya dicek awalan `http://`/`https://`, sehingga host apa pun bisa diteruskan ke browser sistem.
+
+Revisi 34 menutup tiga permukaan itu tanpa mengubah jalur audio desktop: koneksi loopback tetap 100% tanpa token.
+
+### 34.2 CORS allowlist ketat (`server/standalone.ts`)
+
+`Access-Control-Allow-Origin: *` dihapus sepenuhnya. `isAllowedOrigin(origin)` memakai `new URL()` dan hanya menerima:
+
+| Origin | Syarat |
+| --- | --- |
+| `http://localhost:<port>` | loopback, port bebas (dev Vite/Tauri) |
+| `http://127.0.0.1:<port>` | loopback |
+| `http://tauri.localhost` | loopback WebView |
+| `http://<IPv4-LAN>:3001` | harus sama persis dengan salah satu alamat aktif dari `os.networkInterfaces()` |
+| `https://tauri.localhost` | hanya bila WebView memakai skema HTTPS |
+
+Aturan respons:
+
+- Origin tidak dikenal: tidak ada header `Access-Control-Allow-Origin`, tidak ada `Access-Control-Expose-Headers`, tetapi `Vary: Origin` selalu dikirim.
+- `OPTIONS` dari origin tidak dikenal: `403` JSON `{ error, code: "ORIGIN_FORBIDDEN" }`.
+- `OPTIONS` dari origin dikenal: `204`, dengan `Access-Control-Allow-Methods`, `Access-Control-Allow-Headers` (`Content-Type, Range, X-Dengerin-Token`), dan `Access-Control-Expose-Headers` (`Accept-Ranges, Content-Range, Content-Length, X-Dengerin-Audio, X-Dengerin-Source`).
+- Header range hanya diekspos kepada origin yang dikenal.
+
+### 34.3 Token LAN dan pembatasan loopback
+
+- `LAN_TOKEN = randomBytes(24).toString('hex')` dibuat sekali saat proses backend mulai; panjangnya 48 karakter hex dan tidak pernah ditulis ke disk.
+- `isLoopbackRequest(req)` memeriksa `req.socket.remoteAddress` terhadap `127.0.0.1`, `::1`, dan `::ffff:127.0.0.1`.
+- `GET /health` dan `GET /api/network-info` hanya untuk loopback. Permintaan non-loopback menerima `403` JSON `{ error, code: "LOOPBACK_ONLY" }`.
+- `/api/network-info` mengembalikan `{ ok, ip, port: 3001, address, baseUrl, addresses, lanToken }`. `ip`/`address`/`addresses` dipertahankan agar pemanggil lama tetap kompatibel.
+- Semua `/api/*` dari non-loopback wajib membawa token melalui header `X-Dengerin-Token` atau query `?token=`. Perbandingan memakai `crypto.timingSafeEqual` setelah panjang dicek, sehingga tidak bocor lewat waktu respons.
+- Token salah atau tidak ada: `401` JSON `{ error: "Akses LAN tidak diizinkan", code: "LAN_TOKEN_REQUIRED" }`.
+- Non-loopback hanya boleh memuat aset statis halaman sambung: `/`, `/connect`, `/connect/`, `/index.html`, `/assets/*`, favicon, `/dengerin-logo.svg`, dan manifest. Jalur statis lain ditolak `404`, sehingga isi `dist` tidak terbuka seluruhnya.
+- Desktop WebView tetap loopback, jadi `streamPath()`, `apiPath()`, dan seluruh permintaan audio desktop tidak berubah dan tidak pernah memakai token.
+
+### 34.4 Integrasi QR dan halaman ponsel
+
+| Berkas | Perubahan |
+| --- | --- |
+| `src/app/lib/api.ts` | Menambah `setLanToken()`, `apiUrl()`, dan `lanHeaders()`. `getJson()`/`postJson()` memakai `apiUrl()` dan mengirim `X-Dengerin-Token` bila token diisi. `NetworkInfoResponse` memuat `ip` dan `lanToken`. |
+| `src/app/components/RightPanel.tsx` | `ConnectView` menyimpan `lanToken` dari `/api/network-info`, lalu membentuk `url` dengan `URLSearchParams` sehingga QR dan tombol salin menghasilkan `http://<LAN_IP>:3001/connect?code=<kode>&token=<token>`. |
+| `src/app/pages/ConnectReceiverPage.tsx` | Membaca `token` dari query, menyimpannya di `sessionStorage` (`dengerin-lan-token`), memanggil `setLanToken()`, dan memakai `apiUrl()` untuk `<audio src="/api/stream...">`. |
+| `src/app/lib/artwork.ts` | `proxyImageUrl()` memakai `apiUrl()` supaya `/api/img` di ponsel ikut membawa token. |
+
+Dengan begitu, tautan yang dibuka dari QR langsung lolos otorisasi LAN. Bila pengguna mengetik kode manual tanpa pernah membuka tautan ber-token, permintaan API akan menerima `401` dan pesan "Akses LAN tidak diizinkan" ditampilkan di halaman ponsel.
+
+### 34.5 Rate limit kode sambung (`api/_lib/musicApi.ts`)
+
+- Penghitung di memori per IP (`req.socket.remoteAddress`, awalan `::ffff:` dinormalkan), tanpa penyimpanan permanen.
+- Jendela 60 detik, maksimum 10 kegagalan. Kegagalan dicatat untuk GET dengan kode tidak valid/tidak ditemukan, dan POST dari non-loopback yang menyebut kode yang belum ada.
+- Percobaan ke-11 dalam jendela yang sama menerima `429` JSON `{ error: "Terlalu banyak percobaan kode. Coba lagi 1 menit.", code: "CONNECT_RATE_LIMITED" }` dengan header `Retry-After: 60`.
+- POST non-loopback tidak lagi membuat ruang sambung baru untuk kode yang tidak dikenal; ponsel hanya boleh memperbarui ruang yang sudah dibuat desktop. Desktop loopback tetap dapat membuat kode baru seperti sebelumnya.
+- Peta kegagalan dibersihkan saat entri kedaluwarsa dan dibatasi agar tidak tumbuh tanpa batas.
+
+### 34.6 URL guard di Rust (`src-tauri/src/lib.rs`)
+
+`url = "2"` ditambahkan ke `src-tauri/Cargo.toml`. `open_external_url()` sekarang memanggil `validate_external_url()`, bukan hanya memeriksa awalan string:
+
+- `Url::parse()` wajib berhasil.
+- `user:pass@` ditolak, termasuk trik `https://github.com@evil.com`.
+- Skema selain `http`/`https` ditolak (`javascript:`, `file:`, dan sejenisnya).
+- `https` hanya untuk host allowlist: `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`, `dengerin-web.vercel.app`.
+- `http` hanya untuk loopback atau alamat privat/link-local IPv4 (`127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`) dan `localhost`/`::1`. Ini yang membuat tombol "Buka halaman ponsel" tetap bisa membuka `http://<LAN_IP>:3001/connect?...`.
+- Host dinormalisasi ke huruf kecil, lalu `parsed.as_str()` yang sudah bersih diteruskan ke `explorer.exe`/`open`/`xdg-open`.
+- Host lain ditolak dengan `Err("Host URL tidak diizinkan")`.
+
+### 34.7 Verifikasi
+
+Build dan pemeriksaan statis:
+
+```text
+npm run build
+> tsc --noEmit && vite build
+✓ 568 modules transformed.
+✓ built in 1.89s          (0 error TypeScript, 0 warning Vite)
+
+npm run backend:build
+[backend] aset LAN disalin ke src-tauri\resources\backend\dist
+[sidecar] runtime Node disalin ke src-tauri/binaries/node-x86_64-pc-windows-msvc.exe
+
+cargo check
+Finished `dev` profile [unoptimized + debuginfo] target(s) in 15.79s
+
+cargo test --lib
+running 2 tests
+test tests::accepts_allowlisted_https_and_local_http ... ok
+test tests::rejects_unknown_hosts_schemes_and_credentials ... ok
+test result: ok. 2 passed; 0 failed
+```
+
+`npm run tauri:build` menyelesaikan `release` profile, menghasilkan `Dengerin_0.1.0_x64-setup.exe` (31,13 MiB), lalu menyalin `release/Dengerin.exe`, `release/Dengerin-setup.exe`, sidecar Node, `standalone.mjs`, `build-info.json`, dan `dist` ke folder `release/`.
+
+Uji jaringan memakai backend rilis di `127.0.0.1:3001` dan antarmuka LAN `192.168.1.2:3001`:
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `OPTIONS` dengan `Origin: https://evil.example` | **403** |
+| `GET` dengan `Origin: https://evil.example` | **200**, tanpa header `Access-Control-Allow-Origin` |
+| `OPTIONS` dengan `Origin: http://tauri.localhost` | **204** |
+| `OPTIONS` dengan `Origin: http://192.168.9.9:3001` (bukan antarmuka aktif) | **403** |
+| `OPTIONS` dengan `Origin: http://192.168.1.2:4000` (port salah) | **403** |
+| `GET /connect` dari LAN dengan `Origin: http://192.168.1.2:3001` | **200**, `Access-Control-Allow-Origin` di-echo, `Vary: Origin` |
+| `GET /api/network-info` dari loopback | **200**, `lanToken` 48 karakter hex |
+| `GET /api/network-info` dari LAN | **403** (`LOOPBACK_ONLY`) |
+| `GET /api/connect-session` dari LAN tanpa token | **401** (`LAN_TOKEN_REQUIRED`) |
+| `GET /api/connect-session` dari LAN dengan token salah | **401** |
+| `GET /api/connect-session` dari LAN dengan header token | **200** |
+| `GET /api/connect-session` dari LAN dengan query token | **200** |
+| `GET /connect` statis dari LAN tanpa token | **200** |
+| `GET /screenshots/home.png` dari LAN tanpa token | **404** |
+| 10 kode salah dari LAN dengan token | **404** untuk kesepuluh percobaan |
+| Percobaan ke-11 dalam menit yang sama | **429**, `Retry-After: 60`, body `CONNECT_RATE_LIMITED` |
+| `GET /api/connect-session` dari loopback tanpa token | **200** |
+| `GET /api/stream` dari loopback tanpa token | bukan `401` (meneruskan alur stream; `502` berasal dari batas hulu, bukan otorisasi) |
+
+Uji Rust `open_external_url`:
+
+| URL | Hasil |
+| --- | --- |
+| `https://github.com/mhafizhibrahim/dengerin/releases/latest` | diterima |
+| `https://objects.githubusercontent.com/asset` | diterima |
+| `https://release-assets.githubusercontent.com/file` | diterima |
+| `https://dengerin-web.vercel.app/pembaruan` | diterima |
+| `http://127.0.0.1:3001/connect?code=123456` | diterima |
+| `http://192.168.1.2:3001/connect?code=123456` | diterima |
+| `https://evil.com/phish` | ditolak `Host URL tidak diizinkan` |
+| `https://github.com.evil.com/github` | ditolak |
+| `javascript:alert(1)` | ditolak |
+| `file:///C:/Windows/System32/calc.exe` | ditolak |
+| `https://user:pass@github.com/releases` | ditolak |
+| `https://github.com@evil.com/releases` | ditolak |
+| `http://github.com/mhafizhibrahim/dengerin` | ditolak |
+
+### 34.8 Dampak
+
+- Browser asing tidak lagi mendapat izin CORS, termasuk preflight.
+- Perangkat lain di LAN tidak bisa membaca `/health` atau `/api/network-info`.
+- Seluruh API LAN memerlukan token acak per proses; audio dan gambar di halaman ponsel membawa token yang sama.
+- Kode sambung tidak bisa dicoba tanpa batas dari satu IP.
+- Webview hanya dapat membuka tautan GitHub/Dengerin yang dikenal atau alamat lokal, sehingga `javascript:`/`file:` dan host asing tidak lagi diteruskan ke sistem.
+- Jalur audio desktop tetap tanpa token dan tanpa perubahan perilaku `streamLocal()`, `Range`, `crossOrigin`, `waiting`/`stalled`, retry startup, serta pemulihan `exclude`/`force`.
+
+**Diubah:** `api/_lib/musicApi.ts`, `server/standalone.ts`, `src/app/lib/api.ts`, `src/app/lib/artwork.ts`, `src/app/components/RightPanel.tsx`, `src/app/pages/ConnectReceiverPage.tsx`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/src/lib.rs`, `reports/WEB_PLAYER_REPORT.md`, `release/Dengerin.exe`, `release/Dengerin-setup.exe`, `release/node-x86_64-pc-windows-msvc.exe`, `release/resources/backend/standalone.mjs`, `release/resources/backend/build-info.json`, dan `release/resources/backend/dist`.
+

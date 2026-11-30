@@ -1,3 +1,4 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { networkInterfaces } from 'node:os'
@@ -19,8 +20,10 @@ console.error = (...args: unknown[]): void => { if (!isParserNoise(args)) native
 const HOST = '0.0.0.0'
 const LOOPBACK_HOST = '127.0.0.1'
 const PORT = 3001
-const LOCAL_ORIGIN = /^https?:\/\/(localhost|127\.0\.0\.1|tauri\.localhost)(:\d+)?$/i
 const PRIVATE_IPV4 = /^(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3})$/
+const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
+/** Token LAN dibuat sekali per proses; desktop loopback tidak pernah memakainya. */
+const LAN_TOKEN = randomBytes(24).toString('hex')
 
 const localApi = createLocalApiMiddleware()
 const api = createApiMiddleware()
@@ -89,16 +92,64 @@ function lanAddresses(): string[] {
   ))
 }
 
+function isLoopbackAddress(address: string | undefined): boolean {
+  return typeof address === 'string' && LOOPBACK_ADDRESSES.has(address)
+}
+
+function isLoopbackRequest(req: IncomingMessage): boolean {
+  return isLoopbackAddress(req.socket.remoteAddress)
+}
+
+/**
+ * Hanya origin yang benar-benar dikenal yang mendapat header CORS.
+ * Loopback boleh dari port apa pun (dev/Tauri); IP LAN hanya dari port 3001
+ * dan harus cocok dengan antarmuka jaringan yang sedang aktif.
+ */
 function isAllowedOrigin(origin: string): boolean {
-  if (LOCAL_ORIGIN.test(origin)) return true
+  let url: URL
   try {
-    const url = new URL(origin)
-    if (!/^https?:$/.test(url.protocol)) return false
-    const host = url.hostname.replace(/^\[|\]$/g, '')
-    return host === '::1' || PRIVATE_IPV4.test(host)
+    url = new URL(origin)
   } catch {
     return false
   }
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  if (url.protocol === 'http:') {
+    if (host === 'localhost' || host === '127.0.0.1' || host === 'tauri.localhost' || host === '::1') {
+      return true
+    }
+    return url.port === String(PORT) && lanAddresses().includes(host)
+  }
+  if (url.protocol === 'https:') return host === 'tauri.localhost'
+  return false
+}
+
+function readLanToken(req: IncomingMessage, url: URL): string {
+  const header = req.headers['x-dengerin-token']
+  if (typeof header === 'string' && header.trim()) return header.trim()
+  return url.searchParams.get('token')?.trim() ?? ''
+}
+
+function isValidLanToken(value: string): boolean {
+  if (!value) return false
+  const provided = Buffer.from(value)
+  const expected = Buffer.from(LAN_TOKEN)
+  return provided.length === expected.length && timingSafeEqual(provided, expected)
+}
+
+/** Aset yang cukup untuk memuat halaman /connect tanpa membuka seluruh SPA. */
+function isPublicStaticPath(pathname: string): boolean {
+  if (pathname === '/' || pathname === '/connect' || pathname === '/connect/' || pathname === '/index.html') {
+    return true
+  }
+  if (pathname.startsWith('/assets/')) return true
+  return [
+    '/favicon.ico',
+    '/favicon.svg',
+    '/dengerin-logo.svg',
+    '/manifest.webmanifest',
+    '/site.webmanifest',
+    '/robots.txt',
+  ].includes(pathname)
 }
 
 function sendJson(res: ServerResponse, status: number, body: unknown): void {
@@ -110,17 +161,20 @@ function sendJson(res: ServerResponse, status: number, body: unknown): void {
 
 function applyLocalHeaders(req: IncomingMessage, res: ServerResponse): boolean {
   const origin = req.headers.origin
-  if (typeof origin === 'string' && (LOCAL_ORIGIN.test(origin) || isAllowedOrigin(origin))) {
+  const allowed = typeof origin === 'string' && isAllowedOrigin(origin)
+  res.setHeader('Vary', 'Origin')
+  if (allowed) {
     res.setHeader('Access-Control-Allow-Origin', origin)
-    res.setHeader('Vary', 'Origin')
-  } else {
-    res.setHeader('Access-Control-Allow-Origin', '*')
+    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS')
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Range, X-Dengerin-Token')
+    res.setHeader('Access-Control-Expose-Headers', 'Accept-Ranges, Content-Range, Content-Length, X-Dengerin-Audio, X-Dengerin-Source')
   }
-  res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS')
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Range')
-  res.setHeader('Access-Control-Expose-Headers', 'Accept-Ranges, Content-Range, Content-Length, X-Dengerin-Audio, X-Dengerin-Source')
 
   if (req.method === 'OPTIONS') {
+    if (!allowed) {
+      sendJson(res, 403, { error: 'Origin tidak diizinkan', code: 'ORIGIN_FORBIDDEN' })
+      return true
+    }
     res.statusCode = 204
     res.end()
     return true
@@ -180,9 +234,15 @@ function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: string
 const server = createServer((req, res) => {
   if (applyLocalHeaders(req, res)) return
 
-  const pathname = new URL(req.url ?? '/', `http://${LOOPBACK_HOST}:${PORT}`).pathname
+  const url = new URL(req.url ?? '/', `http://${LOOPBACK_HOST}:${PORT}`)
+  const pathname = url.pathname
+  const loopback = isLoopbackRequest(req)
 
   if (pathname === '/health' && (req.method === 'GET' || req.method === 'HEAD')) {
+    if (!loopback) {
+      sendJson(res, 403, { error: 'Hanya tersedia dari perangkat ini', code: 'LOOPBACK_ONLY' })
+      return
+    }
     res.statusCode = 200
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     res.setHeader('Cache-Control', 'no-store')
@@ -196,20 +256,38 @@ const server = createServer((req, res) => {
   }
 
   if (pathname === '/api/network-info' && (req.method === 'GET' || req.method === 'HEAD')) {
+    if (!loopback) {
+      sendJson(res, 403, { error: 'Hanya tersedia dari perangkat ini', code: 'LOOPBACK_ONLY' })
+      return
+    }
     const addresses = lanAddresses()
     const address = addresses[0] ?? LOOPBACK_HOST
     const body = {
       ok: true,
+      ip: address,
       port: PORT,
       address,
       baseUrl: `http://${address}:${PORT}`,
       addresses,
+      lanToken: LAN_TOKEN,
     }
     res.statusCode = 200
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     res.setHeader('Cache-Control', 'no-store')
     res.end(req.method === 'HEAD' ? undefined : JSON.stringify(body))
     return
+  }
+
+  if (!loopback) {
+    if (pathname.startsWith('/api/')) {
+      if (!isValidLanToken(readLanToken(req, url))) {
+        sendJson(res, 401, { error: 'Akses LAN tidak diizinkan', code: 'LAN_TOKEN_REQUIRED' })
+        return
+      }
+    } else if (!isPublicStaticPath(pathname)) {
+      sendJson(res, 404, { error: 'Berkas tidak ditemukan', code: 'FILE_NOT_FOUND' })
+      return
+    }
   }
 
   localApi(req, res, () => {

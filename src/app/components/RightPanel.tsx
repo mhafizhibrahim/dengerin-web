@@ -66,19 +66,24 @@ function ConnectView() {
   const [connectBase, setConnectBase] = useState(() => (
     isDesktopApp ? 'http://127.0.0.1:3001' : window.location.origin
   ))
+  const [connectToken, setConnectToken] = useState('')
 
   useEffect(() => {
     if (!isDesktopApp) return
     let cancelled = false
     void fetchNetworkInfo()
       .then((info) => {
-        if (!cancelled && info.baseUrl) setConnectBase(info.baseUrl)
+        if (cancelled) return
+        if (info.baseUrl) setConnectBase(info.baseUrl)
+        if (info.lanToken) setConnectToken(info.lanToken)
       })
       .catch(() => {})
     return () => { cancelled = true }
   }, [])
 
-  const url = `${connectBase.replace(/\/+$/, '')}/connect?code=${code}`
+  const query = new URLSearchParams({ code })
+  if (connectToken) query.set('token', connectToken)
+  const url = `${connectBase.replace(/\/+$/, '')}/connect?${query.toString()}`
 
   const refreshDevices = useCallback(async () => {
     if (!navigator.mediaDevices?.enumerateDevices) return

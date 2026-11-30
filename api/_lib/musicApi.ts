@@ -1892,6 +1892,52 @@ function sendApiError(
 /** Ruang sambung perangkat disimpan di memori proses, bukan di penyimpanan permanen. */
 const connectSessions = new Map<string, ConnectSession>()
 
+/**
+ * Batas percobaan kode sambung per IP: sepuluh kegagalan per menit.
+ * Penghitung hanya di memori dan tidak menyimpan identitas pengguna.
+ */
+const CONNECT_RATE_WINDOW_MS = 60_000
+const CONNECT_RATE_MAX_FAILURES = 10
+const connectFailures = new Map<string, { count: number; resetAt: number }>()
+
+function connectClientKey(req: IncomingMessage): string {
+  const address = req.socket.remoteAddress ?? 'unknown'
+  return address.replace(/^::ffff:/, '')
+}
+
+function isLoopbackClient(req: IncomingMessage): boolean {
+  const address = req.socket.remoteAddress ?? ''
+  return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1'
+}
+
+function connectRateStatus(req: IncomingMessage): { limited: boolean; retryAfter: number } {
+  const key = connectClientKey(req)
+  const now = Date.now()
+  const entry = connectFailures.get(key)
+  if (!entry || entry.resetAt <= now) {
+    if (entry) connectFailures.delete(key)
+    return { limited: false, retryAfter: 0 }
+  }
+  if (entry.count < CONNECT_RATE_MAX_FAILURES) return { limited: false, retryAfter: 0 }
+  return { limited: true, retryAfter: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)) }
+}
+
+function recordConnectFailure(req: IncomingMessage): void {
+  const key = connectClientKey(req)
+  const now = Date.now()
+  if (connectFailures.size > 500) {
+    for (const [entryKey, entry] of connectFailures) {
+      if (entry.resetAt <= now) connectFailures.delete(entryKey)
+    }
+  }
+  const entry = connectFailures.get(key)
+  if (!entry || entry.resetAt <= now) {
+    connectFailures.set(key, { count: 1, resetAt: now + CONNECT_RATE_WINDOW_MS })
+    return
+  }
+  entry.count += 1
+}
+
 function cleanConnectSessions(): void {
   const now = Date.now()
   for (const [code, session] of connectSessions) {
@@ -2518,14 +2564,26 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
     if (pathname === '/api/connect-session') {
       cleanConnectSessions()
 
+      const rate = connectRateStatus(req)
+      if (rate.limited) {
+        res.setHeader('Retry-After', String(rate.retryAfter))
+        sendJson(res, 429, {
+          error: 'Terlalu banyak percobaan kode. Coba lagi 1 menit.',
+          code: 'CONNECT_RATE_LIMITED',
+        })
+        return
+      }
+
       if (req.method === 'GET') {
         const code = url.searchParams.get('code')?.trim() ?? ''
         if (!CONNECT_CODE.test(code)) {
+          recordConnectFailure(req)
           sendJson(res, 400, { error: 'Kode sambung harus enam angka', code: 'INVALID_CONNECT_CODE' })
           return
         }
         const session = connectSessions.get(code)
         if (!session) {
+          recordConnectFailure(req)
           sendJson(res, 404, { session: null, url: connectUrl(code), error: 'Ruang sambung tidak ditemukan', code: 'CONNECT_SESSION_NOT_FOUND' })
           return
         }
@@ -2536,7 +2594,16 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       if (req.method === 'POST') {
         const body = await readConnectBody(req)
         const requested = textField(body.code, url.searchParams.get('code')?.trim() ?? '')
-        const code = CONNECT_CODE.test(requested) ? requested : allocateConnectCode()
+        const hasRequestedCode = CONNECT_CODE.test(requested)
+
+        // Ponsel di LAN hanya boleh memperbarui ruang yang sudah dibuat desktop.
+        if (hasRequestedCode && !isLoopbackClient(req) && !connectSessions.get(requested)) {
+          recordConnectFailure(req)
+          sendJson(res, 404, { session: null, url: connectUrl(requested), error: 'Ruang sambung tidak ditemukan', code: 'CONNECT_SESSION_NOT_FOUND' })
+          return
+        }
+
+        const code = hasRequestedCode ? requested : allocateConnectCode()
         const existing = connectSessions.get(code)
         const now = Date.now()
         const session: ConnectSession = existing && existing.updatedAt + CONNECT_TTL > now

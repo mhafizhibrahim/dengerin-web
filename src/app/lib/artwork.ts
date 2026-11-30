@@ -1,4 +1,4 @@
-import { apiPath } from './api'
+import { apiUrl } from './api'
 
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/
 
@@ -38,7 +38,7 @@ export function isYtimgArtwork(url: string): boolean {
 }
 
 export function proxyImageUrl(url: string): string {
-  return apiPath(`/api/img?url=${encodeURIComponent(url)}`)
+  return apiUrl(`/api/img?url=${encodeURIComponent(url)}`)
 }
 
 /**

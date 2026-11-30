@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import type { ConnectOutputTarget, ConnectSession } from '../../../shared/types'
 import DengerinLogo from '../../components/DengerinLogo'
-import { apiPath, fetchConnectSession, sendConnectCommand, updateConnectSession } from '../lib/api'
+import { apiUrl, fetchConnectSession, sendConnectCommand, setLanToken, updateConnectSession } from '../lib/api'
 import { formatTime } from '../lib/format'
 import {
   CheckIcon,
@@ -18,10 +18,21 @@ import { Cover } from '../components/Media'
 
 const POLL_MS = 1500
 const RESYNC_SECONDS = 2.5
+const TOKEN_STORAGE_KEY = 'dengerin-lan-token'
+
+function readStoredToken(): string {
+  try {
+    return window.sessionStorage.getItem(TOKEN_STORAGE_KEY) ?? ''
+  } catch {
+    return ''
+  }
+}
 
 export default function ConnectReceiverPage() {
   const [params, setParams] = useSearchParams()
   const queryCode = params.get('code')?.trim() ?? ''
+  const queryToken = params.get('token')?.trim() ?? ''
+  const activeToken = queryToken || readStoredToken()
   const [code, setCode] = useState(/^\d{6}$/.test(queryCode) ? queryCode : '')
   const [draft, setDraft] = useState(queryCode.slice(0, 6).replace(/\D/g, ''))
   const [session, setSession] = useState<ConnectSession | null>(null)
@@ -42,6 +53,19 @@ export default function ConnectReceiverPage() {
   useEffect(() => {
     window.scrollTo(0, 0)
   }, [])
+
+  useEffect(() => {
+    if (!queryToken) return
+    try {
+      window.sessionStorage.setItem(TOKEN_STORAGE_KEY, queryToken)
+    } catch {
+      // Penyimpanan sesi bisa ditolak; token tetap dipakai dari URL.
+    }
+  }, [queryToken])
+
+  useEffect(() => {
+    setLanToken(activeToken)
+  }, [activeToken])
 
   useEffect(() => {
     if (!/^\d{6}$/.test(code)) return
@@ -83,7 +107,7 @@ export default function ConnectReceiverPage() {
     if (!audio || !session?.track?.videoId) return
 
     const phoneOutput = session.outputTarget === 'phone'
-    const src = apiPath(`/api/stream?id=${encodeURIComponent(session.track.videoId)}`)
+    const src = apiUrl(`/api/stream?id=${encodeURIComponent(session.track.videoId)}`)
     if (audio.dataset.videoId !== session.track.videoId) {
       audio.dataset.videoId = session.track.videoId
       audio.src = src
@@ -118,7 +142,7 @@ export default function ConnectReceiverPage() {
     setError('')
     setSession(null)
     registeredRef.current = false
-    setParams({ code: value })
+    setParams(activeToken ? { code: value, token: activeToken } : { code: value })
     setCode(value)
   }
 

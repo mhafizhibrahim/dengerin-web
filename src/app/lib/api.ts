@@ -19,8 +19,30 @@ export const isDesktopApp = typeof window !== 'undefined' && '__TAURI_INTERNALS_
 
 export const API_BASE = isDesktopApp ? 'http://127.0.0.1:3001' : ''
 
+/**
+ * Token LAN hanya diisi oleh halaman /connect yang dibuka dari QR desktop.
+ * Desktop loopback tetap 100% tanpa token.
+ */
+let lanToken = ''
+
+export function setLanToken(token: string | null | undefined): void {
+  const next = token?.trim() ?? ''
+  lanToken = /^[a-f0-9]{32,128}$/i.test(next) ? next : ''
+}
+
 export function apiPath(path: string): string {
   return `${API_BASE}${path}`
+}
+
+/** URL yang menyertakan token LAN bila halaman ponsel memilikinya. */
+export function apiUrl(path: string): string {
+  if (!lanToken) return apiPath(path)
+  const separator = path.includes('?') ? '&' : '?'
+  return apiPath(`${path}${separator}token=${encodeURIComponent(lanToken)}`)
+}
+
+function lanHeaders(base: Record<string, string> = {}): Record<string, string> {
+  return lanToken ? { ...base, 'X-Dengerin-Token': lanToken } : base
 }
 
 /** Audio desktop selalu memakai backend lokal, bukan origin Vercel/Wispbyte. */
@@ -41,10 +63,12 @@ export function isOfflineLikeError(error: unknown): boolean {
 
 export interface NetworkInfoResponse {
   ok: boolean
+  ip: string
   port: number
   address: string
   baseUrl: string
   addresses: string[]
+  lanToken: string
 }
 
 /** React bisa render lebih cepat daripada proses Node lokal selesai booting. */
@@ -93,7 +117,7 @@ async function fetchWithStartupRetry(
 }
 
 async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetchWithStartupRetry(apiPath(path), { signal }, signal)
+  const response = await fetchWithStartupRetry(apiUrl(path), { signal, headers: lanHeaders() }, signal)
   if (!response.ok) {
     let message = `Permintaan gagal (${response.status})`
     try {
@@ -113,9 +137,9 @@ export function fetchNetworkInfo(signal?: AbortSignal): Promise<NetworkInfoRespo
 }
 
 async function postJson<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
-  const response = await fetchWithStartupRetry(apiPath(path), {
+  const response = await fetchWithStartupRetry(apiUrl(path), {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: lanHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(body),
     signal,
   }, signal)

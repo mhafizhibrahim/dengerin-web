@@ -1,6 +1,6 @@
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Write};
-use std::net::{SocketAddr, TcpStream};
+use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
@@ -10,6 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::os::windows::process::CommandExt;
 
 use serde::Serialize;
+use url::Url;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
@@ -387,26 +388,66 @@ fn focus_main_window(app: &AppHandle) {
     }
 }
 
+/// Host HTTPS yang boleh dibuka dari aplikasi desktop.
+const ALLOWED_EXTERNAL_HOSTS: [&str; 4] = [
+    "github.com",
+    "objects.githubusercontent.com",
+    "release-assets.githubusercontent.com",
+    "dengerin-web.vercel.app",
+];
+
+fn is_loopback_or_lan_host(host: &str) -> bool {
+    if host == "localhost" || host == "::1" {
+        return true;
+    }
+    host.parse::<Ipv4Addr>()
+        .map(|ip| ip.is_loopback() || ip.is_private() || ip.is_link_local())
+        .unwrap_or(false)
+}
+
+/**
+ * Hanya HTTPS dengan host yang dikenal, atau HTTP ke loopback/jaringan lokal.
+ * Kredensial di URL (`user:pass@`) dan skema lain selalu ditolak.
+ */
+fn validate_external_url(raw: &str) -> Result<Url, String> {
+    let parsed = Url::parse(raw).map_err(|_| "URL tidak sah".to_string())?;
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        return Err("URL tidak boleh memuat kredensial".into());
+    }
+
+    let host = parsed
+        .host_str()
+        .ok_or_else(|| "Host URL tidak ditemukan".to_string())?
+        .trim_matches(|character| character == '[' || character == ']')
+        .to_ascii_lowercase();
+
+    match parsed.scheme() {
+        "https" if ALLOWED_EXTERNAL_HOSTS.contains(&host.as_str()) => Ok(parsed),
+        "http" if is_loopback_or_lan_host(&host) => Ok(parsed),
+        "https" | "http" => Err("Host URL tidak diizinkan".into()),
+        _ => Err("Hanya tautan HTTP(S) yang diizinkan".into()),
+    }
+}
+
 /// Buka tautan rilis di browser sistem, bukan di webview pemutar.
 #[tauri::command]
 fn open_external_url(url: &str) -> Result<(), String> {
-    if !(url.starts_with("https://") || url.starts_with("http://")) {
-        return Err("Hanya tautan HTTP(S) yang diizinkan".into());
-    }
+    let parsed = validate_external_url(url)?;
+    let target = parsed.as_str();
 
     #[cfg(windows)]
     let spawned = {
         let mut command = Command::new("explorer.exe");
-        command.arg(url);
+        command.arg(target);
         command.creation_flags(CREATE_NO_WINDOW);
         command.spawn()
     };
 
     #[cfg(not(windows))]
     let spawned = if cfg!(target_os = "macos") {
-        Command::new("open").arg(url).spawn()
+        Command::new("open").arg(target).spawn()
     } else {
-        Command::new("xdg-open").arg(url).spawn()
+        Command::new("xdg-open").arg(target).spawn()
     };
 
     spawned.map(|_| ()).map_err(|error| error.to_string())
@@ -533,4 +574,40 @@ pub fn run() {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::validate_external_url;
+
+    #[test]
+    fn accepts_allowlisted_https_and_local_http() {
+        for url in [
+            "https://github.com/mhafizhibrahim/dengerin/releases/latest",
+            "https://objects.githubusercontent.com/asset",
+            "https://release-assets.githubusercontent.com/file",
+            "https://dengerin-web.vercel.app/pembaruan",
+            "https://GitHub.com/mhafizhibrahim/dengerin",
+            "http://127.0.0.1:3001/connect?code=123456",
+            "http://localhost:3001/connect",
+            "http://192.168.1.2:3001/connect?code=123456",
+        ] {
+            assert!(validate_external_url(url).is_ok(), "harus diterima: {url}");
+        }
+    }
+
+    #[test]
+    fn rejects_unknown_hosts_schemes_and_credentials() {
+        for url in [
+            "https://evil.com/phish",
+            "https://github.com.evil.com/github",
+            "javascript:alert(1)",
+            "file:///C:/Windows/System32/calc.exe",
+            "https://user:pass@github.com/releases",
+            "https://github.com@evil.com/releases",
+            "http://github.com/mhafizhibrahim/dengerin",
+        ] {
+            assert!(validate_external_url(url).is_err(), "harus ditolak: {url}");
+        }
+    }
 }
