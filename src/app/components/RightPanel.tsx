@@ -3,8 +3,9 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { QRCodeSVG } from 'qrcode.react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import type { ApiArtistDetail, ApiTrack as Track, ConnectOutputTarget } from '../../../shared/types'
-import { fetchArtist, isDesktopApp, updateConnectSession } from '../lib/api'
+import { fetchNetworkInfo, fetchArtist, isDesktopApp, updateConnectSession } from '../lib/api'
 import { safeArtworkUrl, squareCropClass } from '../lib/artwork'
+import { openExternalUrl } from '../lib/external'
 import { useLyrics } from '../hooks/useLyrics'
 import { useVirtualRows } from '../hooks/useVirtualRows'
 import { useArtworkColor } from '../lib/color'
@@ -62,7 +63,22 @@ function ConnectView() {
   const [error, setError] = useState('')
   const [copied, setCopied] = useState(false)
   const [modal, setModal] = useState<'about' | 'help' | null>(null)
-  const url = `${window.location.origin}/connect?code=${code}`
+  const [connectBase, setConnectBase] = useState(() => (
+    isDesktopApp ? 'http://127.0.0.1:3001' : window.location.origin
+  ))
+
+  useEffect(() => {
+    if (!isDesktopApp) return
+    let cancelled = false
+    void fetchNetworkInfo()
+      .then((info) => {
+        if (!cancelled && info.baseUrl) setConnectBase(info.baseUrl)
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [])
+
+  const url = `${connectBase.replace(/\/+$/, '')}/connect?code=${code}`
 
   const refreshDevices = useCallback(async () => {
     if (!navigator.mediaDevices?.enumerateDevices) return
@@ -252,6 +268,7 @@ function ConnectView() {
           </div>
           <div className="min-w-0 flex-1">
             <p className="text-[11px] text-secondary">Buka di ponsel atau masukkan kode:</p>
+            <p className="mt-1 truncate text-[10px] text-muted">{connectBase}</p>
             <p className="mt-2 text-2xl font-extrabold tracking-[0.16em] text-white tabular-nums">
               {code.slice(0, 3)} {code.slice(3)}
             </p>
@@ -264,9 +281,14 @@ function ConnectView() {
               {copied ? 'Tautan tersalin' : 'Salin tautan'}
             </button>
             <a
-              href={`/connect?code=${code}`}
+              href={url}
               target="_blank"
               rel="noopener noreferrer"
+              onClick={(event) => {
+                if (!isDesktopApp) return
+                event.preventDefault()
+                void openExternalUrl(url)
+              }}
               className="mt-2 block text-[11px] font-bold text-accent hover:underline"
             >
               Buka halaman ponsel
@@ -813,7 +835,7 @@ function contextLabel(pathname: string): string {
   return 'Dengerin'
 }
 
-export default function RightPanel() {
+export default function RightPanel({ overlay = false }: { overlay?: boolean }) {
   const mode = usePlayerStore((state) => state.panelMode)
   const setPanel = usePlayerStore((state) => state.setPanel)
   const closePanel = usePlayerStore((state) => state.closePanel)
@@ -823,7 +845,7 @@ export default function RightPanel() {
   const [moreOpen, setMoreOpen] = useState(false)
 
   return (
-    <aside className="flex w-[320px] shrink-0 flex-col overflow-hidden rounded-lg bg-[#121212] xl:w-[350px]">
+    <aside className={`flex ${overlay ? 'h-full w-[min(92vw,360px)]' : 'w-[320px] xl:w-[350px]'} shrink-0 flex-col overflow-hidden rounded-lg bg-[#121212]`}>
       <div className="dengerin-scroll min-h-0 flex-1 overflow-y-auto">
         <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-2 bg-[#121212]/95 px-4 backdrop-blur-md">
           <div className="flex min-w-0 items-center gap-1.5">

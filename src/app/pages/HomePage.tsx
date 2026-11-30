@@ -107,7 +107,7 @@ export default function HomePage() {
       </div>
 
       {loading && (
-        <div className="grid grid-cols-2 gap-2 xl:grid-cols-3">
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 2xl:grid-cols-3">
           {Array.from({ length: 6 }).map((_, index) => (
             <div key={index} className="h-[76px] animate-pulse rounded-lg bg-white/[0.04]" />
           ))}

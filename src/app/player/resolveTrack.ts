@@ -1,5 +1,5 @@
 import type { ApiTrack } from '../../../shared/types'
-import { resolveTrack } from '../lib/api'
+import { isOffline, isOfflineLikeError, resolveTrack } from '../lib/api'
 import { youtubeArtwork } from '../lib/artwork'
 import { trackNeedsResolve } from '../lib/spotify'
 import { coverCacheKey, spotifyTrackKey } from '../lib/trackKey'
@@ -23,6 +23,8 @@ export interface ResolveOptions {
 export interface ResolveOutcome {
   track: ApiTrack
   ok: boolean
+  /** Gagal karena jaringan sedang tidak tersedia, bukan kandidat lagu buruk. */
+  offline?: boolean
 }
 
 function resolveAbortSignal(timeoutMs: number): AbortSignal {
@@ -59,6 +61,7 @@ export function trackHasResolvedCover(track: ApiTrack, playlistCover?: string): 
  */
 export async function tryResolve(track: ApiTrack, options: ResolveOptions = {}): Promise<ResolveOutcome> {
   if (!trackNeedsResolve(track)) return { track, ok: true }
+  if (isOffline()) return { track, ok: false, offline: true }
 
   const key = spotifyTrackKey(track)
   const excluded = new Set((options.exclude ?? '').split(',').map((id) => id.trim()).filter(Boolean))
@@ -114,7 +117,10 @@ export async function tryResolve(track: ApiTrack, options: ResolveOptions = {}):
       },
       ok: true,
     }
-  } catch {
+  } catch (error) {
+    // Putusnya jaringan bukan kandidat buruk: jangan racuni cache dan jangan
+    // mematikan spinner, karena lagu sedang ditahan sampai koneksi kembali.
+    if (isOfflineLikeError(error)) return { track, ok: false, offline: true }
     failed.add(key)
     const state = usePlayerStore.getState()
     if (state.isLoading && state.queue[state.index]?.id === track.id) state.setLoading(false)
@@ -127,6 +133,7 @@ export async function ensureResolved(track: ApiTrack, options: ResolveOptions = 
 }
 
 export function queueResolveTrackCover(track: ApiTrack, playlistCover?: string): void {
+  if (isOffline()) return
   if (trackHasResolvedCover(track, playlistCover)) return
   if (!track.title || !track.artist) return
   const key = spotifyTrackKey(track)

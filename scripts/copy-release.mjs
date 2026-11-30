@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, statSync } from 'node:fs'
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, rmSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -47,6 +47,16 @@ if (existsSync(backendSource)) {
   mkdirSync(backendDir, { recursive: true })
   copyFileSync(backendSource, target)
   copied.push(path.relative(root, target))
+
+  const distSource = path.join(path.dirname(backendSource), 'dist')
+  if (existsSync(path.join(distSource, 'index.html'))) {
+    const distTarget = path.join(backendDir, 'dist')
+    rmSync(distTarget, { recursive: true, force: true })
+    cpSync(distSource, distTarget, { recursive: true })
+    copied.push(path.relative(root, distTarget))
+  } else {
+    console.warn('[release] aset LAN tidak ditemukan; lewati salinan dist')
+  }
 } else {
   console.warn('[release] bundel backend tidak ditemukan; lewati salinan backend')
 }

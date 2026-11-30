@@ -373,8 +373,8 @@ export function SectionRow({ title, subtitle, tracks, onSeeAll }: SectionRowProp
     <section className="mt-8">
       <div className="mb-3 flex items-end justify-between gap-3 px-1">
         <div>
-          <h2 className="text-xl font-bold tracking-[-0.03em] text-ink">{title}</h2>
-          {subtitle && <p className="mt-0.5 text-xs text-secondary">{subtitle}</p>}
+          <h2 className="truncate text-xl font-bold tracking-[-0.03em] text-ink">{title}</h2>
+          {subtitle && <p className="mt-0.5 truncate text-xs text-secondary">{subtitle}</p>}
         </div>
         {onSeeAll && (
           <button type="button" onClick={onSeeAll} className="text-xs font-bold text-secondary hover:text-ink hover:underline">
@@ -433,8 +433,8 @@ export function PlaylistCardRow({ playlists, title, subtitle }: PlaylistCardRowP
   return (
     <section className="mt-8">
       <div className="mb-3 px-1">
-        <h2 className="text-xl font-bold tracking-[-0.03em] text-ink">{title}</h2>
-        {subtitle && <p className="mt-0.5 text-xs text-secondary">{subtitle}</p>}
+        <h2 className="truncate text-xl font-bold tracking-[-0.03em] text-ink">{title}</h2>
+        {subtitle && <p className="mt-0.5 truncate text-xs text-secondary">{subtitle}</p>}
       </div>
       <motion.div variants={staggerContainer} className="dengerin-scroll flex gap-3 overflow-x-auto px-1 pb-2">
         {playlists.map((playlist) => {
@@ -497,8 +497,8 @@ export function QuickGrid({ tracks, title }: QuickGridProps) {
 
   return (
     <section className="mt-5">
-      <h2 className="mb-3 px-1 text-xl font-bold tracking-[-0.03em]">{title}</h2>
-      <motion.div variants={staggerContainer} className="grid grid-cols-2 gap-2 xl:grid-cols-3">
+      <h2 className="mb-3 truncate px-1 text-xl font-bold tracking-[-0.03em]">{title}</h2>
+      <motion.div variants={staggerContainer} className="grid grid-cols-1 gap-2 sm:grid-cols-2 2xl:grid-cols-3">
         {tracks.map((track) => {
           const active = currentTrack?.id === track.id
           return (

@@ -3,7 +3,7 @@ import {
   EQ_PRESETS,
   type AudioQuality,
 } from '../../../shared/types'
-import { streamPath } from '../lib/api'
+import { isOffline, streamPath } from '../lib/api'
 import { isPlayableId, trackNeedsResolve } from '../lib/spotify'
 import { selectCurrentTrack, usePlayerStore } from '../store/playerStore'
 import { publishPlaybackProgress, resetPlaybackProgress } from './playbackProgress'
@@ -58,6 +58,8 @@ class AudioEngine {
   private failureStreak = 0
   private lastFailureKey = ''
   private recoveryTrackId = ''
+  /** Saat offline, lagu ditahan di tempatnya: tidak ada next() otomatis. */
+  private offlineHeld = false
 
   private ctx: AudioContext | null = null
   private master: GainNode | null = null
@@ -70,6 +72,26 @@ class AudioEngine {
   private crossfadeArmedKey = ''
   private sleepTimer: number | null = null
   private sleepFactor = 1
+
+  private isHoldingOffline(): boolean {
+    return this.offlineHeld || isOffline()
+  }
+
+  /** Tahan spinner dan niat putar tanpa mengganti lagu atau membersihkan src. */
+  holdForOffline(): void {
+    this.offlineHeld = true
+    if (this.recoveryTimer !== null) {
+      window.clearTimeout(this.recoveryTimer)
+      this.recoveryTimer = null
+    }
+    const state = usePlayerStore.getState()
+    if (state.isPlaying || state.resumePending || state.isLoading) state.setLoading(true)
+    this.syncMediaState()
+  }
+
+  releaseOfflineHold(): void {
+    this.offlineHeld = false
+  }
 
   attach(): void {
     this.refCount += 1
@@ -90,6 +112,21 @@ class AudioEngine {
     this.bindElement(partner)
     this.ensureContext(false)
     this.cleanups.push(this.installKeyboard())
+
+    const onOffline = () => this.holdForOffline()
+    const onOnline = () => {
+      this.releaseOfflineHold()
+      const state = usePlayerStore.getState()
+      if (state.isPlaying || state.resumePending) state.setLoading(true)
+    }
+    window.addEventListener('offline', onOffline)
+    window.addEventListener('online', onOnline)
+    this.cleanups.push(() => {
+      window.removeEventListener('offline', onOffline)
+      window.removeEventListener('online', onOnline)
+    })
+    if (isOffline()) this.holdForOffline()
+
     this.installMediaActions()
     this.applyAudioSettings()
     this.applyVolume()
@@ -100,6 +137,11 @@ class AudioEngine {
 
   loadCurrent(): void {
     const state = usePlayerStore.getState()
+    if (this.isHoldingOffline() && (state.isPlaying || state.resumePending)) {
+      state.setLoading(true)
+      this.syncMediaMetadata(selectCurrentTrack(state))
+      return
+    }
     const track = selectCurrentTrack(state)
     const id = this.mediaId(track)
     const loadKey = track && id ? `${track.id}:${id}:${state.quality}` : ''
@@ -130,9 +172,15 @@ class AudioEngine {
     if (value) {
       this.ensureContext(true)
       this.tickSleepTimer()
+      if (this.isHoldingOffline()) {
+        this.holdForOffline()
+        this.syncMediaState()
+        return
+      }
       this.ensureLoaded()
       void this.safePlay()
     } else {
+      this.releaseOfflineHold()
       this.cancelCrossfade()
       this.token += 1
       this.playPending = null
@@ -155,6 +203,10 @@ class AudioEngine {
   notifyUnplayable(trackId: string): void {
     const state = usePlayerStore.getState()
     if (selectCurrentTrack(state)?.id !== trackId) return
+    if (this.isHoldingOffline()) {
+      this.holdForOffline()
+      return
+    }
     this.failCurrentTrack(trackId)
   }
 
@@ -262,6 +314,7 @@ class AudioEngine {
       this.failureStreak = 0
       this.lastFailureKey = ''
       usePlayerStore.getState().setLoading(false)
+      this.releaseOfflineHold()
       this.maybeResolveNext(usePlayerStore.getState())
       this.resumeIntendedPlayback(element)
       this.syncMediaState()
@@ -349,6 +402,7 @@ class AudioEngine {
   private maybeStartCrossfade(state: ReturnType<typeof usePlayerStore.getState>, remaining: number): void {
     const seconds = state.crossfadeEnabled ? state.crossfadeSeconds : 0
     if (seconds <= 0 || this.transition || this.crossfadeArmedKey) return
+    if (this.isHoldingOffline()) return
     if (state.repeat === 'one' || state.sleepTimerMode === 'end_of_track') return
     const next = state.queue[state.index + 1]
     if (!next) return
@@ -574,6 +628,10 @@ class AudioEngine {
   private load(track: Track, quality: AudioQuality, autoplay: boolean, retry = false): void {
     const audio = this.audio
     if (!audio) return
+    if (this.isHoldingOffline()) {
+      this.holdForOffline()
+      return
+    }
     const store = usePlayerStore.getState()
     this.cancelCrossfade()
     this.token += 1
@@ -623,6 +681,7 @@ class AudioEngine {
    */
   private resumeIntendedPlayback(element: HTMLAudioElement): void {
     if (element !== this.audio) return
+    if (this.isHoldingOffline()) return
     if (!usePlayerStore.getState().isPlaying) return
     if (!element.paused || element.ended) return
     this.ensureContext(true)
@@ -630,6 +689,10 @@ class AudioEngine {
   }
 
   private async safePlay(): Promise<void> {
+    if (this.isHoldingOffline()) {
+      this.holdForOffline()
+      return
+    }
     if (this.playPending) return this.playPending
     const audio = this.audio
     if (!audio || !audio.src) return
@@ -662,6 +725,10 @@ class AudioEngine {
   private handleMediaError(): void {
     const audio = this.audio
     if (!audio) return
+    if (this.isHoldingOffline()) {
+      this.holdForOffline()
+      return
+    }
     const state = usePlayerStore.getState()
     const track = selectCurrentTrack(state)
     const id = this.mediaId(track)
@@ -716,6 +783,10 @@ class AudioEngine {
 
   /** Putuskan spinner dan lanjut ke lagu berikutnya tanpa loop tak berujung. */
   private failCurrentTrack(trackId: string): void {
+    if (this.isHoldingOffline()) {
+      this.holdForOffline()
+      return
+    }
     if (this.recoveryTimer !== null) {
       window.clearTimeout(this.recoveryTimer)
       this.recoveryTimer = null
@@ -852,6 +923,7 @@ class AudioEngine {
 
   private maybeResolveNext(state: ReturnType<typeof usePlayerStore.getState>): void {
     if (!state.preResolve) return
+    if (this.isHoldingOffline()) return
     const next = state.queue[state.index + 1]
     if (!next || !trackNeedsResolve(next) || this.resolvingNext.has(next.id)) return
     this.resolvingNext.add(next.id)

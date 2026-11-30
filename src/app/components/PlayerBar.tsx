@@ -285,7 +285,7 @@ export default function PlayerBar() {
   return (
     <>
       {pipOpen && <PiPWindow onClose={() => setPipOpen(false)} />}
-      <footer className="relative z-30 grid h-[84px] shrink-0 grid-cols-[1fr_1.4fr_1fr] items-center gap-4 bg-black px-4">
+      <footer className="relative z-30 grid h-[84px] shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,1fr)] items-center gap-2 bg-black px-3 2xl:gap-4 2xl:px-4">
         <div className="flex min-w-0 items-center gap-3">
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
@@ -304,7 +304,7 @@ export default function PlayerBar() {
                   className="rounded-md"
                   {...controlTap}
                 >
-                  <Cover src={track?.coverUrl || track?.thumbnail} videoId={track?.videoId} alt="" className="h-14 w-14 rounded-md" logoClassName="h-7 w-7" />
+                  <Cover src={track?.coverUrl || track?.thumbnail} videoId={track?.videoId} alt="" className="h-12 w-12 rounded-md 2xl:h-14 2xl:w-14" logoClassName="h-7 w-7" />
                 </motion.button>
               </Tooltip>
               <div className="min-w-0">
@@ -346,7 +346,7 @@ export default function PlayerBar() {
         </div>
 
         <div className="mx-auto flex w-full max-w-[620px] flex-col items-center gap-1.5">
-          <div className="flex items-center justify-center gap-4">
+          <div className="flex items-center justify-center gap-2 2xl:gap-4">
             <div className="relative flex h-8 w-8 items-center justify-center">
               <Tooltip label={shuffle ? 'Matikan urutan acak' : 'Aktifkan urutan acak'} side="top">
                 <motion.button
@@ -443,7 +443,7 @@ export default function PlayerBar() {
             </Tooltip>
             {panelIs('info') && <span className="absolute -bottom-0.5 h-1 w-1 rounded-full bg-accent" />}
           </div>
-          <Tooltip label="Lirik layar penuh" side="top">
+          <Tooltip label="Lirik layar penuh" side="top" wrapperClassName="hidden xl:inline-flex">
             <motion.button
               type="button"
               aria-label="Lirik layar penuh"
@@ -533,7 +533,7 @@ export default function PlayerBar() {
               className="dengerin-range w-14 shrink-0 2xl:w-24"
             />
           </div>
-          <Tooltip label={pipOpen ? 'Tutup mini player' : 'Mini player'} side="top">
+          <Tooltip label={pipOpen ? 'Tutup mini player' : 'Mini player'} side="top" wrapperClassName="hidden xl:inline-flex">
             <button
               type="button"
               aria-label={pipOpen ? 'Tutup mini player' : 'Buka mini player'}
@@ -599,7 +599,7 @@ export default function PlayerBar() {
             )}
           </div>
 
-          <Tooltip label={fullscreen ? 'Keluar layar penuh' : 'Layar penuh'} side="top">
+          <Tooltip label={fullscreen ? 'Keluar layar penuh' : 'Layar penuh'} side="top" wrapperClassName="hidden xl:inline-flex">
             <button
               type="button"
               aria-label={fullscreen ? 'Keluar layar penuh' : 'Layar penuh'}

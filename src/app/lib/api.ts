@@ -29,6 +29,24 @@ export function streamPath(id: string, quality: AudioQuality): string {
   return `${base}/api/stream?id=${encodeURIComponent(id)}&quality=${quality}`
 }
 
+export function isOffline(): boolean {
+  return typeof navigator !== 'undefined' && navigator.onLine === false
+}
+
+export function isOfflineLikeError(error: unknown): boolean {
+  if (isOffline()) return true
+  if (error instanceof TypeError) return true
+  return error instanceof Error && /failed to fetch|networkerror|load failed/i.test(error.message)
+}
+
+export interface NetworkInfoResponse {
+  ok: boolean
+  port: number
+  address: string
+  baseUrl: string
+  addresses: string[]
+}
+
 /** React bisa render lebih cepat daripada proses Node lokal selesai booting. */
 const STARTUP_RETRY_DELAYS = [200, 300, 400, 500, 600, 700, 800, 900, 1000, 1100]
 const STARTUP_RETRY_BUDGET_MS = 4000
@@ -66,7 +84,7 @@ async function fetchWithStartupRetry(
     try {
       return await fetch(url, init)
     } catch (error) {
-      if (!isDesktopApp || !isStartupNetworkError(error) || signal?.aborted) throw error
+      if (isOffline() || !isDesktopApp || !isStartupNetworkError(error) || signal?.aborted) throw error
       const delay = STARTUP_RETRY_DELAYS[attempt]
       if (delay === undefined || Date.now() - startedAt + delay > STARTUP_RETRY_BUDGET_MS) throw error
       await waitForStartup(delay, signal)
@@ -87,6 +105,11 @@ async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
     throw new Error(message)
   }
   return response.json() as Promise<T>
+}
+
+/** Alamat LAN backend desktop dipakai QR Connect; loopback dipakai bila tidak ada. */
+export function fetchNetworkInfo(signal?: AbortSignal): Promise<NetworkInfoResponse> {
+  return getJson<NetworkInfoResponse>('/api/network-info', signal)
 }
 
 async function postJson<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {

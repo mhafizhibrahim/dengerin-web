@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
 import { Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import { useDesktopLayout } from './hooks/useDesktopLayout'
+import { useDesktopShortcuts } from './hooks/useDesktopShortcuts'
 import { useArtworkColor } from './lib/color'
 import { onOpenDownloadApkModal, onOpenSettingsModal, type SettingsModalTab } from './lib/modalEvents'
 import { pageVariants, panelVariants } from './lib/motion'
@@ -33,6 +35,8 @@ export default function AppPlayer() {
   const [downloadModalOpen, setDownloadModalOpen] = useState(false)
   const [settingsModalOpen, setSettingsModalOpen] = useState(false)
   const [settingsTab, setSettingsTab] = useState<SettingsModalTab>('audio')
+  const layout = useDesktopLayout()
+  useDesktopShortcuts()
 
   useEffect(() => {
     const root = document.documentElement
@@ -88,6 +92,12 @@ export default function AppPlayer() {
 
       if (document.querySelector('[data-overlay="true"]')) return
 
+      if (layout.overlayPanel && panelOpen) {
+        event.preventDefault()
+        usePlayerStore.getState().closePanel()
+        return
+      }
+
       if (location.pathname !== '/app') {
         event.preventDefault()
         const idx = window.history.state?.idx
@@ -97,7 +107,7 @@ export default function AppPlayer() {
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [location.pathname, navigate])
+  }, [location.pathname, navigate, layout.overlayPanel, panelOpen])
 
   return (
     <MotionConfig reducedMotion="user">
@@ -108,7 +118,7 @@ export default function AppPlayer() {
         <TopBar />
 
         <div className="flex min-h-0 flex-1 gap-2 overflow-clip px-2">
-          <Sidebar />
+          <Sidebar compact={layout.compactSidebar} />
 
           <main className="dengerin-scroll relative min-w-0 flex-1 overflow-y-auto rounded-lg bg-[#121212]">
             <div
@@ -146,14 +156,27 @@ export default function AppPlayer() {
           <AnimatePresence initial={false}>
             {panelOpen && (
               <motion.div
-                key="right-panel"
+                key={layout.overlayPanel ? 'right-panel-overlay' : 'right-panel'}
                 variants={panelVariants}
                 initial="initial"
                 animate="animate"
                 exit="exit"
-                className="flex min-h-0 shrink-0 overflow-hidden"
+                className={layout.overlayPanel
+                  ? 'fixed inset-x-2 bottom-[84px] top-24 z-40 flex justify-end'
+                  : 'flex min-h-0 shrink-0 overflow-hidden'}
               >
-                <RightPanel />
+                {layout.overlayPanel && (
+                  <button
+                    type="button"
+                    aria-label="Tutup panel"
+                    data-panel-backdrop="true"
+                    onClick={() => usePlayerStore.getState().closePanel()}
+                    className="absolute inset-0 bg-black/60 backdrop-blur-[2px]"
+                  />
+                )}
+                <div className={layout.overlayPanel ? 'relative flex min-h-0 overflow-hidden rounded-lg' : 'flex min-h-0 overflow-hidden'}>
+                  <RightPanel overlay={layout.overlayPanel} />
+                </div>
               </motion.div>
             )}
           </AnimatePresence>

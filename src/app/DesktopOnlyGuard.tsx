@@ -18,8 +18,9 @@ export default function DesktopOnlyGuard() {
   const [desktop, setDesktop] = useState<boolean | null>(null)
 
   useEffect(() => {
+    const tauriApp = '__TAURI_INTERNALS__' in window
     const mobileAgent = /Android|iPhone|iPad|iPod|Mobile|Windows Phone/i.test(navigator.userAgent || '')
-    const evaluate = () => setDesktop(!mobileAgent && window.innerWidth >= 1024)
+    const evaluate = () => setDesktop(tauriApp || (!mobileAgent && window.innerWidth >= 800))
     evaluate()
     window.addEventListener('resize', evaluate)
     return () => window.removeEventListener('resize', evaluate)

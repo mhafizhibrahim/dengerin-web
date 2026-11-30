@@ -205,9 +205,10 @@ function PlaylistRow({ playlist }: { playlist: LocalPlaylist }) {
   )
 }
 
-export default function Sidebar() {
+export default function Sidebar({ compact = false }: { compact?: boolean }) {
   const navigate = useNavigate()
-  const collapsed = usePlayerStore((state) => state.sidebarCollapsed)
+  const storedCollapsed = usePlayerStore((state) => state.sidebarCollapsed)
+  const collapsed = compact || storedCollapsed
   const setCollapsed = usePlayerStore((state) => state.setSidebarCollapsed)
   const liked = usePlayerStore((state) => state.liked)
   const playlists = usePlayerStore((state) => state.playlists)
@@ -317,16 +318,18 @@ export default function Sidebar() {
   if (collapsed) {
     return (
       <aside className="flex w-[72px] shrink-0 flex-col items-center gap-2 rounded-lg bg-[#121212] py-3">
-        <Tooltip label="Perluas koleksi" side="right">
-          <button
-            type="button"
-            aria-label="Perluas koleksi"
-            onClick={() => setCollapsed(false)}
-            className="flex h-9 w-9 items-center justify-center rounded-full bg-elevated text-secondary hover:bg-hover hover:text-ink"
-          >
-            <ChevronRightIcon className="h-4 w-4" />
-          </button>
-        </Tooltip>
+        {!compact && (
+          <Tooltip label="Perluas koleksi" side="right">
+            <button
+              type="button"
+              aria-label="Perluas koleksi"
+              onClick={() => setCollapsed(false)}
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-elevated text-secondary hover:bg-hover hover:text-ink"
+            >
+              <ChevronRightIcon className="h-4 w-4" />
+            </button>
+          </Tooltip>
+        )}
         <Tooltip label="Lagu Disukai" side="right">
           <Link
             to="/app/liked"
@@ -340,7 +343,7 @@ export default function Sidebar() {
             type="button"
             aria-label="Impor playlist"
             onClick={() => {
-              setCollapsed(false)
+              if (!compact) setCollapsed(false)
               setCreating(true)
               setImportMode(true)
             }}

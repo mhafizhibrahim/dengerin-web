@@ -1,5 +1,5 @@
-import { useEffect } from 'react'
-import { clearConnectCommand, fetchConnectSession, updateConnectSession } from '../lib/api'
+import { useEffect, useState } from 'react'
+import { clearConnectCommand, fetchConnectSession, isOffline, isOfflineLikeError, updateConnectSession } from '../lib/api'
 import { trackNeedsResolve } from '../lib/spotify'
 import { selectCurrentTrack, usePlayerStore } from '../store/playerStore'
 import { audioEngine } from './audioEngine'
@@ -34,6 +34,17 @@ export default function AudioBridge() {
   const connectCode = usePlayerStore((state) => state.connectCode)
   const connectOutputTarget = usePlayerStore((state) => state.connectOutputTarget)
   const connectSinkId = usePlayerStore((state) => state.connectSinkId)
+  const [networkToken, setNetworkToken] = useState(0)
+
+  useEffect(() => {
+    const refresh = () => setNetworkToken((value) => value + 1)
+    window.addEventListener('online', refresh)
+    window.addEventListener('offline', refresh)
+    return () => {
+      window.removeEventListener('online', refresh)
+      window.removeEventListener('offline', refresh)
+    }
+  }, [])
 
   useEffect(() => {
     audioEngine.attach()
@@ -49,18 +60,31 @@ export default function AudioBridge() {
       return () => { cancelled = true }
     }
     if ((state.isPlaying || state.resumePending) && !audioEngine.matchesCurrent(track)) state.setLoading(true)
+    if (isOffline()) {
+      audioEngine.holdForOffline()
+      return () => { cancelled = true }
+    }
     void tryResolve(track).then((outcome) => {
       if (cancelled) return
+      if (outcome.offline) {
+        audioEngine.holdForOffline()
+        return
+      }
       if (!outcome.ok || trackNeedsResolve(outcome.track)) {
         audioEngine.notifyUnplayable(track.id)
         return
       }
       audioEngine.loadCurrent()
-    }).catch(() => {
-      if (!cancelled) audioEngine.notifyUnplayable(track.id)
+    }).catch((error) => {
+      if (cancelled) return
+      if (isOfflineLikeError(error)) {
+        audioEngine.holdForOffline()
+        return
+      }
+      audioEngine.notifyUnplayable(track.id)
     })
     return () => { cancelled = true }
-  }, [trackId, quality])
+  }, [trackId, quality, networkToken])
 
   useEffect(() => {
     audioEngine.setPlaying(isPlaying)

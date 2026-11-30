@@ -2667,3 +2667,73 @@ npm run build
 
 **Diubah:** `src/config/release.ts`, `src/components/DownloadCard.tsx`, `src/components/Hero.tsx`, `src/components/DownloadTeaser.tsx`, `src/pages/LandingPage.tsx`, dan laporan ini.
 
+---
+
+## 30. Revisi 30 — Jendela desktop adaptif, shortcut terkunci, offline hold, dan QR Connect LAN (30 November 2026)
+
+### 30.1 Tujuan
+
+Lima pekerjaan desktop terakhir diselesaikan tanpa mengubah kontrak yang sudah dilindungi: streaming zero-copy §25, retry startup §26, dan modal Discord §28. Fokusnya adalah pemutar `.exe` tetap terasa seperti aplikasi windowed, bukan halaman web, serta tetap bisa dipakai saat jaringan sedang tidak tersedia.
+
+### 30.2 Perubahan
+
+| No | Area | Perubahan |
+| --- | --- | --- |
+| 1 | Tampilan windowed adaptif | Ukuran minimum jendela diturunkan ke `800 x 600`. Guard desktop tidak lagi memblokir lebar `< 1024` dan dibypass total pada Tauri. Semua rute desktop di luar `/app/*`—termasuk `/` dan `/connect`—dialihkan ke `/app`; rute `/connect` tetap terbuka di browser ponsel. Sidebar otomatis ikon-only di `< 940px` tanpa mengubah preferensi tersimpan. Panel kanan menjadi drawer overlay di `< 1180px`, ditutup oleh backdrop atau `Escape`. TopBar, PlayerBar, dan grid `HomePage`/`Media` memakai lebar fleksibel dengan `min-w-0`/`truncate`; transisi memakai `panelVariants` dan `pageVariants` yang sudah ada. |
+| 2 | Shortcut & penguncian browser | `src/app/hooks/useDesktopShortcuts.ts` baru dipasang di `AppPlayer`. Shortcut panel `Ctrl/⌘ + 1/2/3` dan pengaturan `Ctrl/⌘ + ,` ditambahkan. Pintasan chrome browser seperti devtools, tab/window baru, alamat, simpan, cetak, muat ulang, layar penuh, dan navigasi riwayat diblokir hanya di desktop. `<input>`, `<textarea>`, `<select>`, `contentEditable`, menu kustom Dengerin, dan klik kanan dengan `Shift` sengaja dikecualikan agar alur teks dan menu kustom tidak rusak. Shortcut pemutaran tetap dimiliki `audioEngine`, sehingga web player tidak berubah. |
+| 3 | Offline hold-loading | `isOffline()`/`isOfflineLikeError()` ditambahkan di `api.ts`. `tryResolve()` mengembalikan `offline: true` tanpa meracuni cache resolve atau mematikan spinner. `AudioBridge` menahan resolusi saat offline dan memicu ulang resolusi setelah event `online`. `audioEngine` menyimpan status `offlineHeld`, menahan `src`, spinner, dan niat putar, serta tidak memanggil `next(false)` saatOffline. Pemutaran dilanjutkan saat sinyal `online` dan resolve berhasil. Handler `waiting`/`stalled` tidak disentuh. |
+| 4 | QR Connect LAN | Backend standalone kini bind `0.0.0.0:3001`, melayani aset `dist/` dengan fallback SPA untuk `/connect`, dan menyediakan `GET /api/network-info`. CORS mengenali origin privat LAN selain loopback. `ConnectView` mengambil alamat LAN melalui endpoint tersebut dan QR memakai `http://<IP-LAN>:3001/connect?code=<kode>`; tautan desktop dibuka lewat `open_external_url` agar webview tidak berpindah. Aset frontend disalin ke samping `standalone.mjs` sebelum bundling Tauri dan ke `release/resources/backend/dist` setelah build. |
+| 5 | Verifikasi & rilis | Build web, bundling backend, `cargo check`, rebuild `.exe`, uji dua endpoint, audit desain, commit, dan push dilakukan setelah perubahan. Artefak rilis diperbarui. |
+
+### 30.3 Detail integrasi offline
+
+Rantai hold-offline sengaja ditempatkan di titik yang sama dengan pemulihan §27, bukan dengan mengubah pemulihan itu sendiri:
+
+```text
+navigator.onLine = false / event offline
+  → AudioBridge: setLoading(true), holdForOffline(), jangan tryResolve()
+  → audioEngine: offlineHeld = true, spinner tetap menyala, src tidak dibersihkan
+  → notifyUnplayable / handleMediaError / failCurrentTrack: hold, bukan next()
+  → event online → networkToken berubah → tryResolve ulang → loadCurrent() → playing
+```
+
+Yang dipertahankan persis:
+
+- §25: `onWaiting`/`onStalled` hanya `setLoading(true)`; tidak ada watchdog, `removeAttribute('src')`, atau reload sumber saat buffering.
+- §26: retry 10 kali / anggaran 4 detik tetap aktif untuk kegagalan saat status jaringan online; hanya dipotong bila `navigator.onLine === false`.
+- §27: `exclude`, `force=1`, `retry=1`, batas percobaan, `clearResolvedVideo()`, dan `next(false)` 400 ms tetap berlaku untuk kegagalan nyata saat online.
+- §28: modal Settings/Download APK dan `open_external_url` tidak diubah; QR desktop hanya memakai helper yang sudah ada.
+
+### 30.4 Hasil verifikasi
+
+```text
+npm run build
+> tsc --noEmit && vite build
+✓ 566 modules transformed.
+✓ built in 1.87s          (0 error TypeScript, 0 warning Vite)
+
+npm run backend:build
+[backend] aset LAN disalin ke src-tauri\resources\backend\dist
+
+cargo check
+Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.57s
+```
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| Grep `border` di `src/` | **0 temuan**. |
+| Grep terma terlarang di `src/`, `api/`, `server/`, `shared/`, `public/`, `index.html`, `DESIGN_RULES.md`, `package.json` | **0 temuan** (114 berkas). |
+| `npm run tauri:build` | Sukses; `Dengerin.exe`, `Dengerin-setup.exe`, `resources/backend/standalone.mjs`, dan `resources/backend/dist` tersalin ke `release/`. |
+| `GET http://127.0.0.1:3001/api/network-info` | **HTTP 200**; `address=192.168.1.2`, `baseUrl=http://192.168.1.2:3001`. |
+| `GET http://192.168.1.2:3001/connect?code=123456` | **HTTP 200**; `Content-Type: text/html; charset=utf-8`. |
+| Proses lama | `Dengerin.exe` dan backend rilis lama ditutup sebelum rebuild; backend uji dihentikan setelah pengujian. |
+
+### 30.5 Dampak
+
+- Jendela dapat diperkecil sampai `800 x 600` tanpa menampilkan halaman pengunci, halaman arahan, atau halaman kosong.
+- Pemutar tetap memakai satu graf Web Audio dan HTTP 206 zero-copy; perubahan offline hanya menghentikan auto-skip saat tidak ada jaringan.
+- Ponsel di jaringan yang sama cukup memindai QR tanpa mengetik alamat IP; halaman `/connect` dilayani langsung oleh backend desktop.
+- Tidak ada perubahan pada `api/_lib/musicApi.ts`, rute `/api/stream`, timer keep-alive, atau komponen modal Discord.
+
+**Diubah:** `src/App.tsx`, `src/app/DesktopOnlyGuard.tsx`, `src/app/AppPlayer.tsx`, `src/app/hooks/useDesktopLayout.ts` (baru), `src/app/hooks/useDesktopShortcuts.ts` (baru), `src/app/components/Sidebar.tsx`, `src/app/components/RightPanel.tsx`, `src/app/components/TopBar.tsx`, `src/app/components/PlayerBar.tsx`, `src/app/components/Media.tsx`, `src/app/pages/HomePage.tsx`, `src/app/lib/api.ts`, `src/app/player/resolveTrack.ts`, `src/app/player/AudioBridge.tsx`, `src/app/player/audioEngine.ts`, `server/standalone.ts`, `scripts/copy-backend-assets.mjs` (baru), `scripts/copy-release.mjs`, `package.json`, `src-tauri/tauri.conf.json`, `release/Dengerin.exe`, `release/Dengerin-setup.exe`, `release/resources/backend/standalone.mjs`, `release/resources/backend/dist`, dan laporan ini.
+

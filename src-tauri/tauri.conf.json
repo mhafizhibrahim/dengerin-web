@@ -17,8 +17,8 @@
         "decorations": false,
         "transparent": false,
         "resizable": true,
-        "minWidth": 1024,
-        "minHeight": 680,
+        "minWidth": 800,
+        "minHeight": 600,
         "width": 1280,
         "height": 800,
         "center": true

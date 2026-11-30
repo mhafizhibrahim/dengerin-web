@@ -57,8 +57,8 @@ export default function TopBar() {
   const canGoForward = typeof window !== 'undefined' && window.history.state?.idx < (window.history.length - 1)
 
   return (
-    <header className="flex h-16 shrink-0 items-center justify-between gap-4 bg-black px-4">
-      <div className="flex w-[280px] shrink-0 items-center gap-2 xl:w-[320px]">
+    <header className="flex h-16 shrink-0 items-center justify-between gap-2 bg-black px-3 2xl:gap-4 2xl:px-4">
+      <div className="flex w-[104px] shrink-0 items-center gap-1 xl:w-[220px] xl:gap-2 2xl:w-[320px]">
         <Tooltip label="Kembali" side="bottom">
           <button
             type="button"
@@ -107,7 +107,7 @@ export default function TopBar() {
           </Link>
         </Tooltip>
 
-        <div className="relative flex h-12 w-full max-w-[474px] items-center gap-3 rounded-full bg-[#1F1F1F] px-4 transition-[background-color,box-shadow] duration-200 hover:bg-[#2A2A2A] focus-within:bg-[#242424] focus-within:shadow-[inset_0_0_0_2px_#FFFFFF]">
+        <div className="relative flex h-12 min-w-[160px] max-w-[440px] flex-1 items-center gap-3 rounded-full bg-[#1F1F1F] px-4 transition-[background-color,box-shadow] duration-200 hover:bg-[#2A2A2A] focus-within:bg-[#242424] focus-within:shadow-[inset_0_0_0_2px_#FFFFFF]">
           <SearchIcon className="h-[19px] w-[19px] shrink-0 text-[#B3B3B3]" />
           <input
             id="dengerin-search"
@@ -157,7 +157,7 @@ export default function TopBar() {
         </div>
       </div>
 
-      <div className="flex w-[280px] shrink-0 items-center justify-end gap-4 xl:w-[320px]">
+      <div className="flex w-[120px] shrink-0 items-center justify-end gap-2 xl:w-[220px] xl:gap-4 2xl:w-[320px]">
         <Tooltip label="Unduh aplikasi Android" side="bottom">
           {isDesktopApp ? (
             <button
@@ -166,7 +166,7 @@ export default function TopBar() {
               className="flex items-center gap-2 text-sm font-bold text-[#B3B3B3] transition-[color,transform] duration-200 hover:scale-105 hover:text-white"
             >
               <DownloadCircleIcon className="h-[18px] w-[18px]" />
-              Unduh APK
+              <span className="hidden xl:inline">Unduh APK</span>
             </button>
           ) : (
             <Link
@@ -174,7 +174,7 @@ export default function TopBar() {
               className="flex items-center gap-2 text-sm font-bold text-[#B3B3B3] transition-[color,transform] duration-200 hover:scale-105 hover:text-white"
             >
               <DownloadCircleIcon className="h-[18px] w-[18px]" />
-              Unduh APK
+              <span className="hidden xl:inline">Unduh APK</span>
             </Link>
           )}
         </Tooltip>
