@@ -427,7 +427,7 @@ function ArtistCard({ track }: { track: Track }) {
           className="h-full w-full object-cover"
         />
         <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-transparent to-[#1F1F1F]" />
-        <p className="absolute left-4 top-4 text-sm font-bold text-white">About the artist</p>
+        <p className="absolute left-4 top-4 text-sm font-bold text-white">Tentang artis</p>
       </div>
       <div className="p-5">
         <div className="flex items-start justify-between gap-3">

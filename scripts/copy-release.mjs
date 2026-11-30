@@ -8,6 +8,13 @@ const portableSource = path.join(root, 'src-tauri', 'target', 'release', 'denger
 const nsisDir = path.join(root, 'src-tauri', 'target', 'release', 'bundle', 'nsis')
 const backendSource = path.join(root, 'src-tauri', 'resources', 'backend', 'standalone.mjs')
 
+const arch = process.arch === 'x64' ? 'x86_64' : process.arch
+const sidecarName = process.platform === 'win32'
+  ? `node-${arch}-pc-windows-msvc.exe`
+  : process.platform === 'darwin'
+    ? `node-${arch}-apple-darwin`
+    : `node-${arch}-unknown-linux-gnu`
+
 function newestExecutable(directory) {
   if (!existsSync(directory)) return null
 
@@ -40,13 +47,33 @@ if (installerSource) {
   console.warn('[release] installer NSIS tidak ditemukan; lewati salinan installer')
 }
 
-// Versi portabel memakai backend di sebelah executable, bukan resources NSIS.
+// Versi portabel memakai runtime Node dan backend di sebelah executable.
+for (const source of [
+  path.join(root, 'src-tauri', 'target', 'release', sidecarName),
+  path.join(root, 'src-tauri', 'binaries', sidecarName),
+]) {
+  if (!existsSync(source)) continue
+  const target = path.join(releaseDir, sidecarName)
+  copyFileSync(source, target)
+  copied.push(path.relative(root, target))
+  break
+}
+
 if (existsSync(backendSource)) {
   const backendDir = path.join(releaseDir, 'resources', 'backend')
   const target = path.join(backendDir, 'standalone.mjs')
   mkdirSync(backendDir, { recursive: true })
   copyFileSync(backendSource, target)
   copied.push(path.relative(root, target))
+
+  const buildInfoSource = path.join(path.dirname(backendSource), 'build-info.json')
+  if (existsSync(buildInfoSource)) {
+    const buildInfoTarget = path.join(backendDir, 'build-info.json')
+    copyFileSync(buildInfoSource, buildInfoTarget)
+    copied.push(path.relative(root, buildInfoTarget))
+  } else {
+    console.warn('[release] metadata build tidak ditemukan; lewati salinan build-info.json')
+  }
 
   const distSource = path.join(path.dirname(backendSource), 'dist')
   if (existsSync(path.join(distSource, 'index.html'))) {

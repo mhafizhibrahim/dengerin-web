@@ -1,4 +1,4 @@
-import { createReadStream, existsSync, statSync } from 'node:fs'
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { networkInterfaces } from 'node:os'
 import path from 'node:path'
@@ -15,6 +15,23 @@ const localApi = createLocalApiMiddleware()
 const api = createApiMiddleware()
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
+
+function readBuildInfo(): { version: string; buildId: string } {
+  try {
+    const info = JSON.parse(readFileSync(path.join(scriptDir, 'build-info.json'), 'utf8')) as {
+      version?: string
+      buildId?: string
+    }
+    return {
+      version: info.version || '0.1.0',
+      buildId: info.buildId || 'dev',
+    }
+  } catch {
+    return { version: '0.1.0', buildId: 'dev' }
+  }
+}
+
+const BUILD_INFO = readBuildInfo()
 const siblingDist = path.join(scriptDir, 'dist')
 const repoDist = path.resolve(scriptDir, '../../../dist')
 const DIST_DIR = process.env.DENGERIN_DIST_DIR
@@ -158,7 +175,12 @@ const server = createServer((req, res) => {
     res.statusCode = 200
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     res.setHeader('Cache-Control', 'no-store')
-    res.end(req.method === 'HEAD' ? undefined : JSON.stringify({ ok: true, service: 'dengerin-backend' }))
+    res.end(req.method === 'HEAD' ? undefined : JSON.stringify({
+      ok: true,
+      service: 'dengerin-backend',
+      version: BUILD_INFO.version,
+      buildId: BUILD_INFO.buildId,
+    }))
     return
   }
 

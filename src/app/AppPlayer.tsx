@@ -8,6 +8,7 @@ import { onOpenDownloadApkModal, onOpenSettingsModal, type SettingsModalTab } fr
 import { pageVariants, panelVariants } from './lib/motion'
 import AudioBridge from './player/AudioBridge'
 import { selectCurrentTrack, usePlayerStore } from './store/playerStore'
+import BackendStatusBanner from './components/BackendStatusBanner'
 import ContextMenuLayer from './components/ContextMenu'
 import DesktopTitleBar from './components/DesktopTitleBar'
 import DownloadApkModal from './components/DownloadApkModal'
@@ -115,6 +116,7 @@ export default function AppPlayer() {
         <AudioBridge />
         <ContextMenuLayer />
         <DesktopTitleBar />
+        <BackendStatusBanner />
         <TopBar />
 
         <div className="flex min-h-0 flex-1 gap-2 overflow-clip px-2">

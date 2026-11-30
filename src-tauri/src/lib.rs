@@ -1,12 +1,15 @@
+use std::fs::{File, OpenOptions};
+use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 #[cfg(windows)]
 use std::os::windows::process::CommandExt;
 
+use serde::Serialize;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
@@ -14,8 +17,137 @@ use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
 const MAIN_WINDOW: &str = "main";
 const BACKEND_PORT: u16 = 3001;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const BACKEND_SERVICE: &str = "dengerin-backend";
+const LOG_LIMIT_BYTES: u64 = 2 * 1024 * 1024;
+
+#[cfg(all(windows, target_arch = "x86_64"))]
+const NODE_SIDECAR: &str = "node-x86_64-pc-windows-msvc.exe";
+#[cfg(all(windows, target_arch = "aarch64"))]
+const NODE_SIDECAR: &str = "node-aarch64-pc-windows-msvc.exe";
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+const NODE_SIDECAR: &str = "node-x86_64-unknown-linux-gnu";
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+const NODE_SIDECAR: &str = "node-aarch64-apple-darwin";
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+const NODE_SIDECAR: &str = "node-x86_64-apple-darwin";
+#[cfg(not(any(
+    all(windows, target_arch = "x86_64"),
+    all(windows, target_arch = "aarch64"),
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(target_os = "macos", target_arch = "aarch64"),
+    all(target_os = "macos", target_arch = "x86_64"),
+)))]
+const NODE_SIDECAR: &str = "node";
 
 struct BackendProcess(Arc<Mutex<Option<Child>>>);
+
+#[derive(Clone, Serialize)]
+struct BackendStatus {
+    status: String,
+    message: String,
+}
+
+impl BackendStatus {
+    fn new(status: &str, message: impl Into<String>) -> Self {
+        Self {
+            status: status.to_string(),
+            message: message.into(),
+        }
+    }
+}
+
+#[derive(Clone)]
+struct BackendStatusState(Arc<Mutex<BackendStatus>>);
+
+fn set_backend_status(state: &BackendStatusState, next: BackendStatus) {
+    if let Ok(mut guard) = state.0.lock() {
+        *guard = next;
+    }
+}
+
+fn backend_port_address() -> SocketAddr {
+    SocketAddr::from(([127, 0, 0, 1], BACKEND_PORT))
+}
+
+fn json_string(body: &str, key: &str) -> Option<String> {
+    let marker = format!("\"{key}\"");
+    let after_key = &body[body.find(&marker)? + marker.len()..];
+    let value = after_key[after_key.find(':')? + 1..].trim_start();
+    if !value.starts_with('"') {
+        return None;
+    }
+    let end = value[1..].find('"')? + 1;
+    Some(value[1..end].to_string())
+}
+
+struct HealthInfo {
+    service: String,
+    version: String,
+}
+
+/// Baca `/health` dengan HTTP mentah agar tidak menambah dependensi jaringan.
+fn backend_health() -> Result<HealthInfo, String> {
+    let mut stream = TcpStream::connect_timeout(&backend_port_address(), Duration::from_millis(300))
+        .map_err(|error| error.to_string())?;
+    stream
+        .set_read_timeout(Some(Duration::from_millis(500)))
+        .map_err(|error| error.to_string())?;
+    stream
+        .set_write_timeout(Some(Duration::from_millis(500)))
+        .map_err(|error| error.to_string())?;
+
+    write!(
+        stream,
+        "GET /health HTTP/1.1\r\nHost: 127.0.0.1:{BACKEND_PORT}\r\nConnection: close\r\n\r\n"
+    )
+    .map_err(|error| error.to_string())?;
+
+    let mut raw = Vec::new();
+    stream.read_to_end(&mut raw).map_err(|error| error.to_string())?;
+    let text = String::from_utf8_lossy(&raw);
+    if !text.starts_with("HTTP/1.1 200") && !text.starts_with("HTTP/1.0 200") {
+        return Err("respons bukan HTTP 200".to_string());
+    }
+    let body = text
+        .split_once("\r\n\r\n")
+        .map(|(_, body)| body)
+        .unwrap_or("");
+
+    Ok(HealthInfo {
+        service: json_string(body, "service").ok_or_else(|| "layanan tidak ditemukan".to_string())?,
+        version: json_string(body, "version").ok_or_else(|| "versi tidak ditemukan".to_string())?,
+    })
+}
+
+enum PortState {
+    Free,
+    Matching,
+    Busy(String),
+}
+
+/// Port 3001 hanya dipakai ulang bila `/health` menyebut layanan dan versi yang tepat.
+fn inspect_port() -> PortState {
+    match backend_health() {
+        Ok(info) if info.service == BACKEND_SERVICE && info.version == env!("CARGO_PKG_VERSION") => {
+            PortState::Matching
+        }
+        Ok(info) => PortState::Busy(format!(
+            "Port {BACKEND_PORT} dipakai backend {} dari layanan {}, sedangkan aplikasi ini membutuhkan {}.",
+            info.version,
+            info.service,
+            env!("CARGO_PKG_VERSION")
+        )),
+        Err(reason) => {
+            if TcpStream::connect_timeout(&backend_port_address(), Duration::from_millis(150)).is_ok() {
+                PortState::Busy(format!(
+                    "Port {BACKEND_PORT} dipakai proses lain yang bukan backend Dengerin ({reason})."
+                ))
+            } else {
+                PortState::Free
+            }
+        }
+    }
+}
 
 /// Cari bundel backend dari lokasi terinstal, portabel, lalu development.
 fn backend_script(app: &AppHandle) -> Option<PathBuf> {
@@ -40,10 +172,65 @@ fn backend_script(app: &AppHandle) -> Option<PathBuf> {
     candidates.into_iter().find(|candidate| candidate.is_file())
 }
 
-/// Hindari EADDRINUSE bila instance lama masih menyimpan port lokal.
-fn backend_port_ready() -> bool {
-    let address = SocketAddr::from(([127, 0, 0, 1], BACKEND_PORT));
-    TcpStream::connect_timeout(&address, Duration::from_millis(150)).is_ok()
+/// Utamakan runtime Node yang dibundel; `node` dari PATH hanya untuk development.
+fn backend_node(app: &AppHandle) -> Option<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.join(NODE_SIDECAR));
+            candidates.push(dir.join("binaries").join(NODE_SIDECAR));
+        }
+    }
+
+    if let Ok(root) = app.path().resource_dir() {
+        candidates.push(root.join("binaries").join(NODE_SIDECAR));
+        candidates.push(root.join(NODE_SIDECAR));
+        candidates.push(root.join("resources").join("binaries").join(NODE_SIDECAR));
+    }
+
+    candidates.push(PathBuf::from(NODE_SIDECAR));
+    candidates.into_iter().find(|candidate| candidate.is_file())
+}
+
+fn backend_log_path(app: &AppHandle) -> Result<PathBuf, String> {
+    let data = app.path().app_data_dir().map_err(|error| error.to_string())?;
+    // `app_data_dir` berada di dalam %APPDATA%; log sengaja diletakkan tepat di
+    // %APPDATA%/dengerin/backend.log agar mudah ditemukan pengguna.
+    let base = match data.file_name().and_then(|name| name.to_str()) {
+        Some("dengerin") => data.clone(),
+        _ => data
+            .parent()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| data.clone())
+            .join("dengerin"),
+    };
+    Ok(base.join("backend.log"))
+}
+
+fn open_backend_log_file(app: &AppHandle) -> Result<File, String> {
+    let path = backend_log_path(app)?;
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|error| error.to_string())?;
+    }
+    if std::fs::metadata(&path)
+        .map(|meta| meta.len() > LOG_LIMIT_BYTES)
+        .unwrap_or(false)
+    {
+        let _ = std::fs::remove_file(&path);
+    }
+    OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(&path)
+        .map_err(|error| error.to_string())
+}
+
+fn timestamp() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|value| value.as_secs())
+        .unwrap_or(0)
 }
 
 fn terminate_backend(state: &BackendProcess) {
@@ -57,9 +244,12 @@ fn terminate_backend(state: &BackendProcess) {
     *guard = None;
 }
 
-fn spawn_backend(app: &AppHandle, state: &State<'_, BackendProcess>) {
+fn spawn_backend(app: &AppHandle) {
+    let status = app.state::<BackendStatusState>();
+    let process = app.state::<BackendProcess>();
+
     {
-        let Ok(mut guard) = state.0.lock() else {
+        let Ok(mut guard) = process.0.lock() else {
             return;
         };
         if let Some(child) = guard.as_mut() {
@@ -70,12 +260,31 @@ fn spawn_backend(app: &AppHandle, state: &State<'_, BackendProcess>) {
         *guard = None;
     }
 
-    if backend_port_ready() {
-        return;
+    match inspect_port() {
+        PortState::Matching => {
+            set_backend_status(
+                &status,
+                BackendStatus::new("ready", "Backend lokal aktif dan versinya cocok."),
+            );
+            return;
+        }
+        PortState::Busy(message) => {
+            set_backend_status(&status, BackendStatus::new("error", message));
+            return;
+        }
+        PortState::Free => {}
     }
 
+    set_backend_status(
+        &status,
+        BackendStatus::new("starting", "Menyiapkan backend lokal Dengerin…"),
+    );
+
     let Some(script) = backend_script(app) else {
-        eprintln!("[dengerin] backend lokal tidak ditemukan");
+        set_backend_status(
+            &status,
+            BackendStatus::new("error", "Bundel backend lokal tidak ditemukan pada instalasi ini."),
+        );
         return;
     };
 
@@ -84,24 +293,89 @@ fn spawn_backend(app: &AppHandle, state: &State<'_, BackendProcess>) {
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
 
-    let mut command = Command::new("node");
+    let program = match backend_node(app) {
+        Some(path) => path,
+        None if cfg!(debug_assertions) => PathBuf::from("node"),
+        None => {
+            set_backend_status(
+                &status,
+                BackendStatus::new(
+                    "error",
+                    "Runtime Node mandiri tidak ditemukan. Pasang ulang Dengerin.",
+                ),
+            );
+            return;
+        }
+    };
+
+    let log = match open_backend_log_file(app) {
+        Ok(file) => file,
+        Err(error) => {
+            set_backend_status(
+                &status,
+                BackendStatus::new("error", format!("Log backend tidak dapat dibuka: {error}")),
+            );
+            return;
+        }
+    };
+    if let Ok(mut header) = log.try_clone() {
+        let _ = writeln!(header, "\n--- backend start {} ---", timestamp());
+    }
+    let stdout = match log.try_clone() {
+        Ok(file) => Stdio::from(file),
+        Err(error) => {
+            set_backend_status(
+                &status,
+                BackendStatus::new("error", format!("Log backend tidak dapat dibuka: {error}")),
+            );
+            return;
+        }
+    };
+    let stderr = Stdio::from(log);
+
+    let mut command = Command::new(&program);
     command
         .arg(&script)
         .current_dir(&working_dir)
         .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
+        .stdout(stdout)
+        .stderr(stderr);
 
     #[cfg(windows)]
     command.creation_flags(CREATE_NO_WINDOW);
 
     match command.spawn() {
         Ok(child) => {
-            if let Ok(mut guard) = state.0.lock() {
+            if let Ok(mut guard) = process.0.lock() {
                 *guard = Some(child);
             }
+
+            let status_arc = status.0.clone();
+            std::thread::spawn(move || {
+                for _ in 0..60 {
+                    if matches!(inspect_port(), PortState::Matching) {
+                        if let Ok(mut guard) = status_arc.lock() {
+                            *guard = BackendStatus::new(
+                                "ready",
+                                "Backend lokal aktif dan versinya cocok.",
+                            );
+                        }
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                if let Ok(mut guard) = status_arc.lock() {
+                    *guard = BackendStatus::new(
+                        "error",
+                        "Backend lokal tidak merespons. Buka log backend untuk detail.",
+                    );
+                }
+            });
         }
-        Err(error) => eprintln!("[dengerin] backend lokal gagal dimulai: {error}"),
+        Err(error) => set_backend_status(
+            &status,
+            BackendStatus::new("error", format!("Backend lokal gagal dimulai: {error}")),
+        ),
     }
 }
 
@@ -138,11 +412,66 @@ fn open_external_url(url: &str) -> Result<(), String> {
     spawned.map(|_| ()).map_err(|error| error.to_string())
 }
 
+#[tauri::command]
+fn get_backend_status(state: State<'_, BackendStatusState>) -> Result<BackendStatus, String> {
+    state
+        .0
+        .lock()
+        .map(|guard| guard.clone())
+        .map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn open_backend_log(app: AppHandle) -> Result<(), String> {
+    let path = backend_log_path(&app)?;
+    let target = if path.exists() {
+        path
+    } else {
+        path.parent()
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."))
+    };
+
+    #[cfg(windows)]
+    let spawned = {
+        let mut command = Command::new("explorer.exe");
+        command.arg(&target);
+        command.creation_flags(CREATE_NO_WINDOW);
+        command.spawn()
+    };
+
+    #[cfg(not(windows))]
+    let spawned = if cfg!(target_os = "macos") {
+        Command::new("open").arg(&target).spawn()
+    } else {
+        Command::new("xdg-open").arg(&target).spawn()
+    };
+
+    spawned.map(|_| ()).map_err(|error| error.to_string())
+}
+
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    if let Some(state) = app.try_state::<BackendProcess>() {
+        terminate_backend(&state);
+    }
+    app.exit(0);
+}
+
 pub fn run() {
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![open_external_url])
+        .invoke_handler(tauri::generate_handler![
+            open_external_url,
+            get_backend_status,
+            open_backend_log,
+            quit_app,
+        ])
         .setup(|app| {
             app.manage(BackendProcess(Arc::new(Mutex::new(None))));
+            app.manage(BackendStatusState(Arc::new(Mutex::new(BackendStatus::new(
+                "starting",
+                "Menyiapkan backend lokal Dengerin…",
+            )))));
 
             let open_item = MenuItem::with_id(app, "open", "Buka Dengerin", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Keluar", true, None::<&str>)?;
@@ -192,8 +521,7 @@ pub fn run() {
                 });
             }
 
-            let backend = app.state::<BackendProcess>();
-            spawn_backend(app.handle(), &backend);
+            spawn_backend(app.handle());
             Ok(())
         })
         .build(tauri::generate_context!())

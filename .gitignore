@@ -19,5 +19,8 @@ src-tauri/gen/schemas/
 src-tauri/resources/backend/*
 !src-tauri/resources/backend/.gitkeep
 
+# Runtime Node mandiri untuk installer dan executable portabel.
+src-tauri/binaries/
+
 # Folder rilis lokal diisi otomatis oleh scripts/copy-release.mjs.
 release/

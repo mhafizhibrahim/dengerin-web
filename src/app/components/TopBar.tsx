@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import DengerinLogo from '../../components/DengerinLogo'
 import { isDesktopApp } from '../lib/api'
+import { openBackendLog, quitApp } from '../lib/desktop'
 import { openDownloadApkModal, openSettingsModal } from '../lib/modalEvents'
 import { spotifyPlaylistLink } from '../lib/spotify'
 import {
@@ -11,6 +12,7 @@ import {
   CloseIcon,
   DownloadCircleIcon,
   HomeIcon,
+  InfoIcon,
   SearchIcon,
   SettingsIcon,
 } from './AppIcons'
@@ -81,15 +83,17 @@ export default function TopBar() {
             <ChevronRightIcon className="h-4 w-4" />
           </button>
         </Tooltip>
-        <Tooltip label="Ke beranda player" side="bottom" wrapperClassName="ml-1">
-          <Link
-            to="/app"
-            aria-label="Dengerin, ke beranda player"
-            className="flex h-8 w-8 items-center justify-center rounded-lg text-ink transition-opacity duration-200 hover:opacity-70"
-          >
-            <DengerinLogo size={32} />
-          </Link>
-        </Tooltip>
+        {!isDesktopApp && (
+          <Tooltip label="Ke beranda player" side="bottom" wrapperClassName="ml-1">
+            <Link
+              to="/app"
+              aria-label="Dengerin, ke beranda player"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-ink transition-opacity duration-200 hover:opacity-70"
+            >
+              <DengerinLogo size={32} />
+            </Link>
+          </Tooltip>
+        )}
       </div>
 
       <div className="flex min-w-0 flex-1 items-center justify-center gap-2">
@@ -215,32 +219,59 @@ export default function TopBar() {
             <div data-overlay="true" className="animate-pop-in absolute right-0 top-11 z-40 w-52 rounded-xl bg-elevated p-2 shadow-[0_18px_50px_rgba(0,0,0,0.6)]">
               <p className="px-3 py-2 text-[11px] font-bold uppercase tracking-[0.16em] text-muted">Akun</p>
               {isDesktopApp ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setProfileOpen(false)
-                    openSettingsModal('audio')
-                  }}
-                  className="block w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-secondary hover:bg-white/[0.07] hover:text-ink"
-                >
-                  Pengaturan
-                </button>
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileOpen(false)
+                      openSettingsModal('audio')
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-secondary transition-colors duration-200 hover:bg-white/[0.07] hover:text-ink"
+                  >
+                    <SettingsIcon className="h-4 w-4 shrink-0" />
+                    Pengaturan
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileOpen(false)
+                      void openBackendLog()
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-secondary transition-colors duration-200 hover:bg-white/[0.07] hover:text-ink"
+                  >
+                    <InfoIcon className="h-4 w-4 shrink-0" />
+                    Buka Log Backend
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileOpen(false)
+                      void quitApp()
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-secondary transition-colors duration-200 hover:bg-white/[0.07] hover:text-ink"
+                  >
+                    <CloseIcon className="h-4 w-4 shrink-0" />
+                    Keluar Dengerin
+                  </button>
+                </>
               ) : (
-                <Link
-                  to="/app/settings"
-                  onClick={() => setProfileOpen(false)}
-                  className="block rounded-lg px-3 py-2 text-sm font-medium text-secondary hover:bg-white/[0.07] hover:text-ink"
-                >
-                  Pengaturan
-                </Link>
+                <>
+                  <Link
+                    to="/app/settings"
+                    onClick={() => setProfileOpen(false)}
+                    className="block rounded-lg px-3 py-2 text-sm font-medium text-secondary hover:bg-white/[0.07] hover:text-ink"
+                  >
+                    Pengaturan
+                  </Link>
+                  <Link
+                    to="/"
+                    onClick={() => setProfileOpen(false)}
+                    className="block rounded-lg px-3 py-2 text-sm font-medium text-secondary hover:bg-white/[0.07] hover:text-ink"
+                  >
+                    Kembali ke Beranda Web
+                  </Link>
+                </>
               )}
-              <Link
-                to="/"
-                onClick={() => setProfileOpen(false)}
-                className="block rounded-lg px-3 py-2 text-sm font-medium text-secondary hover:bg-white/[0.07] hover:text-ink"
-              >
-                Kembali ke Beranda Web
-              </Link>
             </div>
           )}
         </div>

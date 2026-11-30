@@ -2735,5 +2735,74 @@ Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.57s
 - Ponsel di jaringan yang sama cukup memindai QR tanpa mengetik alamat IP; halaman `/connect` dilayani langsung oleh backend desktop.
 - Tidak ada perubahan pada `api/_lib/musicApi.ts`, rute `/api/stream`, timer keep-alive, atau komponen modal Discord.
 
-**Diubah:** `src/App.tsx`, `src/app/DesktopOnlyGuard.tsx`, `src/app/AppPlayer.tsx`, `src/app/hooks/useDesktopLayout.ts` (baru), `src/app/hooks/useDesktopShortcuts.ts` (baru), `src/app/components/Sidebar.tsx`, `src/app/components/RightPanel.tsx`, `src/app/components/TopBar.tsx`, `src/app/components/PlayerBar.tsx`, `src/app/components/Media.tsx`, `src/app/pages/HomePage.tsx`, `src/app/lib/api.ts`, `src/app/player/resolveTrack.ts`, `src/app/player/AudioBridge.tsx`, `src/app/player/audioEngine.ts`, `server/standalone.ts`, `scripts/copy-backend-assets.mjs` (baru), `scripts/copy-release.mjs`, `package.json`, `src-tauri/tauri.conf.json`, `release/Dengerin.exe`, `release/Dengerin-setup.exe`, `release/resources/backend/standalone.mjs`, `release/resources/backend/dist`, dan laporan ini.
+**Diubah:** `src/App.tsx`, `src/app/DesktopOnlyGuard.tsx`, `src/app/AppPlayer.tsx`, `src/app/hooks/useDesktopLayout.ts` (baru), `src/app/hooks/useDesktopShortcuts.ts` (baru), `src/app/components/Sidebar.tsx`, `src/app/components/RightPanel.tsx`, `src/app/components/TopBar.tsx`, `src/app/components/PlayerBar.tsx`, `src/app/components/Media.tsx`, `src/app/pages/HomePage.tsx`, `src/app/lib/api.ts`, `src/app/player/resolveTrack.ts`, `src/app/player/audioEngine.ts`, `server/standalone.ts`, `scripts/copy-backend-assets.mjs` (baru), `scripts/copy-release.mjs`, `package.json`, `src-tauri/tauri.conf.json`, `release/Dengerin.exe`, `release/Dengerin-setup.exe`, `release/resources/backend/standalone.mjs`, `release/resources/backend/dist`, dan laporan ini.
+
+---
+
+## 31. Revisi 31 — Verifikasi backend, runtime Node mandiri, log backend, dan pembersihan UI desktop (30 November 2026)
+
+### 31.1 Tujuan
+
+Paket P0 memastikan pemutar desktop tidak diam-diam memakai backend atau runtime yang salah. Versi backend kini diverifikasi sebelum port dipakai ulang, runtime Node dibawa bersama installer dan executable portabel, stdout/stderr backend tercatat di lokasi yang mudah ditemukan, dan menu Akun tidak lagi mengarah ke halaman web.
+
+### 31.2 Perubahan
+
+| No | Area | Perubahan |
+| --- | --- | --- |
+| 1 | Kontrak `/health` | `server/standalone.ts` mengembalikan `ok`, `service: "dengerin-backend"`, `version`, dan `buildId`. Versi dan penanda build dibaca dari `src-tauri/resources/backend/build-info.json`, yang ditulis saat bundling dari `package.json` dan `git rev-parse --short HEAD`. |
+| 2 | Verifikasi sisi Rust | `lib.rs` membaca `/health` lewat HTTP mentah, membandingkan `service` dan `version` dengan `env!("CARGO_PKG_VERSION")`, lalu hanya memakai ulang port `3001` bila cocok. Port yang dipakai proses lain atau backend versi lain menghasilkan status `error`, bukan memulai proses tambahan. Status diekspos lewat command `get_backend_status`; banner ringan muncul hanya saat desktop dan hanya untuk kondisi `error`. |
+| 3 | Runtime Node mandiri | `scripts/prepare-sidecar.mjs` menyalin `process.execPath` ke `src-tauri/binaries/node-x86_64-pc-windows-msvc.exe` sebelum build. `externalBin: ["binaries/node"]` membuat runtime ikut ke dalam installer. Resolver `lib.rs` mengutamakan sidecar di samping executable/folder resources; `node` dari PATH hanya dipakai sebagai fallback build development. `engines.node` menetapkan minimal `22.0.0`. |
+| 4 | Log backend | stdout dan stderr backend diarahkan ke `%APPDATA%/dengerin/backend.log`. Berkas dibuat saat start, diberi penanda waktu, dan diganti bila ukurannya melebihi `2 MB`. Command `open_backend_log` membuka berkas atau foldernya lewat aplikasi bawaan sistem. |
+| 5 | Pembersihan UI desktop | Logo `D` di TopBar disembunyikan hanya pada desktop. Menu Akun desktop kini berisi **Pengaturan**, **Buka Log Backend**, dan **Keluar Dengerin**; tautan “Kembali ke Beranda Web” tetap ada hanya di browser. Teks panel kanan “About the artist” diganti menjadi “Tentang artis”. Command `quit_app` menghentikan backend sebelum keluar, termasuk dari menu tray. |
+| 6 | Artefak rilis | `scripts/copy-release.mjs` menyalin sidecar, `standalone.mjs`, `build-info.json`, dan `dist` ke `release/`. `Dengerin.exe` dan `Dengerin-setup.exe` dibangun ulang setelah instance lama ditutup. |
+
+### 31.3 Alur verifikasi backend
+
+```text
+start desktop
+  -> GET 127.0.0.1:3001/health
+  -> service == "dengerin-backend" && version == 0.1.0 ? pakai port
+  -> tidak cocok / milik proses lain ? status error, jangan timpa
+  -> port kosong ? jalankan sidecar Node + standalone.mjs
+  -> poll /health sampai cocok atau 6 detik
+  -> stdout/stderr -> %APPDATA%/dengerin/backend.log
+```
+
+Yang dipertahankan persis: `streamLocal()` zero-copy A§25, pass-through `Range`, `crossOrigin='anonymous'`, handler `waiting`/`stalled` A§25, retry startup A§26, pemulihan `exclude`/`force` A§27, dan modal Discord A§28. `API_BASE`, `streamPath`, serta konfigurasi CSP tidak diubah.
+
+### 31.4 Hasil verifikasi
+
+```text
+npm run build
+> tsc --noEmit && vite build
+✓ 568 modules transformed.
+✓ built in 2.21s          (0 error TypeScript, 0 warning Vite)
+
+npm run backend:build
+[backend] aset LAN disalin ke src-tauri\resources\backend\dist
+[sidecar] runtime Node disalin ke src-tauri/binaries/node-x86_64-pc-windows-msvc.exe
+[sidecar] metadata build ditulis: v0.1.0 (b7310da)
+
+cargo check
+Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.37s
+```
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| Audit `src/` | **0 properti garis** dan **0 terma terlarang**. Audit lanjutan pada 119 berkas di `src/`, `api/`, `server/`, `shared/`, `public/`, `scripts/`, `index.html`, `DESIGN_RULES.md`, dan `package.json`: **0 terma terlarang**. |
+| `GET http://127.0.0.1:3001/health` | **HTTP 200**; `{"ok":true,"service":"dengerin-backend","version":"0.1.0","buildId":"b7310da"}`. Versi cocok dengan `package.json` dan `tauri.conf.json`. |
+| `%APPDATA%/dengerin/backend.log` | **Tercipta**; berisi penanda start dan baris `[dengerin] backend lokal aktif di http://127.0.0.1:3001`. |
+| Proses backend rilis | `release/node-x86_64-pc-windows-msvc.exe` yang terlihat menjalankan `release/resources/backend/standalone.mjs`, bukan `node` dari PATH. |
+| Uji port tidak cocok | Server uji dengan `version: "9.9.9"` menduduki port `3001`; executable tidak memulai sidecar, `/health` tetap menunjukkan `9.9.9`, dan log tidak bertambah. Server uji dan executable dihentikan setelah pengujian. |
+| `npm run tauri:build` | Sukses; installer NSIS sekitar `31,12 MiB` karena menyertakan runtime Node. `Dengerin.exe`, `Dengerin-setup.exe`, sidecar, backend, metadata, dan aset LAN di `release/` terbarui. |
+| Proses lama | Dua instance `Dengerin.exe` dan backend rilis lama ditutup sebelum rebuild; tidak ada proses uji yang tertinggal. |
+
+### 31.5 Dampak
+
+- Executable rilis tidak lagi bergantung pada Node terpasang di komputer pengguna.
+- Versi backend yang salah lebih cepat terdeteksi dan tidak ditimpa, sehingga cache atau bundel lama tidak menyamar sebagai backend aktif.
+- Pengguna dapat membuka log backend langsung dari menu Akun atau banner kesalahan tanpa mencari folder aplikasi.
+- Menu desktop tidak lagi membawa pengguna ke halaman pemasaran; tombol keluar menutup backend dengan bersih.
+
+**Diubah:** `.gitignore`, `package.json`, `server/standalone.ts`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/build.rs`, `src-tauri/src/lib.rs`, `src-tauri/tauri.conf.json`, `scripts/prepare-sidecar.mjs` (baru), `scripts/copy-release.mjs`, `src/app/lib/desktop.ts` (baru), `src/app/components/BackendStatusBanner.tsx` (baru), `src/app/AppPlayer.tsx`, `src/app/components/TopBar.tsx`, `src/app/components/RightPanel.tsx`, `release/Dengerin.exe`, `release/Dengerin-setup.exe`, `release/node-x86_64-pc-windows-msvc.exe`, `release/resources/backend/standalone.mjs`, `release/resources/backend/build-info.json`, `release/resources/backend/dist`, dan laporan ini.
 
