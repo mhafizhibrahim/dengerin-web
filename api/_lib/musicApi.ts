@@ -1953,6 +1953,29 @@ function parseByteRange(header: string | undefined, total: number): { start: num
   return { start, end: Math.min(end, total - 1) }
 }
 
+/**
+ * googlevideo menerima `bytes=<start>-<end>`, tetapi menolak bentuk open-ended
+ * (`bytes=<start>-`) dan suffix (`bytes=-<n>`). Jalur lokal menormalkan header
+ * browser memakai `totalSize` metadata sebelum fetch, sehingga hulu selalu
+ * menerima batas eksplisit dan browser tetap menerima 206 yang sah.
+ */
+function normalizeExplicitRange(header: string | undefined, total: number): { header: string; start: number; end: number } {
+  const last = Math.max(0, total - 1)
+  const raw = typeof header === 'string' ? header.trim() : ''
+  const match = /^bytes=(\d*)-(\d*)$/.exec(raw)
+  if (!match) return { header: `bytes=0-${last}`, start: 0, end: last }
+  if (!match[1]) {
+    const suffix = Number(match[2] || 0)
+    if (!Number.isFinite(suffix) || suffix <= 0) return { header: `bytes=0-${last}`, start: 0, end: last }
+    const start = Math.min(last, Math.max(0, total - suffix))
+    return { header: `bytes=${start}-${last}`, start, end: last }
+  }
+  const start = Math.min(Number(match[1]), last)
+  const requestedEnd = match[2] ? Number(match[2]) : last
+  const end = Math.max(start, Math.min(requestedEnd, last))
+  return { header: `bytes=${start}-${end}`, start, end }
+}
+
 function toStreamMetadata(
   id: string,
   quality: AudioQuality,
@@ -2152,10 +2175,12 @@ async function stream(req: IncomingMessage, res: ServerResponse, url: URL): Prom
 }
 
 /**
- * Jalur desktop murni. Range dari browser diteruskan apa adanya ke googlevideo,
- * sehingga tidak ada potongan paksa 256/512 KB, probe rentang yang gagal, atau
- * byte audio yang ditampung di memori. Ini satu-satunya jalur yang dipakai
- * backend lokal `127.0.0.1:3001`; runtime Vercel tetap memakai `stream()`.
+ * Jalur desktop murni. Range browser dinormalkan ke batas eksplisit
+ * (`bytes=<start>-<end>`) memakai totalSize metadata sebelum diteruskan ke
+ * googlevideo, sehingga tidak ada potongan paksa 256/512 KB, probe rentang
+ * yang gagal, atau byte audio yang ditampung di memori. Ini satu-satunya jalur
+ * yang dipakai backend lokal `127.0.0.1:3001`; runtime Vercel tetap memakai
+ * `stream()`.
  */
 async function streamLocal(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
   const id = url.searchParams.get('id')?.trim() ?? ''
@@ -2190,47 +2215,55 @@ async function streamLocal(req: IncomingMessage, res: ServerResponse, url: URL):
     return
   }
 
-  const rangeHeader = req.headers.range
-  const hasRange = typeof rangeHeader === 'string' && rangeHeader.length > 0
-  const range = parseByteRange(rangeHeader, metadata.totalSize)
-  if (!range) {
-    res.statusCode = 416
-    res.setHeader('Content-Range', `bytes */${metadata.totalSize}`)
-    res.setHeader('Cache-Control', 'no-store')
-    res.end()
-    return
-  }
+  // Selalu kirim batas eksplisit ke hulu: open-ended, suffix, dan tanpa Range
+  // sama-sama ditormalkan memakai totalSize dari metadata stream.
+  let normalized = normalizeExplicitRange(req.headers.range, metadata.totalSize)
 
   const controller = new AbortController()
   const onEarlyClose = () => controller.abort()
   res.once('close', onEarlyClose)
 
-  const requestUpstream = (target: string): Promise<Response> => {
+  const isUpstreamOk = (response: Response) => response.status === 200 || response.status === 206
+  const requestUpstream = (target: string, header: string): Promise<Response> => {
     const connectTimer = setTimeout(() => controller.abort(), 15_000)
     return fetch(target, {
-      headers: hasRange ? { Range: rangeHeader as string } : undefined,
+      headers: { Range: header },
       signal: controller.signal,
     }).finally(() => clearTimeout(connectTimer))
   }
 
   let upstream: Response
   try {
-    upstream = await requestUpstream(metadata.url)
-    if (upstream.status !== 200 && upstream.status !== 206) {
+    upstream = await requestUpstream(metadata.url, normalized.header)
+    if (!isUpstreamOk(upstream)) {
       await upstream.body?.cancel()
-      metadata = await getStreamMetadata(id, quality, true)
-      upstream = await requestUpstream(metadata.url)
+      // Total metadata bisa basi; Content-Range 416 membawa ukuran sebenarnya.
+      const reported = /^bytes\s+\*\/(\d+)$/i.exec((upstream.headers.get('content-range') ?? '').trim())?.[1]
+      const actual = Number(reported ?? 0)
+      if (Number.isFinite(actual) && actual > 0) {
+        metadata = { ...metadata, totalSize: actual }
+        streamCache.set(streamKey(id, quality, metadata.codec), metadata)
+      } else {
+        metadata = await getStreamMetadata(id, quality, true)
+      }
+      normalized = normalizeExplicitRange(req.headers.range, metadata.totalSize)
+      upstream = await requestUpstream(metadata.url, normalized.header)
     }
   } catch (error) {
     res.off('close', onEarlyClose)
-    if (!res.destroyed) sendApiError(res, 502, error, 'Sumber audio tidak dapat dijangkau', 'STREAM_UPSTREAM_FAILED')
+    if (!res.destroyed) {
+      console.error(`[dengerin-api] streamLocal 502 id=${id} range=${normalized.header} error=${error instanceof Error ? error.message : String(error)}`)
+      sendApiError(res, 502, error, 'Sumber audio tidak dapat dijangkau', 'STREAM_UPSTREAM_FAILED')
+    }
     return
   }
 
-  if (upstream.status !== 200 && upstream.status !== 206) {
+  if (!isUpstreamOk(upstream)) {
+    const status = upstream.status
     await upstream.body?.cancel()
     res.off('close', onEarlyClose)
-    sendJson(res, 502, { error: `Sumber audio merespons ${upstream.status}`, code: 'STREAM_UPSTREAM_STATUS' })
+    console.error(`[dengerin-api] streamLocal 502 id=${id} range=${normalized.header} status=${status}`)
+    sendJson(res, 502, { error: `Sumber audio merespons ${status}`, code: 'STREAM_UPSTREAM_STATUS' })
     return
   }
 
@@ -2238,23 +2271,29 @@ async function streamLocal(req: IncomingMessage, res: ServerResponse, url: URL):
   const match = upstream.status === 206 && contentRange
     ? /^bytes\s+(\d+)-(\d+)\/(\d+|\*)$/i.exec(contentRange.trim())
     : null
-  let start = range.start
-  let end = range.end
+  let start = normalized.start
+  let end = normalized.end
   let total = metadata.totalSize
   if (match) {
     start = Number(match[1])
     end = Number(match[2])
-    if (match[3] !== '*') total = Number(match[3])
-  } else if (upstream.status === 200) {
-    // Hulu mengabaikan Range: kirim seluruh respons sebagai 200 yang sah.
-    start = 0
-    end = Math.max(0, total - 1)
+    if (match[3] !== '*') {
+      total = Number(match[3])
+      streamCache.set(streamKey(id, quality, metadata.codec), { ...metadata, totalSize: total })
+    }
   }
 
   const upstreamLength = Number(upstream.headers.get('content-length') ?? 0)
-  const length = Number.isFinite(upstreamLength) && upstreamLength > 0
-    ? upstreamLength
-    : Math.max(0, end - start + 1)
+  const hasUpstreamLength = Number.isFinite(upstreamLength) && upstreamLength > 0
+  if (!match) {
+    // Hulu mengabaikan Range: potong aliran ke jendela yang diminta browser,
+    // tetap 206, tanpa mengumpulkan byte ke Buffer.
+    total = hasUpstreamLength ? upstreamLength : total
+    start = normalized.start
+    end = Math.min(normalized.end, Math.max(start, total - 1))
+  }
+  let length = hasUpstreamLength ? upstreamLength : Math.max(0, end - start + 1)
+  if (match) length = Math.min(length, Math.max(0, end - start + 1))
   if (length <= 0 || !upstream.body) {
     await upstream.body?.cancel()
     res.off('close', onEarlyClose)
@@ -2265,11 +2304,14 @@ async function streamLocal(req: IncomingMessage, res: ServerResponse, url: URL):
     return
   }
 
-  const partial = Boolean(match)
-  res.statusCode = partial ? 206 : 200
+  const webBody = upstream.body as unknown as WebReadableStream<Uint8Array>
+  const body = !match && (start > 0 || end < total - 1)
+    ? sliceUpstreamBody(webBody, start, length)
+    : Readable.fromWeb(webBody)
+  res.statusCode = 206
   res.setHeader('Content-Type', upstream.headers.get('content-type')?.split(';')[0] || metadata.contentType)
   res.setHeader('Accept-Ranges', 'bytes')
-  if (partial) res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`)
+  res.setHeader('Content-Range', `bytes ${start}-${end}/${total}`)
   res.setHeader('Content-Length', String(length))
   res.setHeader('Cache-Control', 'private, max-age=300')
   const etag = upstream.headers.get('etag')
@@ -2283,7 +2325,7 @@ async function streamLocal(req: IncomingMessage, res: ServerResponse, url: URL):
     return
   }
 
-  const body = Readable.fromWeb(upstream.body as unknown as WebReadableStream<Uint8Array>)
+  res.off('close', onEarlyClose)
   res.once('close', () => {
     controller.abort()
     body.destroy()

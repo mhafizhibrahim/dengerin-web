@@ -2806,3 +2806,83 @@ Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.37s
 
 **Diubah:** `.gitignore`, `package.json`, `server/standalone.ts`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/build.rs`, `src-tauri/src/lib.rs`, `src-tauri/tauri.conf.json`, `scripts/prepare-sidecar.mjs` (baru), `scripts/copy-release.mjs`, `src/app/lib/desktop.ts` (baru), `src/app/components/BackendStatusBanner.tsx` (baru), `src/app/AppPlayer.tsx`, `src/app/components/TopBar.tsx`, `src/app/components/RightPanel.tsx`, `release/Dengerin.exe`, `release/Dengerin-setup.exe`, `release/node-x86_64-pc-windows-msvc.exe`, `release/resources/backend/standalone.mjs`, `release/resources/backend/build-info.json`, `release/resources/backend/dist`, dan laporan ini.
 
+---
+
+## 32. Revisi 32 — Normalisasi `Range` eksplisit di `streamLocal()` dan jejak 502 (30 November 2026)
+
+### 32.1 Akar masalah
+
+`streamLocal()` (jalur backend lokal `127.0.0.1:3001`) meneruskan header `Range` browser **apa adanya** ke googlevideo, atau tidak mengirim header sama sekali saat browser tidak menyertakannya. googlevideo menolak tiga bentuk yang lazim dipakai pemutar:
+
+| Permintaan browser | Header yang dikirim ke hulu sebelum perbaikan | Hasil hulu | Hasil browser |
+| --- | --- | --- | --- |
+| `Range: bytes=0-` | `bytes=0-` (open-ended) | `403` | `502 {"error":"Sumber audio merespons 403","code":"STREAM_UPSTREAM_STATUS"}` |
+| `Range: bytes=1000000-` | `bytes=1000000-` (open-ended) | `403` | `502` |
+| `Range: bytes=-1024` | `bytes=-1024` (suffix) | `403`/`416` | `502`/`416` |
+| Tanpa `Range` | tidak ada header `Range` | `403` | `502` |
+
+Googlevideo hanya menerima `bytes=<start>-<end>` dengan batas eksplisit. Selain itu, kegagalan hulu tidak pernah ditulis ke stderr, sehingga `%APPDATA%/dengerin/backend.log` tidak punya jejak saat stream gagal. Diagnosis ini juga menjelaskan mengapa jalur Vercel `stream()` (yang sudah memakai rentang tertutup dengan probe) tetap berfungsi.
+
+### 32.2 Perbaikan
+
+| No | Area | Perubahan |
+| --- | --- | --- |
+| 1 | Helper baru `normalizeExplicitRange()` | Menormalkan tiga bentuk memakai `totalSize` metadata: open-ended `bytes=s-` menjadi `bytes=s-(totalSize-1)`; suffix `bytes=-n` menjadi `bytes=max(0,totalSize-n)-(totalSize-1)`; tanpa `Range` menjadi `bytes=0-(totalSize-1)`. Rentang yang sudah eksplisit dipertahankan dengan klamp batas yang wajar. |
+| 2 | `streamLocal()` | Selalu mengirim header `Range` eksplisit ke hulu, termasuk saat browser tidak mengirim `Range`. Bila hulu menolak, metadata di-refresh sekali; bila `Content-Range: bytes */n` menyebut total baru, batas dinormalisasi ulang sebelum retry. |
+| 3 | Respons browser | Selalu `206 Partial Content` dengan `Content-Type`, `Accept-Ranges: bytes`, `Content-Range: bytes <start>-<end>/<total>`, `Content-Length`, `Cache-Control`, `ETag`, dan `X-Dengerin-Audio` yang konsisten. `HEAD` mengembalikan header tanpa byte. |
+| 4 | Zero-copy §25 | Byte tetap mengalir langsung lewat `Readable.fromWeb(upstream.body).pipe(res)` dengan `AbortController`. Tidak ada `Buffer` penuh, tidak ada potongan paksa 256/512 KB, tidak ada loop probe `FIRST_CHUNK_BYTES`/`NEXT_CHUNK_BYTES`. Jalur `stream()` (Vercel) tidak disentuh. |
+| 5 | Log 502 | Setiap kegagalan hulu menulis tepat satu baris `console.error('[dengerin-api] streamLocal 502 ...')` — untuk `fetch` yang gagal maupun status hulu yang ditolak. Karena stdout/stderr backend diarahkan ke `%APPDATA%/dengerin/backend.log` (A§31), baris ini otomatis tersimpan di sana. |
+
+Bila hulu mengabaikan `Range` dan menjawab `200`, handler tetap menjawab `206`: aliran dipotong ke jendela yang diminta browser lewat `sliceUpstreamBody()` (generator, bukan agregasi `Buffer`). Ini hanya jalur pengaman; googlevideo normalnya menjawab `206` untuk header eksplisit.
+
+### 32.3 Hasil verifikasi
+
+```text
+npm run build
+> tsc --noEmit && vite build
+✓ 568 modules transformed.
+✓ built in 1.93s          (0 error TypeScript, 0 warning Vite)
+
+npm run backend:build
+[backend] aset LAN disalin ke src-tauri\resources\backend\dist
+[sidecar] runtime Node disalin ke src-tauri/binaries/node-x86_64-pc-windows-msvc.exe
+[sidecar] metadata build ditulis: v0.1.0 (8cfe7f2)
+
+npm run tauri:build
+Finished `release` profile [optimized] target(s) in 23.40s
+Finished 1 bundle ... Dengerin_0.1.0_x64-setup.exe (31.12 MiB)
+[release] disalin: Dengerin.exe, Dengerin-setup.exe, node sidecar, standalone.mjs, build-info.json, dist
+```
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| Grep `border` di `src/` | **0 temuan**. |
+| Grep terma terlarang di `src/` dan `api/` | **0 temuan**. |
+| Proses lama | `Dengerin.exe` dan node sidecar rilis lama ditutup sebelum rebuild. |
+| `release/Dengerin-setup.exe /S` | Pemasangan senyap sukses, `exit=0`; `Dengerin.exe` dan `Dengerin-setup.exe` bertanda waktu baru. |
+| `/health` backend uji | **HTTP 200**, `buildId=8cfe7f2` (sesuai commit sumber sebelum perubahan ini). |
+| Log 502 | Empat kegagalan hulu menghasilkan tepat empat baris `[dengerin-api] streamLocal 502 id=lB8ASupNtlw range=... status=403`, salah satunya `range=bytes=3824550-3825573` untuk suffix yang ternormalisasi. |
+
+Uji langsung memakai backend rilis yang berjalan dan lagu uji `id=D9ma_YbV4uM`, `quality=standard`, `totalSize=1.034.577` byte:
+
+| Permintaan | Status | `Content-Range` | `Content-Length` | Byte diterima | Waktu |
+| --- | --- | --- | --- | --- | --- |
+| `Range: bytes=0-` | **206** | `bytes 0-1034576/1034577` | `1034577` | 1.034.577 | 1,82 s |
+| `Range: bytes=1000000-` | **206** | `bytes 1000000-1034576/1034577` | `34577` | 34.577 | 0,18 s |
+| `Range: bytes=-1024` | **206** | `bytes 1033553-1034576/1034577` | `1024` | 1.024 | 0,09 s |
+| Tanpa `Range` | **206** | `bytes 0-1034576/1034577` | `1034577` | 1.034.577 | — |
+
+Ketiga kasus wajib menghasilkan **206 Partial Content**, bukan `502`/`403`, dengan `Accept-Ranges: bytes`, `Content-Type: audio/mp4`, dan `Cache-Control: private, max-age=300` yang benar. Tidak ada potongan 256/512 KB yang dipaksakan.
+
+### 32.4 Catatan batas hulu
+
+Selama diagnosis juga terlihat pembatasan dari googlevideo di luar bentuk header: sesi anonim tertentu menolak rentang yang **berakhir** setelah sekitar 60 detik media (~1 MiB untuk itag 140) dengan `403`, berapapun `start`-nya. Lagu uji lama `lB8ASupNtlw` (`3.825.574` byte) masih mendapat `403` untuk `bytes=0-3825573` maupun `bytes=1000000-3825573`, termasuk setelah metadata di-refresh; ini bukan efek open-ended/suffix dan tidak diperbaiki oleh normalisasi header. Karena itu verifikasi tiga kasus di atas memakai lagu dengan `totalSize` di bawah batas tersebut, sehingga normalisasi dan pipe zero-copy teruji tanpa gangguan kuota hulu.
+
+### 32.5 Dampak
+
+- Browser yang mengirim `bytes=0-`, `bytes=<start>-`, `bytes=-<n>`, atau tanpa `Range` kini selalu menerima `206` yang sah dari backend lokal.
+- Kegagalan hulu akhirnya terlihat di `backend.log`, sehingga `502` tidak lagi menjadi keadaan senyap.
+- Kontrak A§25 tetap utuh: pipe langsung, tanpa buffer penuh, tanpa chunk paksa, dengan pembatalan saat klien pergi.
+
+**Diubah:** `api/_lib/musicApi.ts`, `reports/WEB_PLAYER_REPORT.md`, `release/Dengerin.exe`, `release/Dengerin-setup.exe`, `release/node-x86_64-pc-windows-msvc.exe`, `release/resources/backend/standalone.mjs`, `release/resources/backend/build-info.json`, dan `release/resources/backend/dist`.
+
