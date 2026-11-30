@@ -3,12 +3,13 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { QRCodeSVG } from 'qrcode.react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import type { ApiArtistDetail, ApiTrack as Track, ConnectOutputTarget } from '../../../shared/types'
-import { fetchArtist, updateConnectSession } from '../lib/api'
+import { fetchArtist, isDesktopApp, updateConnectSession } from '../lib/api'
 import { safeArtworkUrl, squareCropClass } from '../lib/artwork'
 import { useLyrics } from '../hooks/useLyrics'
 import { useVirtualRows } from '../hooks/useVirtualRows'
 import { useArtworkColor } from '../lib/color'
 import { formatTime, qualityDetails } from '../lib/format'
+import { openSettingsModal } from '../lib/modalEvents'
 import { controlTap, panelViewVariants } from '../lib/motion'
 import { useProgressTime } from '../player/playbackProgress'
 import { selectCurrentTrack, usePlayerStore } from '../store/playerStore'
@@ -265,7 +266,7 @@ function ConnectView() {
             <a
               href={`/connect?code=${code}`}
               target="_blank"
-              rel="noreferrer"
+              rel="noopener noreferrer"
               className="mt-2 block text-[11px] font-bold text-accent hover:underline"
             >
               Buka halaman ponsel
@@ -315,7 +316,9 @@ function ConnectView() {
         </button>
         <button
           type="button"
-          onClick={() => navigate('/app/settings#audio')}
+          onClick={() =>
+            isDesktopApp ? openSettingsModal('equalizer') : navigate('/app/settings#audio')
+          }
           className="rounded-full bg-elevated px-4 py-2 text-[11px] font-bold text-secondary transition-colors duration-200 hover:bg-hover hover:text-white"
         >
           Pengaturan audio

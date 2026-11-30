@@ -19,7 +19,7 @@ export default function Footer() {
           <a
             href={RELEASES_PAGE_URL}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-ink"
           >
             GitHub Releases
@@ -28,7 +28,7 @@ export default function Footer() {
           <a
             href={ISSUES_URL}
             target="_blank"
-            rel="noreferrer"
+            rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-ink"
           >
             Laporkan Bug / Saran

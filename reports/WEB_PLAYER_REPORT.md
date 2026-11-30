@@ -2523,3 +2523,86 @@ Proses `Dengerin.exe` lama ditutup lebih dulu sebelum `npm run tauri:build`, seh
 
 **Diubah:** `api/_lib/musicApi.ts`, `src/app/lib/api.ts`, `src/app/player/resolveTrack.ts`, `src/app/player/audioEngine.ts`, `src/app/player/AudioBridge.tsx`, `src/app/store/playerStore.ts`, `src-tauri/resources/backend/standalone.mjs` (generated), `release/Dengerin.exe`, `release/Dengerin-setup.exe`, `release/resources/backend/standalone.mjs`, dan laporan ini.
 
+---
+
+## 28. Revisi 28 — Tautan APK asli dan modal gaya Discord di desktop (30 November 2026)
+
+### 28.1 Akar masalah tautan unduhan
+
+`public/downloads/` tidak ikut ter-commit (di-ignore), sementara Vercel me-rewrite 404 ke `index.html`. Akibatnya:
+
+1. Pemindai/QR melihat `/downloads/Dengerin-v1.3.0.apk` sebagai halaman HTML, bukan berkas APK.
+2. Tombol dengan atribut `download` mengunduh `index.html` dengan nama APK.
+3. `GITHUB_REPO` masih bernilai `owner/repo`, sehingga `useRelease()` tidak pernah meminta API GitHub dan seluruh halaman memakai fallback lokal yang cacat.
+
+### 28.2 Migrasi ke GitHub Releases
+
+| Berkas | Perubahan |
+| --- | --- |
+| `src/config/release.ts` | `GITHUB_REPO` diisi `mhafizhibrahim/dengerin`. `FALLBACK_RELEASE.apkUrl` sekarang `https://github.com/mhafizhibrahim/dengerin/releases/latest`, bukan `/downloads/...`. |
+| `src/hooks/useRelease.ts` | Tetap memanggil `https://api.github.com/repos/<repo>/releases/latest` dengan batas waktu 6 detik, memilih aset `.apk` (utamakan nama `Dengerin-v1.3.0.apk`) dan memakai `browser_download_url`-nya. Jika API limit/offline/tanpa aset, state fallback memakai halaman rilis terbaru di atas. |
+| `src/components/Hero.tsx`, `src/components/DownloadTeaser.tsx`, `src/components/DownloadCard.tsx`, `src/pages/LandingPage.tsx` | Semua `<a>` APK kehilangan atribut `download` dan kini memakai `target="_blank" rel="noopener noreferrer"`. QR (`QrDownload`) menerima URL yang sama sehingga tidak lagi menyandikan path lokal. |
+| `src/components/InstallSteps.tsx` | Teks langkah pertama diperjelas: berkas APK diambil dari GitHub Releases. |
+| `src/components/Footer.tsx`, `src/pages/ChangelogPage.tsx`, `src/app/components/RightPanel.tsx` | Seluruh tautan `target="_blank"` kini memakai `rel="noopener noreferrer"` (termasuk tautan GitHub Releases/issues). |
+
+Hasilnya: sekali klik pada aset yang ditemukan API langsung membuka/mengunduh `.apk` asli; bila API gagal, pengguna tetap sampai ke halaman rilis resmi. Tidak ada lagi referensi `/downloads/` di `src/`.
+
+### 28.3 Modal reusable `DiscordModal`
+
+`src/app/components/DiscordModal.tsx` menjadi kerangka bersama dengan:
+
+- backdrop `fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm` dan `data-overlay="true"`;
+- `AnimatePresence` + `SPRING_PANEL`, masuk scale `0.96 → 1` bersama fade, keluar balik ke `0.96`;
+- panel `w-[min(920px,92vw)] h-[min(640px,85vh)] rounded-2xl bg-[#181818] shadow-[0_24px_64px_rgba(0,0,0,0.75)] overflow-hidden flex` tanpa properti `border`;
+- sidebar kiri `w-[220px] shrink-0 bg-[#121212] p-3 flex flex-col gap-1` dengan highlight aktif `layoutId` yang meluncur via spring;
+- kanan `flex-1 min-w-0 flex flex-col bg-[#181818]`, header judul tab aktif + tombol `X` bulat, dan konten `overflow-y-auto p-6`;
+- tutup lewat tombol `X`, klik backdrop, atau `Esc` (event global player tidak mengubah rute selama overlay aktif).
+
+### 28.4 Modal `Unduh APK` dan `Pengaturan`
+
+| Modal | Isi dan pemicu desktop |
+| --- | --- |
+| `src/app/components/DownloadApkModal.tsx` | Dua tab: **Unduh APK** (QR yang menyandikan `browser_download_url`/fallback, versi + ukuran + Android, tombol buka di browser eksternal, checksum) dan **Cara Pasang** (memakai ulang `InstallSteps` + `FaqAccordion`). Tombol **Unduh APK** di TopBar `.exe` memancarkan event dan membuka modal ini; tidak pernah pindah ke Landing Page dan tidak ada menu Beranda di dalamnya. |
+| `src/app/components/SettingsModal.tsx` | Empat tab: **Audio & Kualitas** (kualitas, crossfade, pre-resolve), **Equalizer** (preset + 5-band slider hasil ekspor dari `AudioControls`), **Timer Tidur** (durasi + akhir lagu), **Koleksi & Data** (ekspor/impor backup JSON, bersihkan riwayat). Pemicu: gear TopBar, menu profil, pill Timer Tidur di PlayerBar → tab `timer`, **Pengaturan Audio & EQ**/`RightPanel` → tab `equalizer`. Pemutar tetap terlihat redup di belakang overlay. |
+
+`src/app/lib/modalEvents.ts` menyediakan event `dengerin:open-download-apk-modal` dan `dengerin:open-settings-modal`; `AppPlayer` memasang kedua modal sekali sebagai host global. Rute `/app/settings` sengaja dipertahankan untuk web; di desktop semua pemicu di atas memakai modal.
+
+### 28.5 Browser eksternal dari `.exe`
+
+`src/app/lib/external.ts` membedakan lingkungan: browser memakai `window.open(url, '_blank', 'noopener,noreferrer')`, sedangkan `.exe` memanggil perintah Rust baru `open_external_url`. `src-tauri/src/lib.rs` memvalidasi skema HTTP(S), lalu membuka URL lewat `explorer.exe` (Windows) atau `open`/`xdg-open` (macOS/Linux) dengan `CREATE_NO_WINDOW`. Perintah ini didaftarkan lewat `invoke_handler`; CSP sudah mengizinkan `api.github.com`, `github.com`, dan `objects.githubusercontent.com`.
+
+### 28.6 Hasil verifikasi
+
+```text
+npm run build
+> tsc --noEmit && vite build
+✓ 564 modules transformed.
+✓ built in 1.80s          (0 error TypeScript, 0 warning Vite)
+
+cargo check (src-tauri/)  → 0 error, Finished dev profile in 15.21s
+npm run tauri:build       → sukses, NSIS 4.09 MiB
+[release] disalin: release\Dengerin.exe, release\Dengerin-setup.exe,
+                   release\resources\backend\standalone.mjs
+```
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| Grep `/downloads/` di `src/` | **0 temuan**. |
+| Grep `border` di `src/` | **0 temuan**. |
+| Grep terma terlarang di `src/` | **0 temuan** (komentar lama di `PlayerBar` juga diganti). |
+| Atribut `download` pada tautan APK | **0 temuan**; yang tersisa hanya `link.download` untuk backup JSON. |
+| Tautan eksternal web | Memakai `target="_blank" rel="noopener noreferrer"`. |
+| Bundle produksi | Mengandung `mhafizhibrahim/dengerin` dan `releases/latest`. |
+| Artefak `release/` | `Dengerin.exe` 11.363.840 byte, `Dengerin-setup.exe` 4.290.319 byte, `resources/backend/standalone.mjs` 1.427.758 byte. |
+
+Proses `Dengerin.exe` lama ditutup lebih dulu sebelum build agar tidak ada bentrok berkas/port.
+
+### 28.7 Dampak dan batas
+
+- Halaman `/`, `/pembaruan`, `/cara-pasang`, dan modal desktop kini satu arah: GitHub Releases asli atau halaman rilis terbaru.
+- QR tidak lagi bisa mengarah ke `index.html`; bila API sedang tidak tersedia, QR memuat URL rilis resmi sebagai ganti aset langsung.
+- Streaming zero-copy §25 tidak disentuh: tidak ada perubahan pada `audioEngine`, `resolveTrack`, `streamPath`, handler `/api/stream`, atau perilaku `waiting`/`stalled`.
+- Modal memakai komponen kontrol yang sama dengan halaman Pengaturan, sehingga perilaku kualitas, EQ, timer, dan backup tetap konsisten.
+
+**Diubah:** `src/config/release.ts`, `src/components/Hero.tsx`, `src/components/DownloadTeaser.tsx`, `src/components/DownloadCard.tsx`, `src/components/Footer.tsx`, `src/components/InstallSteps.tsx`, `src/pages/LandingPage.tsx`, `src/pages/ChangelogPage.tsx`, `src/app/AppPlayer.tsx`, `src/app/components/DiscordModal.tsx` (baru), `src/app/components/DownloadApkModal.tsx` (baru), `src/app/components/SettingsModal.tsx` (baru), `src/app/components/AudioControls.tsx`, `src/app/components/TopBar.tsx`, `src/app/components/PlayerBar.tsx`, `src/app/components/RightPanel.tsx`, `src/app/lib/external.ts` (baru), `src/app/lib/modalEvents.ts` (baru), `src-tauri/src/lib.rs`, `release/Dengerin.exe`, `release/Dengerin-setup.exe`, `release/resources/backend/standalone.mjs`, dan laporan ini.
+

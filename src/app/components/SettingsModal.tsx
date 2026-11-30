@@ -1,0 +1,260 @@
+import { useEffect, useRef, useState } from 'react'
+import type { AudioQuality } from '../../../shared/types'
+import { qualityDetails } from '../lib/format'
+import type { SettingsModalTab } from '../lib/modalEvents'
+import { usePlayerStore, type CollectionBackup } from '../store/playerStore'
+import {
+  CheckIcon,
+  DownloadIcon,
+  ImportIcon,
+  LibraryIcon,
+  MoonIcon,
+  MusicNoteIcon,
+  SettingsIcon,
+  TrashIcon,
+} from './AppIcons'
+import { CrossfadeControl, EqualizerControl, SleepTimerControl } from './AudioControls'
+import DiscordModal, { type DiscordModalTab } from './DiscordModal'
+
+const TABS: ReadonlyArray<DiscordModalTab<SettingsModalTab>> = [
+  { id: 'audio', label: 'Audio & Kualitas', icon: <SettingsIcon className="h-4 w-4" /> },
+  { id: 'equalizer', label: 'Equalizer', icon: <MusicNoteIcon className="h-4 w-4" /> },
+  { id: 'timer', label: 'Timer Tidur', icon: <MoonIcon className="h-4 w-4" /> },
+  { id: 'collection', label: 'Koleksi & Data', icon: <LibraryIcon className="h-4 w-4" /> },
+]
+
+const QUALITY_OPTIONS: Array<{ id: AudioQuality; title: string; extra: string }> = [
+  { id: 'standard', title: 'Standar Stabil (~3–4 MB/lagu)', extra: 'Jernih dan aman untuk koneksi stabil.' },
+  { id: 'saver', title: 'Hemat Data (~1,8 MB/lagu)', extra: 'Paling ringan untuk kuota terbatas.' },
+]
+
+type SettingsModalProps = {
+  open: boolean
+  onClose: () => void
+  initialTab?: SettingsModalTab
+}
+
+export default function SettingsModal({ open, onClose, initialTab = 'audio' }: SettingsModalProps) {
+  const [tab, setTab] = useState<SettingsModalTab>(initialTab)
+  const [message, setMessage] = useState('')
+  const fileRef = useRef<HTMLInputElement>(null)
+
+  const quality = usePlayerStore((state) => state.quality)
+  const setQuality = usePlayerStore((state) => state.setQuality)
+  const preResolve = usePlayerStore((state) => state.preResolve)
+  const setPreResolve = usePlayerStore((state) => state.setPreResolve)
+  const historyCount = usePlayerStore((state) => state.history.length)
+  const clearHistory = usePlayerStore((state) => state.clearHistory)
+
+  useEffect(() => {
+    if (open) {
+      setTab(initialTab)
+      setMessage('')
+    }
+  }, [open, initialTab])
+
+  const exportBackup = () => {
+    const state = usePlayerStore.getState()
+    const backup: CollectionBackup = {
+      liked: state.liked,
+      playlists: state.playlists,
+      history: state.history,
+      following: state.following,
+      spotifyCache: state.spotifyCache ?? {},
+    }
+    const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }))
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `dengerin-backup-${new Date().toISOString().slice(0, 10)}.json`
+    link.click()
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000)
+    setMessage('Backup koleksi berhasil disimpan.')
+  }
+
+  const importBackup = async (file: File | undefined) => {
+    if (!file) return
+    try {
+      const parsed = JSON.parse(await file.text()) as Partial<CollectionBackup>
+      if (!Array.isArray(parsed.liked) || !Array.isArray(parsed.playlists)) {
+        throw new Error('Format backup tidak dikenali')
+      }
+      usePlayerStore.getState().importBackup(parsed as CollectionBackup)
+      setMessage('Koleksi dari backup berhasil dipulihkan.')
+    } catch {
+      setMessage('Backup tidak dapat dibaca. Gunakan berkas JSON dari Dengerin.')
+    }
+  }
+
+  return (
+    <DiscordModal
+      open={open}
+      onClose={onClose}
+      title="Pengaturan"
+      tabs={TABS}
+      activeTab={tab}
+      onTabChange={setTab}
+      layoutId="dengerin-settings-modal"
+    >
+      {tab === 'audio' && (
+        <div className="space-y-5">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted">Streaming</p>
+            <h3 className="mt-2 text-2xl font-extrabold tracking-[-0.04em] text-ink">Audio &amp; Kualitas</h3>
+            <p className="mt-2 text-sm leading-relaxed text-secondary">
+              Pilih aliran audio yang paling nyaman untuk perangkat ini.
+            </p>
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-2">
+            {QUALITY_OPTIONS.map((option) => {
+              const details = qualityDetails(option.id)
+              const selected = quality === option.id
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  onClick={() => setQuality(option.id)}
+                  className={`rounded-2xl p-5 text-left transition-colors duration-200 ${
+                    selected ? 'bg-elevated' : 'bg-panel hover:bg-elevated'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div>
+                      <h4 className="text-sm font-extrabold text-ink">{option.title}</h4>
+                      <p className="mt-2 text-xs font-bold text-accent">{details.size}</p>
+                    </div>
+                    {selected && (
+                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent text-canvas">
+                        <CheckIcon className="h-3.5 w-3.5" />
+                      </span>
+                    )}
+                  </div>
+                  <p className="mt-3 text-[11px] leading-relaxed text-secondary">{option.extra}</p>
+                  <p className="mt-3 text-[10px] text-muted">Codec {details.codec} • audio-only</p>
+                </button>
+              )
+            })}
+          </div>
+
+          <CrossfadeControl />
+
+          <div className="flex items-start justify-between gap-5 rounded-xl bg-white/[0.04] p-3">
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-white">Pre-resolve Lagu Berikutnya</p>
+              <p className="mt-1 text-[11px] leading-relaxed text-secondary">
+                Siapkan tautan audio lagu berikutnya 15 detik sebelum selesai, tanpa mengunduh audio lebih awal.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={preResolve}
+              aria-label="Pre-resolve lagu berikutnya"
+              onClick={() => setPreResolve(!preResolve)}
+              className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 ${
+                preResolve ? 'bg-accent' : 'bg-elevated-2'
+              }`}
+            >
+              <span
+                className={`h-5 w-5 rounded-full bg-white transition-transform duration-200 ease-soft ${
+                  preResolve ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {tab === 'equalizer' && (
+        <div className="space-y-5">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted">Pemutar</p>
+            <h3 className="mt-2 text-2xl font-extrabold tracking-[-0.04em] text-ink">Equalizer</h3>
+            <p className="mt-2 text-sm leading-relaxed text-secondary">
+              Preset dan lima band slider memakai kontrol yang sama dengan halaman Pengaturan.
+            </p>
+          </div>
+          <EqualizerControl />
+        </div>
+      )}
+
+      {tab === 'timer' && (
+        <div className="space-y-5">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted">Pemutar</p>
+            <h3 className="mt-2 text-2xl font-extrabold tracking-[-0.04em] text-ink">Timer Tidur</h3>
+            <p className="mt-2 text-sm leading-relaxed text-secondary">
+              Pilih durasi atau hentikan pemutaran setelah lagu berakhir.
+            </p>
+          </div>
+          <SleepTimerControl />
+        </div>
+      )}
+
+      {tab === 'collection' && (
+        <div className="space-y-5">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted">Lokal</p>
+            <h3 className="mt-2 text-2xl font-extrabold tracking-[-0.04em] text-ink">Koleksi &amp; Data</h3>
+            <p className="mt-2 text-sm leading-relaxed text-secondary">
+              Simpan atau pulihkan koleksi, lalu bersihkan data lokal bila diperlukan.
+            </p>
+          </div>
+
+          <div className="rounded-xl bg-white/[0.04] p-4">
+            <h4 className="text-sm font-bold text-ink">Cadangkan Koleksi</h4>
+            <p className="mt-2 text-[11px] leading-relaxed text-secondary">
+              Simpan Lagu Disukai, playlist lokal dan impor, riwayat, serta artis yang diikuti dalam satu berkas JSON.
+            </p>
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={exportBackup}
+                className="inline-flex items-center gap-2 rounded-full bg-ink px-4 py-2.5 text-xs font-bold text-canvas transition-transform duration-200 hover:scale-[1.02]"
+              >
+                <DownloadIcon className="h-4 w-4" />
+                Ekspor backup
+              </button>
+              <button
+                type="button"
+                onClick={() => fileRef.current?.click()}
+                className="inline-flex items-center gap-2 rounded-full bg-elevated px-4 py-2.5 text-xs font-bold text-secondary transition-colors duration-200 hover:bg-hover hover:text-ink"
+              >
+                <ImportIcon className="h-4 w-4" />
+                Impor backup
+              </button>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="application/json,.json"
+                aria-label="Berkas backup JSON"
+                className="hidden"
+                onChange={(event) => {
+                  void importBackup(event.target.files?.[0])
+                  event.target.value = ''
+                }}
+              />
+            </div>
+            {message && <p className="mt-3 text-xs font-semibold text-accent">{message}</p>}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-white/[0.04] p-4">
+            <div>
+              <h4 className="text-sm font-bold text-ink">Riwayat Lokal</h4>
+              <p className="mt-1 text-[11px] text-secondary">{historyCount} lagu tersimpan di perangkat ini.</p>
+            </div>
+            <button
+              type="button"
+              onClick={clearHistory}
+              disabled={historyCount === 0}
+              className="inline-flex items-center gap-2 rounded-full bg-elevated px-4 py-2.5 text-xs font-bold text-secondary transition-colors duration-200 hover:bg-hover hover:text-ink disabled:opacity-50"
+            >
+              <TrashIcon className="h-4 w-4" />
+              Bersihkan riwayat
+            </button>
+          </div>
+        </div>
+      )}
+    </DiscordModal>
+  )
+}

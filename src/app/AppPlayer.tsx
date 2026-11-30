@@ -1,14 +1,17 @@
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
 import { Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { useArtworkColor } from './lib/color'
+import { onOpenDownloadApkModal, onOpenSettingsModal, type SettingsModalTab } from './lib/modalEvents'
 import { pageVariants, panelVariants } from './lib/motion'
 import AudioBridge from './player/AudioBridge'
 import { selectCurrentTrack, usePlayerStore } from './store/playerStore'
 import ContextMenuLayer from './components/ContextMenu'
 import DesktopTitleBar from './components/DesktopTitleBar'
+import DownloadApkModal from './components/DownloadApkModal'
 import PlayerBar from './components/PlayerBar'
 import RightPanel from './components/RightPanel'
+import SettingsModal from './components/SettingsModal'
 import Sidebar from './components/Sidebar'
 import TopBar from './components/TopBar'
 import ArtistPage from './pages/ArtistPage'
@@ -27,6 +30,9 @@ export default function AppPlayer() {
   const panelOpen = usePlayerStore((state) => state.panelOpen)
   const track = usePlayerStore(selectCurrentTrack)
   const gradient = useArtworkColor(track?.coverUrl || track?.thumbnail, track?.videoId)
+  const [downloadModalOpen, setDownloadModalOpen] = useState(false)
+  const [settingsModalOpen, setSettingsModalOpen] = useState(false)
+  const [settingsTab, setSettingsTab] = useState<SettingsModalTab>('audio')
 
   useEffect(() => {
     const root = document.documentElement
@@ -57,6 +63,18 @@ export default function AppPlayer() {
     window.addEventListener('dengerin:open-lyrics', openLyrics)
     return () => window.removeEventListener('dengerin:open-lyrics', openLyrics)
   }, [location.pathname, navigate])
+
+  useEffect(() => {
+    const stopDownload = onOpenDownloadApkModal(() => setDownloadModalOpen(true))
+    const stopSettings = onOpenSettingsModal((tab) => {
+      setSettingsTab(tab)
+      setSettingsModalOpen(true)
+    })
+    return () => {
+      stopDownload()
+      stopSettings()
+    }
+  }, [])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -142,6 +160,13 @@ export default function AppPlayer() {
         </div>
 
         <PlayerBar />
+
+        <DownloadApkModal open={downloadModalOpen} onClose={() => setDownloadModalOpen(false)} />
+        <SettingsModal
+          open={settingsModalOpen}
+          initialTab={settingsTab}
+          onClose={() => setSettingsModalOpen(false)}
+        />
       </div>
     </MotionConfig>
   )

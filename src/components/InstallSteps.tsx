@@ -1,7 +1,7 @@
 const steps = [
   {
     title: 'Unduh APK',
-    description: 'Simpan file Dengerin-v1.3.0.apk dari halaman Pembaruan.',
+    description: 'Simpan berkas APK terbaru dari GitHub Releases repo Dengerin.',
   },
   {
     title: 'Izinkan pemasangan',

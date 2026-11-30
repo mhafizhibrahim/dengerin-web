@@ -68,7 +68,7 @@ export default function ChangelogPage() {
                   <a
                     href={entry.url}
                     target="_blank"
-                    rel="noreferrer"
+                    rel="noopener noreferrer"
                     className="mt-6 inline-block text-xs font-semibold text-secondary hover:text-ink"
                   >
                     Lihat rincian di GitHub
@@ -84,7 +84,7 @@ export default function ChangelogPage() {
         <a
           href={ISSUES_URL}
           target="_blank"
-          rel="noreferrer"
+          rel="noopener noreferrer"
           className="inline-flex items-center gap-2 text-sm font-bold text-secondary hover:text-ink"
         >
           Laporkan Bug / Saran

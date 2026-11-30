@@ -113,8 +113,34 @@ fn focus_main_window(app: &AppHandle) {
     }
 }
 
+/// Buka tautan rilis di browser sistem, bukan di webview pemutar.
+#[tauri::command]
+fn open_external_url(url: &str) -> Result<(), String> {
+    if !(url.starts_with("https://") || url.starts_with("http://")) {
+        return Err("Hanya tautan HTTP(S) yang diizinkan".into());
+    }
+
+    #[cfg(windows)]
+    let spawned = {
+        let mut command = Command::new("explorer.exe");
+        command.arg(url);
+        command.creation_flags(CREATE_NO_WINDOW);
+        command.spawn()
+    };
+
+    #[cfg(not(windows))]
+    let spawned = if cfg!(target_os = "macos") {
+        Command::new("open").arg(url).spawn()
+    } else {
+        Command::new("xdg-open").arg(url).spawn()
+    };
+
+    spawned.map(|_| ()).map_err(|error| error.to_string())
+}
+
 pub fn run() {
     tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![open_external_url])
         .setup(|app| {
             app.manage(BackendProcess(Arc::new(Mutex::new(None))));
 

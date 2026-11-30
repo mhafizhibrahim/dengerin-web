@@ -76,7 +76,7 @@ function Switch({
   )
 }
 
-function CrossfadeControl() {
+export function CrossfadeControl() {
   const enabled = usePlayerStore((state) => state.crossfadeEnabled)
   const seconds = usePlayerStore((state) => state.crossfadeSeconds)
   const setEnabled = usePlayerStore((state) => state.setCrossfadeEnabled)
@@ -117,7 +117,7 @@ function CrossfadeControl() {
   )
 }
 
-function EqualizerControl() {
+export function EqualizerControl() {
   const enabled = usePlayerStore((state) => state.eqEnabled)
   const preset = usePlayerStore((state) => state.eqPreset)
   const bands = usePlayerStore((state) => state.eqBands)
@@ -178,7 +178,7 @@ function EqualizerControl() {
   )
 }
 
-function SleepTimerControl() {
+export function SleepTimerControl() {
   const setSleepTimer = usePlayerStore((state) => state.setSleepTimer)
   const clearSleepTimer = usePlayerStore((state) => state.clearSleepTimer)
   const { mode, label } = useSleepCountdown()

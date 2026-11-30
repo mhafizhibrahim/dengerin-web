@@ -13,8 +13,8 @@ export type ReleaseInfo = {
   source: 'github' | 'fallback'
 }
 
-/** TODO: ganti dengan "owner/nama-repo" sebelum deploy. */
-export const GITHUB_REPO = 'owner/repo'
+/** Satu-satunya repo rilis APK yang dipakai web dan desktop. */
+export const GITHUB_REPO = 'mhafizhibrahim/dengerin'
 
 export const APP_VERSION = 'v1.3.0'
 export const APK_FILENAME = 'Dengerin-v1.3.0.apk'
@@ -31,7 +31,7 @@ export const FALLBACK_RELEASE: ReleaseInfo = {
   version: APP_VERSION,
   sizeLabel: `${APK_SIZE_MB.toString().replace('.', ',')} MB`,
   androidLabel: MIN_ANDROID,
-  apkUrl: `/downloads/${APK_FILENAME}`,
+  apkUrl: `https://github.com/${GITHUB_REPO}/releases/latest`,
   sha256: FALLBACK_SHA256,
   source: 'fallback',
 }

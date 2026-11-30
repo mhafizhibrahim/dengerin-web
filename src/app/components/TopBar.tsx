@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import DengerinLogo from '../../components/DengerinLogo'
+import { isDesktopApp } from '../lib/api'
+import { openDownloadApkModal, openSettingsModal } from '../lib/modalEvents'
 import { spotifyPlaylistLink } from '../lib/spotify'
 import {
   BrowseIcon,
@@ -157,22 +159,44 @@ export default function TopBar() {
 
       <div className="flex w-[280px] shrink-0 items-center justify-end gap-4 xl:w-[320px]">
         <Tooltip label="Unduh aplikasi Android" side="bottom">
-          <Link
-            to="/pembaruan"
-            className="flex items-center gap-2 text-sm font-bold text-[#B3B3B3] transition-[color,transform] duration-200 hover:scale-105 hover:text-white"
-          >
-            <DownloadCircleIcon className="h-[18px] w-[18px]" />
-            Unduh APK
-          </Link>
+          {isDesktopApp ? (
+            <button
+              type="button"
+              onClick={openDownloadApkModal}
+              className="flex items-center gap-2 text-sm font-bold text-[#B3B3B3] transition-[color,transform] duration-200 hover:scale-105 hover:text-white"
+            >
+              <DownloadCircleIcon className="h-[18px] w-[18px]" />
+              Unduh APK
+            </button>
+          ) : (
+            <Link
+              to="/pembaruan"
+              className="flex items-center gap-2 text-sm font-bold text-[#B3B3B3] transition-[color,transform] duration-200 hover:scale-105 hover:text-white"
+            >
+              <DownloadCircleIcon className="h-[18px] w-[18px]" />
+              Unduh APK
+            </Link>
+          )}
         </Tooltip>
         <Tooltip label="Pengaturan" side="bottom">
-          <Link
-            to="/app/settings"
-            aria-label="Pengaturan"
-            className="flex h-9 w-9 items-center justify-center rounded-full transition-colors duration-200"
-          >
-            <SettingsIcon className="h-5 w-5 text-[#B3B3B3] transition-[color,transform] duration-300 hover:rotate-45 hover:text-white" />
-          </Link>
+          {isDesktopApp ? (
+            <button
+              type="button"
+              aria-label="Pengaturan"
+              onClick={() => openSettingsModal('audio')}
+              className="flex h-9 w-9 items-center justify-center rounded-full transition-colors duration-200"
+            >
+              <SettingsIcon className="h-5 w-5 text-[#B3B3B3] transition-[color,transform] duration-300 hover:rotate-45 hover:text-white" />
+            </button>
+          ) : (
+            <Link
+              to="/app/settings"
+              aria-label="Pengaturan"
+              className="flex h-9 w-9 items-center justify-center rounded-full transition-colors duration-200"
+            >
+              <SettingsIcon className="h-5 w-5 text-[#B3B3B3] transition-[color,transform] duration-300 hover:rotate-45 hover:text-white" />
+            </Link>
+          )}
         </Tooltip>
 
         <div className="relative" ref={profileRef}>
@@ -190,13 +214,26 @@ export default function TopBar() {
           {profileOpen && (
             <div data-overlay="true" className="animate-pop-in absolute right-0 top-11 z-40 w-52 rounded-xl bg-elevated p-2 shadow-[0_18px_50px_rgba(0,0,0,0.6)]">
               <p className="px-3 py-2 text-[11px] font-bold uppercase tracking-[0.16em] text-muted">Akun</p>
-              <Link
-                to="/app/settings"
-                onClick={() => setProfileOpen(false)}
-                className="block rounded-lg px-3 py-2 text-sm font-medium text-secondary hover:bg-white/[0.07] hover:text-ink"
-              >
-                Pengaturan
-              </Link>
+              {isDesktopApp ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProfileOpen(false)
+                    openSettingsModal('audio')
+                  }}
+                  className="block w-full rounded-lg px-3 py-2 text-left text-sm font-medium text-secondary hover:bg-white/[0.07] hover:text-ink"
+                >
+                  Pengaturan
+                </button>
+              ) : (
+                <Link
+                  to="/app/settings"
+                  onClick={() => setProfileOpen(false)}
+                  className="block rounded-lg px-3 py-2 text-sm font-medium text-secondary hover:bg-white/[0.07] hover:text-ink"
+                >
+                  Pengaturan
+                </Link>
+              )}
               <Link
                 to="/"
                 onClick={() => setProfileOpen(false)}
