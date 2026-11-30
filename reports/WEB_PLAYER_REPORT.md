@@ -2886,3 +2886,62 @@ Selama diagnosis juga terlihat pembatasan dari googlevideo di luar bentuk header
 
 **Diubah:** `api/_lib/musicApi.ts`, `reports/WEB_PLAYER_REPORT.md`, `release/Dengerin.exe`, `release/Dengerin-setup.exe`, `release/node-x86_64-pc-windows-msvc.exe`, `release/resources/backend/standalone.mjs`, `release/resources/backend/build-info.json`, dan `release/resources/backend/dist`.
 
+---
+
+## 33. Revisi 33 — Lagu panjang benar-benar bisa diputar (30 November 2026)
+
+### 33.1 Masalah yang tersisa
+
+Revisi 32 memperbaiki bentuk `Range`, tetapi lagu panjang masih gagal/macet. Akar kedua adalah **throttle hulu googlevideo untuk sesi anonim**: URL itag 140 hanya melayani sekitar 60 detik media (~1 MiB). Rentang yang **berakhir** setelah batas itu ditolak `403`, termasuk pada permintaan pertama dari URL baru.
+
+Bukti lapangan:
+
+| Percobaan | Hasil |
+| --- | --- |
+| 24 sesi `visitorData` baru, probe ekor langsung | **0/24 sehat**. Rotasi sesi saja tidak lagi membantu. |
+| 10 klien Innertube (`IOS`, `ANDROID`, `ANDROID_VR`, `VISIONOS`, `WEB`, `MUSIC`, `TV`, `TV_EMBEDDED`, `WEB_EMBEDDED`, `MWEB`) | Hanya `IOS`/`ANDROID_VR` yang memberi URL, tetap `403` di ekor; `WEB_EMBEDDED`/`TV_EMBEDDED` ditolak `unavailable`. |
+| IP signature di URL (`ip=202.154.45.26`) diganti ke IP keluar aktual (`202.154.45.30`) | Semua rentang `403`, termasuk yang sebelumnya `206`. |
+| Header `X-Forwarded-For`, `X-Real-IP`, `CF-Connecting-IP`, `Referer`, `Origin`, `User-Agent` browser | Tidak mengangkat batas ~60 detik. |
+| PO token / `visitorData` baru | Tidak mengangkat batas untuk sesi anonim yang terkena throttle. |
+
+### 33.2 Perbaikan
+
+| No | Area | Perubahan |
+| --- | --- | --- |
+| 1 | `probeStreamUrl()` | Sebelum URL disimpan, backend memprobe satu byte terakhir (`bytes=<total-1>-<total-1>`). URL yang hanya melayani bagian awal langsung dibuang, sehingga browser tidak lagi menerima `206` yang setelah 60 detik berubah jadi `403`. |
+| 2 | `resolveVisionStream()` | Sesi `ClientType.VISIONOS` dicoba lebih dulu lewat `getStreamingData(id, { type: 'audio', itag })`. Untuk video yang didukung, URL googlevideo `c=VISIONOS` melayani file penuh (diuji `dQw4w9WgXcQ`: `bytes=1048576-2097151` → `206`, 1.048.576 byte). |
+| 3 | `resolveRelayStream()` | Bila semua URL direct gagal probe, backend meminta instance Invidious sehat (`yt.chocolatemoo53.com`, bisa diganti lewat `DENGERIN_AUDIO_RELAY`) dengan `?local=true`, memilih itag 140/139, lalu memprobe ekornya. URL relay berada di host instance, jadi throttle sesi anonim googlevideo tidak berlaku. Header `User-Agent: Mozilla/5.0` wajib disertakan pada setiap permintaan ke relay. |
+| 4 | Header ke hulu | `StreamMetadata` kini membawa `upstreamHeaders` dan `source`. Baik `stream()` (Vercel) maupun `streamLocal()` (desktop) memakai header tersebut saat `fetch`, sehingga relay tidak mengembalikan `403` nginx. |
+| 5 | Diagnostik | Respons stream menyertakan `X-Dengerin-Source: googlevideo` atau `relay`, dan header tersebut diekspos lewat CORS. Baris `[YOUTUBEJS][Parser]` dari `youtubei.js` disaring di `server/standalone.ts` supaya `backend.log` tetap bersih; log `[dengerin-api] streamLocal 502 ...` tidak tersaring. |
+| 6 | Zero-copy §25 | Tetap dipertahankan: rotasi/probe terjadi **sebelum** `Readable.fromWeb(upstream.body).pipe(res)`, tanpa buffer penuh, tanpa chunk paksa 256/512 KB, dengan `AbortController`. |
+
+Urutan resolver sekarang: cache → VISIONOS → klien biasa dengan probe ekor → relay Invidious → error. Satu lagu hanya perlu resolusi sekali; metadata di-cache sampai URL basi.
+
+### 33.3 Verifikasi pada backend rilis
+
+Lagu uji panjang `lB8ASupNtlw` (`3.825.574` byte) — sebelumnya selalu `502` — sekarang:
+
+| Permintaan | Status | `Content-Range` | `Content-Length` | Byte diterima | Sumber | Waktu |
+| --- | --- | --- | --- | --- | --- | --- |
+| `Range: bytes=0-` | **206** | `bytes 0-3825573/3825574` | `3825574` | 3.825.574 | `relay` | 17,8 s |
+| `Range: bytes=1000000-` | **206** | `bytes 1000000-3825573/3825574` | `2825574` | 2.825.574 | `relay` | 11,8 s |
+| `Range: bytes=-1024` | **206** | `bytes 3824550-3825573/3825574` | `1024` | 1.024 | `relay` | 0,98 s |
+| Tanpa `Range` | **206** | `bytes 0-3825573/3825574` | `3825574` | 3.825.574 | `relay` | — |
+
+Lagu yang didukung VISIONOS (`dQw4w9WgXcQ`) tetap memakai googlevideo langsung dan jauh lebih cepat:
+
+| Permintaan | Status | Byte diterima | Sumber | Waktu |
+| --- | --- | --- | --- | --- |
+| `Range: bytes=1048576-2097151` | **206** | 1.048.576 | `googlevideo` | 1,35 s |
+
+`backend.log` selama uji hanya berisi baris startup; tidak ada `502`, tidak ada kebisingan parser `[YOUTUBEJS]`.
+
+### 33.4 Dampak
+
+- Lagu panjang tidak lagi berhenti di menit ke-1; pemutar mendapat file penuh lewat relay bila URL direct terkena throttle.
+- Video yang didukung VISIONOS memakai googlevideo langsung, tanpa ketergantungan relay.
+- Jalur relay bergantung pada instance Invidious publik; bila instance mati, daftar bisa diganti lewat variabel lingkungan `DENGERIN_AUDIO_RELAY` tanpa mengubah kode.
+- Revisi 32.4 masih akurat sebagai riwayat diagnosis, tetapi bukan lagi keadaan akhir.
+
+**Diubah:** `api/_lib/musicApi.ts`, `server/standalone.ts`, `reports/WEB_PLAYER_REPORT.md`, `release/Dengerin.exe`, `release/Dengerin-setup.exe`, `release/node-x86_64-pc-windows-msvc.exe`, `release/resources/backend/standalone.mjs`, `release/resources/backend/build-info.json`, dan `release/resources/backend/dist`.
+

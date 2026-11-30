@@ -5,6 +5,17 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createApiMiddleware, createLocalApiMiddleware } from '../api/_lib/musicApi.js'
 
+/**
+ * youtubei.js mencetak stack "JIT generated this class" untuk node YouTube baru.
+ * Itu bukan kegagalan stream dan hanya mengganggu backend.log, jadi disaring.
+ */
+const nativeWarn = console.warn.bind(console)
+const nativeError = console.error.bind(console)
+const isParserNoise = (args: unknown[]): boolean =>
+  args.some((item) => typeof item === 'string' && item.startsWith('[YOUTUBEJS][Parser]'))
+console.warn = (...args: unknown[]): void => { if (!isParserNoise(args)) nativeWarn(...args) }
+console.error = (...args: unknown[]): void => { if (!isParserNoise(args)) nativeError(...args) }
+
 const HOST = '0.0.0.0'
 const LOOPBACK_HOST = '127.0.0.1'
 const PORT = 3001
@@ -107,7 +118,7 @@ function applyLocalHeaders(req: IncomingMessage, res: ServerResponse): boolean {
   }
   res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS')
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Range')
-  res.setHeader('Access-Control-Expose-Headers', 'Accept-Ranges, Content-Range, Content-Length, X-Dengerin-Audio')
+  res.setHeader('Access-Control-Expose-Headers', 'Accept-Ranges, Content-Range, Content-Length, X-Dengerin-Audio, X-Dengerin-Source')
 
   if (req.method === 'OPTIONS') {
     res.statusCode = 204

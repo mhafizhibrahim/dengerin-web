@@ -82,7 +82,12 @@ interface StreamMetadata {
   bitrateKbps: number
   itag: number
   expiresAt: number
+  /** Header wajib untuk hulu relay (Invidious), misalnya User-Agent browser. */
+  upstreamHeaders?: Record<string, string>
+  source?: 'googlevideo' | 'relay'
 }
+
+type ResolvedStream = StreamInfo & { url: string; upstreamHeaders?: Record<string, string>; source?: 'googlevideo' | 'relay' }
 
 const searchCache = new Map<string, { expiresAt: number; value: SearchResponse }>()
 const ytmPlaylistCache = new Map<string, { expiresAt: number; value: YtmPlaylistResponse }>()
@@ -90,7 +95,7 @@ const ytmPlaylistPending = new Map<string, Promise<YtmPlaylistResponse>>()
 const spotifyCache = new Map<string, { expiresAt: number; value: SpotifyPlaylist }>()
 const resolveCache = new Map<string, { expiresAt: number; value: ResolvedTrack }>()
 const artistCache = new Map<string, { expiresAt: number; value: ApiArtistDetail }>()
-const resolvedStreamCache = new Map<string, StreamInfo & { url: string }>()
+const resolvedStreamCache = new Map<string, ResolvedStream>()
 const streamCache = new Map<string, StreamMetadata>()
 /** Ukuran potongan terakhir yang diterima hulu, dipakai untuk menghindari probe gagal. */
 const upstreamChunkHints = new Map<string, { bytes: number; expiresAt: number }>()
@@ -170,6 +175,111 @@ async function createClient(): Promise<Innertube> {
     }
   }
   throw lastError instanceof Error ? lastError : new Error('Sesi musik tidak tersedia')
+}
+
+/**
+ * Sesi anonim googlevideo saat ini membatasi setiap URL ke ~60 detik media.
+ * Probe ekor menentukan apakah URL benar-benar bisa melayani seluruh file.
+ * Bila tidak, `resolveRelayStream()` memakai instance Invidious sebagai proxy
+ * audio supaya lagu tetap bisa diputar sampai habis tanpa akun YouTube.
+ */
+const AUDIO_RELAY_HOSTS = (process.env.DENGERIN_AUDIO_RELAY?.split(',') ?? ['yt.chocolatemoo53.com'])
+  .map((host) => host.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, ''))
+  .filter(Boolean)
+const AUDIO_RELAY_HEADERS: Record<string, string> = { 'User-Agent': 'Mozilla/5.0' }
+const AUDIO_PROBE_TIMEOUT = 15_000
+
+async function probeStreamUrl(url: string, total: number, headers?: Record<string, string>): Promise<boolean> {
+  if (!Number.isFinite(total) || total <= 0) return true
+  try {
+    const response = await fetch(url, {
+      headers: { ...(headers ?? {}), Range: `bytes=${total - 1}-${total - 1}` },
+      signal: AbortSignal.timeout(AUDIO_PROBE_TIMEOUT),
+    })
+    await response.body?.cancel()
+    return response.status === 200 || response.status === 206
+  } catch {
+    return false
+  }
+}
+
+/** VISIONOS menghasilkan URL googlevideo tanpa batas ~60 detik untuk sebagian video. */
+async function resolveVisionStream(id: string, quality: AudioQuality): Promise<ResolvedStream | null> {
+  try {
+    const client = await Innertube.create({
+      client_type: ClientType.VISIONOS,
+      generate_session_locally: true,
+      retrieve_player: true,
+      fail_fast: false,
+      enable_session_cache: false,
+      lang: 'id',
+      location: 'ID',
+    })
+    const format = await client.getStreamingData(id, {
+      type: 'audio',
+      itag: quality === 'saver' ? 139 : 140,
+    })
+    const url = asText(format.url)
+    if (!url) return null
+    const bitrate = Number(format.bitrate || 0)
+    const estimatedBytes = Number(format.content_length || 0)
+      || Math.round((bitrate / 8) * (Number(format.approx_duration_ms || 0) / 1000))
+    if (!(await probeStreamUrl(url, estimatedBytes))) return null
+    const mimeType = String(format.mime_type || 'audio/mp4').split(';')[0]
+    return {
+      url,
+      quality,
+      codec: /opus/i.test(mimeType) ? 'Opus' : 'AAC',
+      mimeType,
+      bitrate,
+      estimatedBytes,
+      itag: Number(format.itag || 0),
+      expiresAt: Date.now() + DIRECT_URL_TTL,
+      source: 'googlevideo',
+    }
+  } catch {
+    return null
+  }
+}
+
+async function resolveRelayStream(id: string, quality: AudioQuality): Promise<ResolvedStream | null> {
+  const wantedItag = quality === 'saver' ? 139 : 140
+  for (const host of AUDIO_RELAY_HOSTS) {
+    try {
+      const response = await fetch(`https://${host}/api/v1/videos/${id}?local=true`, {
+        headers: AUDIO_RELAY_HEADERS,
+        signal: AbortSignal.timeout(AUDIO_PROBE_TIMEOUT),
+      })
+      if (!response.ok) continue
+      const payload = await response.json() as LooseItem
+      const formats = (payload.adaptiveFormats ?? []) as LooseItem[]
+      const audio = formats.filter((format) => /^audio\//.test(String(format.type ?? format.mime_type ?? '')))
+      const format = audio.find((item) => Number(item.itag) === wantedItag)
+        ?? audio.find((item) => Number(item.itag) === (wantedItag === 139 ? 140 : 139))
+        ?? audio[0]
+      if (!format) continue
+      const url = asText(format.url)
+      if (!url || new URL(url).host !== host) continue
+      const total = Number(format.clen ?? format.contentLength ?? new URL(url).searchParams.get('clen') ?? 0)
+      if (!(await probeStreamUrl(url, total, AUDIO_RELAY_HEADERS))) continue
+      const mimeType = String(format.type ?? format.mimeType ?? format.mime_type ?? 'audio/mp4').split(';')[0]
+      return {
+        url,
+        quality,
+        codec: /opus/i.test(mimeType) ? 'Opus' : 'AAC',
+        mimeType,
+        bitrate: Number(format.bitrate ?? format.bps ?? 0) || (quality === 'saver' ? 48_000 : 131_000),
+        estimatedBytes: total,
+        itag: Number(format.itag ?? wantedItag),
+        expiresAt: Date.now() + DIRECT_URL_TTL,
+        upstreamHeaders: AUDIO_RELAY_HEADERS,
+        source: 'relay',
+      }
+    } catch {
+      continue
+    }
+  }
+  return null
 }
 
 interface CoverEntry {
@@ -1631,7 +1741,7 @@ function pickFormat(formats: LooseItem[], quality: AudioQuality): LooseItem {
     .sort((a, b) => Number(a.bitrate || 0) - Number(b.bitrate || 0))[0] ?? audio[0]
 }
 
-async function resolveStream(id: string, quality: AudioQuality, force = false): Promise<StreamInfo & { url: string }> {
+async function resolveStream(id: string, quality: AudioQuality, force = false): Promise<ResolvedStream> {
   const key = `${id}:${quality}`
   const cached = resolvedStreamCache.get(key)
   if (!force && cached && cached.expiresAt > Date.now()) return cached
@@ -1639,6 +1749,14 @@ async function resolveStream(id: string, quality: AudioQuality, force = false): 
   // URL bertanda tangan cepat basi setelah dipakai beberapa rentang. Sesi baru
   // diperlukan supaya metadata benar-benar memuat URL yang segar.
   if (force) innertubeSingleton.clientPromise = null
+
+  // VISIONOS lolos dari batas 60 detik pada sebagian video. Dicoba lebih dulu
+  // supaya tidak perlu relay bila URL direct memang sehat.
+  const vision = await resolveVisionStream(id, quality)
+  if (vision) {
+    resolvedStreamCache.set(key, vision)
+    return vision
+  }
 
   let lastError: unknown
   const clients: Types.InnerTubeClient[] = ['VISIONOS', 'ANDROID_VR', 'ANDROID', 'IOS', 'YTMUSIC', 'WEB']
@@ -1665,7 +1783,13 @@ async function resolveStream(id: string, quality: AudioQuality, force = false): 
       const durationMs = Number(format.approx_duration_ms || 0)
       const estimatedBytes = Number(format.content_length || 0)
         || Math.round((bitrate / 8) * (durationMs / 1000))
-      const metadata: StreamInfo & { url: string } = {
+      // Sesi anonim yang kena throttle tidak pernah melayani ekor file. Buang
+      // URL tersebut lebih awal supaya browser tidak menemui 502 di menit ke-1.
+      if (!(await probeStreamUrl(url, estimatedBytes))) {
+        lastError = new Error('URL googlevideo hanya melayani bagian awal audio')
+        continue
+      }
+      const metadata: ResolvedStream = {
         url,
         quality,
         codec: /opus/i.test(String(format.mime_type)) ? 'Opus' : 'AAC',
@@ -1674,6 +1798,7 @@ async function resolveStream(id: string, quality: AudioQuality, force = false): 
         estimatedBytes,
         itag: Number(format.itag || 0),
         expiresAt: Date.now() + DIRECT_URL_TTL,
+        source: 'googlevideo',
       }
       resolvedStreamCache.set(key, metadata)
       return metadata
@@ -1706,7 +1831,11 @@ async function resolveStream(id: string, quality: AudioQuality, force = false): 
         const durationMs = Number(format.approx_duration_ms || 0)
         const estimatedBytes = Number(format.content_length || 0)
           || Math.round((bitrate / 8) * (durationMs / 1000))
-        const metadata: StreamInfo & { url: string } = {
+        if (!(await probeStreamUrl(url, estimatedBytes))) {
+          lastError = new Error('URL googlevideo hanya melayani bagian awal audio')
+          continue
+        }
+        const metadata: ResolvedStream = {
           url,
           quality,
           codec: /opus/i.test(String(format.mime_type)) ? 'Opus' : 'AAC',
@@ -1715,6 +1844,7 @@ async function resolveStream(id: string, quality: AudioQuality, force = false): 
           estimatedBytes,
           itag: Number(format.itag || 0),
           expiresAt: Date.now() + DIRECT_URL_TTL,
+          source: 'googlevideo',
         }
         resolvedStreamCache.set(key, metadata)
         return metadata
@@ -1722,6 +1852,11 @@ async function resolveStream(id: string, quality: AudioQuality, force = false): 
         lastError = error
       }
     }
+  }
+  const relay = await resolveRelayStream(id, quality)
+  if (relay) {
+    resolvedStreamCache.set(key, relay)
+    return relay
   }
   throw lastError instanceof Error ? lastError : new Error('Audio tidak tersedia')
 }
@@ -1979,7 +2114,7 @@ function normalizeExplicitRange(header: string | undefined, total: number): { he
 function toStreamMetadata(
   id: string,
   quality: AudioQuality,
-  resolved: StreamInfo & { url: string },
+  resolved: ResolvedStream,
   force = false,
 ): StreamMetadata {
   const key = streamKey(id, quality, resolved.codec)
@@ -1994,6 +2129,8 @@ function toStreamMetadata(
     bitrateKbps: Math.round(resolved.bitrate / 1000),
     itag: resolved.itag,
     expiresAt: Date.now() + DIRECT_URL_TTL,
+    upstreamHeaders: resolved.upstreamHeaders,
+    source: resolved.source,
   }
   streamCache.set(key, value)
   if (streamCache.size > 120) {
@@ -2068,7 +2205,7 @@ async function stream(req: IncomingMessage, res: ServerResponse, url: URL): Prom
   let end = Math.min(range.end, range.start + chunkBytes - 1, total - 1)
   let length = end - range.start + 1
   const requestUpstream = (target: string, header: string) => fetch(target, {
-    headers: { Range: header },
+    headers: { ...(metadata.upstreamHeaders ?? {}), Range: header },
     signal: AbortSignal.timeout(30_000),
   })
   const isUpstreamOk = (response: Response) => response.status === 200 || response.status === 206
@@ -2151,6 +2288,7 @@ async function stream(req: IncomingMessage, res: ServerResponse, url: URL): Prom
   const etag = upstream.headers.get('etag')
   if (etag) res.setHeader('ETag', etag)
   res.setHeader('X-Dengerin-Audio', `${metadata.codec.toLowerCase()}-${metadata.bitrateKbps}`)
+  if (metadata.source) res.setHeader('X-Dengerin-Source', metadata.source)
 
   if (req.method === 'HEAD') {
     await upstream.body?.cancel()
@@ -2176,11 +2314,11 @@ async function stream(req: IncomingMessage, res: ServerResponse, url: URL): Prom
 
 /**
  * Jalur desktop murni. Range browser dinormalkan ke batas eksplisit
- * (`bytes=<start>-<end>`) memakai totalSize metadata sebelum diteruskan ke
- * googlevideo, sehingga tidak ada potongan paksa 256/512 KB, probe rentang
- * yang gagal, atau byte audio yang ditampung di memori. Ini satu-satunya jalur
- * yang dipakai backend lokal `127.0.0.1:3001`; runtime Vercel tetap memakai
- * `stream()`.
+ * (`bytes=<start>-<end>`) memakai totalSize metadata sebelum diteruskan ke hulu
+ * (googlevideo sehat atau relay Invidious), sehingga tidak ada potongan paksa
+ * 256/512 KB, probe rentang yang gagal, atau byte audio yang ditampung di
+ * memori. Ini satu-satunya jalur yang dipakai backend lokal `127.0.0.1:3001`;
+ * runtime Vercel tetap memakai `stream()`.
  */
 async function streamLocal(req: IncomingMessage, res: ServerResponse, url: URL): Promise<void> {
   const id = url.searchParams.get('id')?.trim() ?? ''
@@ -2227,7 +2365,7 @@ async function streamLocal(req: IncomingMessage, res: ServerResponse, url: URL):
   const requestUpstream = (target: string, header: string): Promise<Response> => {
     const connectTimer = setTimeout(() => controller.abort(), 15_000)
     return fetch(target, {
-      headers: { Range: header },
+      headers: { ...(metadata.upstreamHeaders ?? {}), Range: header },
       signal: controller.signal,
     }).finally(() => clearTimeout(connectTimer))
   }
@@ -2317,6 +2455,7 @@ async function streamLocal(req: IncomingMessage, res: ServerResponse, url: URL):
   const etag = upstream.headers.get('etag')
   if (etag) res.setHeader('ETag', etag)
   res.setHeader('X-Dengerin-Audio', `${metadata.codec.toLowerCase()}-${metadata.bitrateKbps}`)
+  if (metadata.source) res.setHeader('X-Dengerin-Source', metadata.source)
 
   if (req.method === 'HEAD') {
     await upstream.body.cancel()
