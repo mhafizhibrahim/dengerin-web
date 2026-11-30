@@ -2919,26 +2919,28 @@ Urutan resolver sekarang: cache → VISIONOS → klien biasa dengan probe ekor �
 
 ### 33.3 Verifikasi pada backend rilis
 
-Lagu uji panjang `lB8ASupNtlw` (`3.825.574` byte) — sebelumnya selalu `502` — sekarang:
+Lagu uji panjang `lB8ASupNtlw` (`3.825.574` byte) — sebelumnya selalu `502` — pada installer final (`buildId=f755f71`) kini memakai googlevideo langsung lewat resolver VISIONOS:
 
 | Permintaan | Status | `Content-Range` | `Content-Length` | Byte diterima | Sumber | Waktu |
 | --- | --- | --- | --- | --- | --- | --- |
-| `Range: bytes=0-` | **206** | `bytes 0-3825573/3825574` | `3825574` | 3.825.574 | `relay` | 17,8 s |
-| `Range: bytes=1000000-` | **206** | `bytes 1000000-3825573/3825574` | `2825574` | 2.825.574 | `relay` | 11,8 s |
-| `Range: bytes=-1024` | **206** | `bytes 3824550-3825573/3825574` | `1024` | 1.024 | `relay` | 0,98 s |
-| Tanpa `Range` | **206** | `bytes 0-3825573/3825574` | `3825574` | 3.825.574 | `relay` | — |
+| `Range: bytes=0-` | **206** | `bytes 0-3825573/3825574` | `3825574` | 3.825.574 | `googlevideo` | 9,94 s |
+| `Range: bytes=1000000-` | **206** | `bytes 1000000-3825573/3825574` | `2825574` | 2.825.574 | `googlevideo` | 3,02 s |
+| `Range: bytes=-1024` | **206** | `bytes 3824550-3825573/3825574` | `1024` | 1.024 | `googlevideo` | 0,10 s |
+| Tanpa `Range` | **206** | `bytes 0-3825573/3825574` | `3825574` | 3.825.574 | `googlevideo` | — |
 
-Lagu yang didukung VISIONOS (`dQw4w9WgXcQ`) tetap memakai googlevideo langsung dan jauh lebih cepat:
+Sebelum resolver VISIONOS ditambahkan, jalur relay sudah diuji terpisah pada build antara dengan lagu yang sama: `bytes=0-` → `206` 3.825.574 byte (17,8 s), `bytes=1000000-` → `206` 2.825.574 byte (11,8 s), `bytes=-1024` → `206` 1.024 byte, semuanya berheader `X-Dengerin-Source: relay`. Jadi dua jalur sama-sama terbukti, dengan VISIONOS sebagai jalur utama karena lebih cepat.
+
+Lagu pembanding `dQw4w9WgXcQ` juga memakai googlevideo langsung:
 
 | Permintaan | Status | Byte diterima | Sumber | Waktu |
 | --- | --- | --- | --- | --- |
 | `Range: bytes=1048576-2097151` | **206** | 1.048.576 | `googlevideo` | 1,35 s |
 
-`backend.log` selama uji hanya berisi baris startup; tidak ada `502`, tidak ada kebisingan parser `[YOUTUBEJS]`.
+`backend.log` selama uji final hanya berisi baris startup; tidak ada `502`, tidak ada kebisingan parser `[YOUTUBEJS]`.
 
 ### 33.4 Dampak
 
-- Lagu panjang tidak lagi berhenti di menit ke-1; pemutar mendapat file penuh lewat relay bila URL direct terkena throttle.
+- Lagu panjang tidak lagi berhenti di menit ke-1; pemutar mendapat file penuh dari googlevideo/VISIONOS bila tersedia, atau dari relay bila URL direct terkena throttle.
 - Video yang didukung VISIONOS memakai googlevideo langsung, tanpa ketergantungan relay.
 - Jalur relay bergantung pada instance Invidious publik; bila instance mati, daftar bisa diganti lewat variabel lingkungan `DENGERIN_AUDIO_RELAY` tanpa mengubah kode.
 - Revisi 32.4 masih akurat sebagai riwayat diagnosis, tetapi bukan lagi keadaan akhir.
