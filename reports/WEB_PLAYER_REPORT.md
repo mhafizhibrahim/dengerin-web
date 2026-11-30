@@ -2606,3 +2606,64 @@ Proses `Dengerin.exe` lama ditutup lebih dulu sebelum build agar tidak ada bentr
 
 **Diubah:** `src/config/release.ts`, `src/components/Hero.tsx`, `src/components/DownloadTeaser.tsx`, `src/components/DownloadCard.tsx`, `src/components/Footer.tsx`, `src/components/InstallSteps.tsx`, `src/pages/LandingPage.tsx`, `src/pages/ChangelogPage.tsx`, `src/app/AppPlayer.tsx`, `src/app/components/DiscordModal.tsx` (baru), `src/app/components/DownloadApkModal.tsx` (baru), `src/app/components/SettingsModal.tsx` (baru), `src/app/components/AudioControls.tsx`, `src/app/components/TopBar.tsx`, `src/app/components/PlayerBar.tsx`, `src/app/components/RightPanel.tsx`, `src/app/lib/external.ts` (baru), `src/app/lib/modalEvents.ts` (baru), `src-tauri/src/lib.rs`, `release/Dengerin.exe`, `release/Dengerin-setup.exe`, `release/resources/backend/standalone.mjs`, dan laporan ini.
 
+---
+
+## 29. Revisi 29 — `Unduh Sekarang` tidak lagi bisa mengunduh `index.html` (30 November 2026)
+
+### 29.1 Temuan audit
+
+Teks **“Siap dipasang di Android”** hanya ada di `src/components/DownloadCard.tsx`, dan tombol **“Unduh Sekarang”** bersumber dari `release.apkUrl`. Setelah Revisi 28 atribut `download` dan path `/downloads/...` memang sudah hilang, tetapi `href` masih memakai nilai state apa adanya:
+
+1. Saat `useRelease()` masih `loading` atau gagal fetch, nilainya bergantung pada state awal/fallback. Jika fallback suatu hari kembali berupa path relatif, browser akan menyelesaikannya terhadap origin Vercel.
+2. Karena `vercel.json` me-rewrite semua path non-API ke `/index.html`, path relatif apa pun (`""`, `"#"`, `"/"`, `/downloads/...`) berujung pada HTML, bukan APK.
+3. Pemeriksaan langsung ke `https://api.github.com/repos/mhafizhibrahim/dengerin/releases/latest` dari lingkungan ini mengembalikan **403 API rate limit exceeded**, sehingga jalur fallback bukan kondisi hipotetis.
+
+### 29.2 Perbaikan
+
+| Berkas | Perubahan |
+| --- | --- |
+| `src/config/release.ts` | Menambahkan `LATEST_RELEASE_APK_URL = https://github.com/mhafizhibrahim/dengerin/releases/latest` sebagai satu-satunya fallback. `FALLBACK_RELEASE.apkUrl` memakai konstanta ini. |
+| `src/config/release.ts` | `resolveApkUrl()` sekarang menolak `""`, `"#"`, `"/"`, path mengandung `/downloads/`, dan URL non-HTTPS; semuanya diganti `LATEST_RELEASE_APK_URL`. URL HTTPS dari `browser_download_url` aset `.apk` dipertahankan apa adanya. |
+| `src/components/DownloadCard.tsx` | `href`, tombol **Salin tautan**, dan `QrDownload` kini memakai satu nilai `apkHref = resolveApkUrl(release.apkUrl)`, bukan `release.apkUrl` mentah. |
+| `src/components/Hero.tsx`, `src/components/DownloadTeaser.tsx`, `src/pages/LandingPage.tsx` | Tombol APK dan QR di halaman lain ikut memakai `resolveApkUrl()` agar tidak ada jalur alternatif yang bisa jatuh ke HTML. |
+
+Rantai akhir tombol **Unduh Sekarang**:
+
+```text
+useRelease()
+  ├─ fetch API sukses & ada aset .apk → apk.browser_download_url (HTTPS)
+  └─ loading / gagal / rate limit     → https://github.com/mhafizhibrahim/dengerin/releases/latest
+                    ↓
+resolveApkUrl() → href absolut HTTPS → target="_blank" rel="noopener noreferrer"
+```
+
+Tidak ada atribut `download` pada tag `<a>` APK. Sisa `link.download` di `SettingsModal`/`SettingsPage` hanya untuk ekspor backup JSON dan bukan tombol unduh APK.
+
+### 29.3 Hasil verifikasi
+
+```text
+npm run build
+> tsc --noEmit && vite build
+✓ 564 modules transformed.
+✓ built in 1.88s          (0 error TypeScript, 0 warning Vite)
+```
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| Grep `Siap dipasang di Android` + `Unduh Sekarang` | Hanya `src/components/DownloadCard.tsx`. |
+| Grep `/downloads/` di `src/` dan `dist/` | **0 temuan**. |
+| Grep `download=` di `src/` | **0 temuan**. |
+| Grep `href=""`, `href="#"`, `href="/"` di `src/` dan `dist/` | **0 temuan**. |
+| Grep `href={release.apkUrl}` di `src/` | **0 temuan**; semua memakai `resolveApkUrl`. |
+| Grep `border` di `src/` | **0 temuan**. |
+| Grep terma terlarang di `src/` | **0 temuan**. |
+| GitHub Releases API dari lingkungan verifikasi | `403 rate limit exceeded` → fallback URL dipakai, sesuai rancangan. |
+
+### 29.4 Dampak
+
+- Tombol **Unduh Sekarang** tidak bisa lagi menghasilkan unduhan `index.html`, baik saat API sehat maupun saat API sedang limit/offline.
+- Salin tautan dan QR pada kartu yang sama kini identik dengan `href` tombol, sehingga tidak ada ketidaksesuaian antarpermukaan.
+- Tidak ada perubahan pada streaming §25, modal §28, atau konfigurasi Tauri.
+
+**Diubah:** `src/config/release.ts`, `src/components/DownloadCard.tsx`, `src/components/Hero.tsx`, `src/components/DownloadTeaser.tsx`, `src/pages/LandingPage.tsx`, dan laporan ini.
+

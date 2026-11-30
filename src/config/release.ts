@@ -18,6 +18,7 @@ export const GITHUB_REPO = 'mhafizhibrahim/dengerin'
 
 export const APP_VERSION = 'v1.3.0'
 export const APK_FILENAME = 'Dengerin-v1.3.0.apk'
+export const LATEST_RELEASE_APK_URL = `https://github.com/${GITHUB_REPO}/releases/latest`
 export const APK_SIZE_MB = 24.5
 export const MIN_ANDROID = 'Android 8.0+'
 export const MIN_SDK = 26
@@ -31,7 +32,7 @@ export const FALLBACK_RELEASE: ReleaseInfo = {
   version: APP_VERSION,
   sizeLabel: `${APK_SIZE_MB.toString().replace('.', ',')} MB`,
   androidLabel: MIN_ANDROID,
-  apkUrl: `https://github.com/${GITHUB_REPO}/releases/latest`,
+  apkUrl: LATEST_RELEASE_APK_URL,
   sha256: FALLBACK_SHA256,
   source: 'fallback',
 }
@@ -52,12 +53,23 @@ export const ISSUES_URL = isPlaceholderRepo(GITHUB_REPO)
   ? 'https://github.com'
   : `https://github.com/${GITHUB_REPO}/issues`
 
-/** URL absolut untuk QR dan tautan yang bisa disalin lintas perangkat. */
+/**
+ * Satu-satunya normalisasi URL APK. Nilai kosong, "#", "/", path lokal
+ * `/downloads/...`, dan URL non-HTTPS selalu diganti halaman rilis terbaru.
+ */
 export function resolveApkUrl(url: string = FALLBACK_RELEASE.apkUrl): string {
-  const target = url.trim() || FALLBACK_RELEASE.apkUrl
-  if (/^https?:\/\//i.test(target)) return target
-  if (typeof window === 'undefined') return target
-  return new URL(target, window.location.origin).toString()
+  const target = url.trim()
+  if (!target || target === '#' || target === '/' || /\/downloads\//i.test(target)) {
+    return LATEST_RELEASE_APK_URL
+  }
+  if (/^https:\/\//i.test(target)) return target
+  if (typeof window === 'undefined') return LATEST_RELEASE_APK_URL
+
+  const resolved = new URL(target, window.location.origin).toString()
+  if (resolved === `${window.location.origin}/` || /\/downloads\//i.test(resolved)) {
+    return LATEST_RELEASE_APK_URL
+  }
+  return resolved.startsWith('https://') ? resolved : LATEST_RELEASE_APK_URL
 }
 
 export function isPlaceholderRepo(repo: string): boolean {

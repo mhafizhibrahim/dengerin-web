@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
+import { resolveApkUrl } from '../config/release'
 import { useRelease } from '../hooks/useRelease'
 import AmbientGlow from './AmbientGlow'
 import PhoneMockup from './PhoneMockup'
@@ -8,6 +9,7 @@ import QrDownload from './QrDownload'
 
 export default function Hero() {
   const { release, loading } = useRelease()
+  const apkHref = resolveApkUrl(release.apkUrl)
   const [activeTab, setActiveTab] = useState<PhoneTab>('home')
 
   return (
@@ -37,7 +39,7 @@ export default function Hero() {
 
           <div className="mt-9 flex flex-col gap-3 sm:flex-row sm:items-center">
             <a
-              href={release.apkUrl}
+              href={apkHref}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center justify-center rounded-full bg-accent px-6 py-3.5 text-sm font-extrabold text-canvas transition-[transform,opacity] duration-200 ease-soft hover:brightness-105 active:scale-[0.98]"
@@ -50,7 +52,7 @@ export default function Hero() {
             >
               Buka Web Player
             </Link>
-            <QrDownload url={release.apkUrl} />
+            <QrDownload url={apkHref} />
           </div>
 
           <p className="mt-3 text-xs text-muted">Web Player untuk desktop 1024px ke atas.</p>

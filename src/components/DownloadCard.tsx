@@ -40,7 +40,7 @@ export default function DownloadCard() {
     timer.current = window.setTimeout(() => setCopied(null), 2000)
   }
 
-  const downloadLink = resolveApkUrl(release.apkUrl)
+  const apkHref = resolveApkUrl(release.apkUrl)
 
   return (
     <div className="rounded-3xl bg-panel/60 p-7 sm:p-8">
@@ -71,7 +71,7 @@ export default function DownloadCard() {
 
       <div className="mt-8 flex flex-col gap-3 sm:flex-row">
         <a
-          href={release.apkUrl}
+          href={apkHref}
           target="_blank"
           rel="noopener noreferrer"
           className="flex-1 inline-flex items-center justify-center rounded-full bg-accent px-6 py-3.5 text-sm font-extrabold text-canvas transition-[transform,opacity] duration-200 ease-soft hover:brightness-105 active:scale-[0.99]"
@@ -80,13 +80,13 @@ export default function DownloadCard() {
         </a>
         <button
           type="button"
-          onClick={() => void handleCopy('link', downloadLink)}
+          onClick={() => void handleCopy('link', apkHref)}
           className="inline-flex items-center justify-center gap-2 rounded-full bg-elevated px-5 py-3.5 text-sm font-bold text-ink transition-[transform,opacity] duration-200 ease-soft hover:bg-hover active:scale-[0.99]"
         >
           {copied === 'link' ? <CheckIcon className="h-4 w-4 text-accent" /> : <CopyIcon className="h-4 w-4" />}
           {copied === 'link' ? 'Tersalin' : 'Salin tautan'}
         </button>
-        <QrDownload url={release.apkUrl} />
+        <QrDownload url={apkHref} />
       </div>
 
       <div className="mt-7 rounded-2xl bg-elevated p-4">

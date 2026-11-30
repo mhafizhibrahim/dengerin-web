@@ -4,12 +4,14 @@ import FeatureBento from '../components/FeatureBento'
 import Hero from '../components/Hero'
 import Reveal from '../components/Reveal'
 import SpecMarquee from '../components/SpecMarquee'
+import { resolveApkUrl } from '../config/release'
 import { useRelease } from '../hooks/useRelease'
 
 const HERO_SCROLL_LIMIT = 420
 
 export default function LandingPage() {
   const { release } = useRelease()
+  const apkHref = resolveApkUrl(release.apkUrl)
   const [showDownloadBar, setShowDownloadBar] = useState(false)
 
   useEffect(() => {
@@ -48,7 +50,7 @@ export default function LandingPage() {
             </p>
           </div>
           <a
-            href={release.apkUrl}
+            href={apkHref}
             target="_blank"
             rel="noopener noreferrer"
             tabIndex={showDownloadBar ? undefined : -1}

@@ -1,9 +1,11 @@
 import { Link } from 'react-router-dom'
+import { resolveApkUrl } from '../config/release'
 import { useRelease } from '../hooks/useRelease'
 import { ArrowRightIcon } from './Icons'
 
 export default function DownloadTeaser() {
   const { release } = useRelease()
+  const apkHref = resolveApkUrl(release.apkUrl)
 
   return (
     <section className="mx-auto max-w-7xl px-5 pb-24 sm:px-8">
@@ -18,7 +20,7 @@ export default function DownloadTeaser() {
 
         <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:flex-wrap">
           <a
-            href={release.apkUrl}
+            href={apkHref}
             target="_blank"
             rel="noopener noreferrer"
             className="inline-flex items-center justify-center rounded-full bg-accent px-6 py-3.5 text-sm font-extrabold text-canvas transition-[transform,opacity] duration-200 ease-soft hover:brightness-105 active:scale-[0.98]"
