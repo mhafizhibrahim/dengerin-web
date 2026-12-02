@@ -40,7 +40,7 @@ function MenuItem({
         danger ? 'text-[#FF6B6B] hover:text-[#FF8080]' : 'text-[#EAEAEA]'
       }`}
     >
-      <span className="flex h-4 w-4 shrink-0 items-center justify-center text-[#B3B3B3]">{icon}</span>
+      <span className="flex h-4 w-4 shrink-0 items-center justify-center text-secondary">{icon}</span>
       <span className="truncate">{label}</span>
     </button>
   )
@@ -84,14 +84,14 @@ function PlaylistSubmenu({
         aria-expanded={open}
         className="flex w-full items-center gap-3 rounded-[4px] px-3 py-2.5 text-left text-[13px] font-medium text-[#EAEAEA] transition-colors duration-150 hover:bg-white/10"
       >
-        <span className="flex h-4 w-4 shrink-0 items-center justify-center text-[#B3B3B3]"><PlusIcon className="h-4 w-4" /></span>
+        <span className="flex h-4 w-4 shrink-0 items-center justify-center text-secondary"><PlusIcon className="h-4 w-4" /></span>
         <span className="flex-1 truncate">Tambah ke Playlist</span>
-        <ChevronRightIcon className="h-3.5 w-3.5 text-[#B3B3B3]" />
+        <ChevronRightIcon className="h-3.5 w-3.5 text-secondary" />
       </button>
       {open && (
         <div
           role="menu"
-          className="absolute left-full top-0 ml-1 min-w-[210px] max-w-[280px] rounded-md bg-[#282828] p-1 shadow-[0_16px_40px_rgba(0,0,0,0.75)]"
+          className="absolute left-full top-0 ml-1 min-w-[210px] max-w-[280px] rounded-md bg-elevated-2 p-1 shadow-[0_16px_40px_rgba(0,0,0,0.75)]"
           onMouseEnter={openDelayed}
           onMouseLeave={closeDelayed}
         >
@@ -101,7 +101,7 @@ function PlaylistSubmenu({
             onClick={onCreate}
             className="flex w-full items-center gap-3 rounded-[4px] px-3 py-2.5 text-left text-[13px] font-medium text-[#EAEAEA] transition-colors duration-150 hover:bg-white/10"
           >
-            <span className="flex h-4 w-4 shrink-0 items-center justify-center text-[#B3B3B3]"><PlusIcon className="h-4 w-4" /></span>
+            <span className="flex h-4 w-4 shrink-0 items-center justify-center text-secondary"><PlusIcon className="h-4 w-4" /></span>
             <span className="truncate">Buat Playlist Baru</span>
           </button>
           {playlists.length > 0 && <div className="my-1 h-px bg-white/10" />}
@@ -208,7 +208,7 @@ export default function ContextMenuLayer() {
       data-overlay="true"
       aria-label={`Opsi untuk ${track.title}`}
       style={{ left: pos.left, top: pos.top }}
-      className="animate-pop-in fixed z-[120] min-w-[210px] rounded-md bg-[#282828] p-1 shadow-[0_16px_40px_rgba(0,0,0,0.75)]"
+      className="animate-pop-in fixed z-[120] min-w-[210px] rounded-md bg-elevated-2 p-1 shadow-[0_16px_40px_rgba(0,0,0,0.75)]"
       onPointerDown={(event) => event.stopPropagation()}
       onContextMenu={(event) => event.preventDefault()}
     >

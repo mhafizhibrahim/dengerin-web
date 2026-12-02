@@ -25,6 +25,54 @@
   --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
+:root {
+  --soniv-accent: #25f16b;
+  --soniv-glow-1: rgba(37, 241, 107, 0.55);
+  --soniv-glow-2: rgba(56, 189, 248, 0.38);
+}
+
+[data-theme='light'] {
+  color-scheme: light;
+  --color-canvas: #f2f2ef;
+  --color-panel: #ffffff;
+  --color-elevated: #ececea;
+  --color-elevated-2: #e3e3df;
+  --color-hover: #dededa;
+  --color-ink: #121212;
+  --color-secondary: #5c5c5c;
+  --color-muted: #8a8a8a;
+  --color-accent-dim: rgba(37, 241, 107, 0.2);
+}
+
+[data-theme='frosted'] {
+  --color-canvas: #0b0d0c;
+  --color-panel: rgba(31, 35, 33, 0.58);
+  --color-elevated: rgba(48, 53, 50, 0.62);
+  --color-elevated-2: rgba(58, 64, 61, 0.7);
+  --color-hover: rgba(70, 77, 73, 0.72);
+  --color-secondary: #b6bdb9;
+}
+
+@keyframes mesh-drift {
+  from {
+    transform: translate3d(-2%, -1%, 0) scale(1.06);
+  }
+  to {
+    transform: translate3d(2%, 2%, 0) scale(1.16);
+  }
+}
+
+@keyframes lyric-bloom {
+  from {
+    opacity: 0.35;
+    transform: scale(0.965);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 @keyframes pop-in {
   from {
     opacity: 0;
@@ -190,6 +238,21 @@
     filter: blur(28px);
   }
 
+  .soniv-mesh {
+    background:
+      radial-gradient(58% 56% at 18% 18%, var(--soniv-glow-1), transparent 62%),
+      radial-gradient(52% 58% at 82% 28%, var(--soniv-glow-2), transparent 66%),
+      radial-gradient(64% 62% at 48% 88%, var(--soniv-glow-1), transparent 72%);
+    filter: blur(46px) saturate(1.15);
+    will-change: transform;
+    animation: mesh-drift 22s var(--ease-soft) infinite alternate;
+  }
+
+  .soniv-lyric-bloom {
+    animation: lyric-bloom 420ms var(--ease-soft) both;
+    transform-origin: center;
+  }
+
   .animate-pop-in {
     animation: pop-in 220ms var(--ease-soft) both;
     transform-origin: center;
@@ -293,7 +356,9 @@
   .animate-eq-bounce,
   .animate-float-soft,
   .marquee-track,
-  .progress-run {
+  .progress-run,
+  .soniv-mesh,
+  .soniv-lyric-bloom {
     animation: none !important;
     transform: none !important;
   }

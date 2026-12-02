@@ -6,7 +6,7 @@ const AppPlayer = lazy(() => import('./AppPlayer'))
 
 function Loading() {
   return (
-    <div className="flex min-h-screen items-center justify-center bg-black">
+    <div className="flex min-h-screen items-center justify-center bg-canvas">
       <div className="animate-soft-pulse text-accent">
         <SonivLogo size={38} />
       </div>

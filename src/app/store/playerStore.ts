@@ -18,6 +18,7 @@ import { coverCacheKey, dedupeByIdentity, spotifyTrackKey, trackIdentity } from 
 
 export type PanelMode = 'info' | 'queue' | 'connect'
 export type RepeatMode = 'off' | 'all' | 'one'
+export type ThemeMode = 'dark' | 'light' | 'frosted'
 
 export interface LocalPlaylist {
   id: string
@@ -80,6 +81,7 @@ interface PlayerState {
   panelMode: PanelMode
   panelOpen: boolean
   sidebarCollapsed: boolean
+  theme: ThemeMode
   liked: Track[]
   following: string[]
   playlists: LocalPlaylist[]
@@ -112,6 +114,7 @@ interface PlayerState {
   closePanel: () => void
   togglePanel: () => void
   setSidebarCollapsed: (value: boolean) => void
+  setTheme: (value: ThemeMode) => void
   toggleLike: (track: Track) => void
   toggleFollow: (id: string) => void
   createPlaylist: (name?: string) => string
@@ -346,6 +349,7 @@ export const usePlayerStore = create<PlayerState>()(
       panelMode: 'info',
       panelOpen: true,
       sidebarCollapsed: false,
+      theme: 'dark',
       liked: [],
       following: [],
       playlists: [],
@@ -478,6 +482,7 @@ export const usePlayerStore = create<PlayerState>()(
       closePanel: () => set({ panelOpen: false }),
       togglePanel: () => set((state) => ({ panelOpen: !state.panelOpen })),
       setSidebarCollapsed: (value) => set({ sidebarCollapsed: value }),
+      setTheme: (value) => set({ theme: value }),
 
       toggleLike: (track) => set((state) => {
         const exists = state.liked.some((item) => item.id === track.id)
@@ -758,7 +763,7 @@ export const usePlayerStore = create<PlayerState>()(
     }),
     {
       name: 'dengerin-web-player-v1',
-      version: 5,
+      version: 6,
       storage: createSafeStorage(),
       partialize: (state) => ({
         queue: state.queue,
@@ -783,6 +788,7 @@ export const usePlayerStore = create<PlayerState>()(
         connectSinkId: state.connectSinkId,
         connectSinkLabel: state.connectSinkLabel,
         sidebarCollapsed: state.sidebarCollapsed,
+        theme: state.theme,
         liked: state.liked,
         following: state.following,
         playlists: state.playlists,
@@ -805,6 +811,7 @@ export const usePlayerStore = create<PlayerState>()(
           ...state,
           ...normalizeAudioSettings(state),
           ...normalizeConnectSettings(state),
+          theme: state.theme === 'light' || state.theme === 'frosted' ? state.theme : 'dark',
           queue,
           index,
           isPlaying: false,
@@ -833,6 +840,7 @@ export const usePlayerStore = create<PlayerState>()(
           ...state,
           ...normalizeAudioSettings(state),
           ...normalizeConnectSettings(state),
+          theme: state.theme === 'light' || state.theme === 'frosted' ? state.theme : 'dark',
           queue,
           index,
           isPlaying: false,

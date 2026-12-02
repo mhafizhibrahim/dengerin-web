@@ -1,17 +1,42 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ApiTrack as Track } from '../../../shared/types'
 import { fetchLyrics, type LyricLine } from '../lib/lyrics'
+import {
+  clampOffset,
+  onLyricOffsetChange,
+  readLyricOffset,
+  writeLyricOffset,
+} from '../lib/lyricOffset'
 import { getProgressTime } from '../player/playbackProgress'
 
 export function useLyrics(track: Track | null, autoScroll = true) {
   const [lines, setLines] = useState<LyricLine[]>([])
   const [hasTiming, setHasTiming] = useState(false)
-  const [offset, setOffset] = useState(0)
+  const [offsetMs, setOffsetMs] = useState(0)
   const [active, setActive] = useState(-1)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const containerRef = useRef<HTMLDivElement>(null)
   const activeLineRef = useRef<HTMLButtonElement>(null)
+  const offsetRef = useRef(0)
+
+  const trackId = track?.id ?? ''
+
+  useEffect(() => {
+    const next = readLyricOffset(trackId)
+    offsetRef.current = next
+    setOffsetMs(next)
+  }, [trackId])
+
+  useEffect(() => {
+    if (!trackId) return
+    return onLyricOffsetChange((change) => {
+      if (change.trackId === trackId) {
+        offsetRef.current = change.ms
+        setOffsetMs(change.ms)
+      }
+    })
+  }, [trackId])
 
   useEffect(() => {
     if (!track) {
@@ -27,7 +52,6 @@ export function useLyrics(track: Track | null, autoScroll = true) {
     setError('')
     setLines([])
     setHasTiming(false)
-    setOffset(0)
     setActive(-1)
     fetchLyrics(track, controller.signal)
       .then((result) => {
@@ -47,7 +71,7 @@ export function useLyrics(track: Track | null, autoScroll = true) {
     if (!hasTiming || !lines.length) return
     let frame = 0
     const tick = () => {
-      const current = getProgressTime() + offset
+      const current = getProgressTime() + offsetMs / 1000
       let found = -1
       for (let index = 0; index < lines.length; index += 1) {
         if (lines[index].time > current) break
@@ -58,7 +82,7 @@ export function useLyrics(track: Track | null, autoScroll = true) {
     }
     frame = window.requestAnimationFrame(tick)
     return () => window.cancelAnimationFrame(frame)
-  }, [lines, offset, hasTiming])
+  }, [lines, offsetMs, hasTiming])
 
   useEffect(() => {
     if (!autoScroll || active < 0) return
@@ -80,5 +104,24 @@ export function useLyrics(track: Track | null, autoScroll = true) {
     })
   }, [active, autoScroll, lines])
 
-  return { lines, hasTiming, offset, setOffset, active, loading, error, containerRef, activeLineRef }
+  const setOffset = useCallback((value: number | ((previous: number) => number)) => {
+    const raw = typeof value === 'function' ? value(offsetRef.current) : value
+    const next = clampOffset(Math.round(raw))
+    offsetRef.current = next
+    setOffsetMs(next)
+    if (trackId) writeLyricOffset(trackId, next)
+  }, [trackId])
+
+  return {
+    lines,
+    hasTiming,
+    offset: offsetMs / 1000,
+    offsetMs,
+    setOffset,
+    active,
+    loading,
+    error,
+    containerRef,
+    activeLineRef,
+  }
 }

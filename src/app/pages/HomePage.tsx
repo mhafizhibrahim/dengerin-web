@@ -83,7 +83,7 @@ export default function HomePage() {
         className={`sticky top-0 z-10 -mx-6 mb-5 flex gap-2 bg-transparent px-6 pt-4 pb-3 transition-colors duration-300 ${
           scrolled ? 'backdrop-blur-md' : ''
         }`}
-        style={{ backgroundColor: scrolled ? `rgba(18, 18, 18, ${(scrollProgress * 0.95).toFixed(3)})` : 'transparent' }}
+        style={{ backgroundColor: scrolled ? `color-mix(in srgb, var(--color-canvas) ${Math.round(scrollProgress * 95)}%, transparent)` : 'transparent' }}
       >
         {FILTERS.map((item) => (
           <button
@@ -91,13 +91,13 @@ export default function HomePage() {
             type="button"
             onClick={() => setFilter(item.id)}
             className={`relative flex h-8 items-center overflow-hidden rounded-full px-3.5 text-[13px] font-medium transition-colors duration-200 ${
-              filter === item.id ? 'font-semibold text-black' : 'bg-white/[0.08] text-white hover:bg-white/[0.14]'
+              filter === item.id ? 'font-semibold text-canvas' : 'bg-ink/[0.08] text-ink hover:bg-ink/[0.14]'
             }`}
           >
             {filter === item.id && (
               <motion.span
                 layoutId="filter-tab-pill"
-                className="absolute inset-0 rounded-full bg-white"
+                className="absolute inset-0 rounded-full bg-ink"
                 transition={SPRING_SNAPPY}
               />
             )}
@@ -109,7 +109,7 @@ export default function HomePage() {
       {loading && (
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 2xl:grid-cols-3">
           {Array.from({ length: 6 }).map((_, index) => (
-            <div key={index} className="h-[76px] animate-pulse rounded-lg bg-white/[0.04]" />
+            <div key={index} className="h-[76px] animate-pulse rounded-lg bg-ink/[0.04]" />
           ))}
         </div>
       )}

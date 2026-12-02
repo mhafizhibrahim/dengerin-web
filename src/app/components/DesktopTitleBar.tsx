@@ -12,7 +12,7 @@ function loadWindowApi(): Promise<WindowApi> {
 }
 
 const controlClass =
-  'relative flex h-7 w-8 items-center justify-center rounded-md text-white/70 transition-colors duration-200 hover:bg-white/[0.08] hover:text-white'
+  'relative flex h-7 w-8 items-center justify-center rounded-md text-ink/70 transition-colors duration-200 hover:bg-ink/[0.08] hover:text-ink'
 
 export default function DesktopTitleBar() {
   const [maximized, setMaximized] = useState(false)
@@ -69,9 +69,9 @@ export default function DesktopTitleBar() {
   return (
     <header
       data-tauri-drag-region
-      className="flex h-8 shrink-0 select-none items-center justify-between bg-[#0B0B0B] px-3"
+      className="flex h-8 shrink-0 select-none items-center justify-between bg-canvas px-3"
     >
-      <div className="flex items-center gap-2 text-white/80" data-tauri-drag-region="false">
+      <div className="flex items-center gap-2 text-ink/80" data-tauri-drag-region="false">
         <SonivLogo size={15} className="text-accent" />
         <span className="text-[11px] font-semibold tracking-[0.02em]">soniv</span>
       </div>

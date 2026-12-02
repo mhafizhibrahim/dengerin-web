@@ -190,7 +190,7 @@ export default function ConnectReceiverPage() {
   const progress = activeDuration > 0 ? Math.max(0, Math.min(100, (shownTime / activeDuration) * 100)) : 0
 
   return (
-    <div className="min-h-dvh bg-black px-5 pb-12 pt-8 text-white">
+    <div className="min-h-dvh bg-canvas px-5 pb-12 pt-8 text-ink">
       <audio
         ref={audioRef}
         preload="auto"
@@ -200,7 +200,7 @@ export default function ConnectReceiverPage() {
       />
       <div className="mx-auto w-full max-w-md">
         <header className="flex items-center gap-3">
-          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#121212] text-accent">
+          <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-canvas text-accent">
             <SonivLogo size={26} />
           </span>
           <div className="min-w-0">
@@ -210,7 +210,7 @@ export default function ConnectReceiverPage() {
         </header>
 
         {!code && (
-          <section className="mt-8 rounded-3xl bg-[#121212] p-6">
+          <section className="mt-8 rounded-3xl bg-canvas p-6">
             <p className="soniv-text-body text-secondary">
               Masukkan kode enam angka yang tampil di panel Sambung Perangkat pada komputer.
             </p>
@@ -224,7 +224,7 @@ export default function ConnectReceiverPage() {
                 pattern="[0-9]*"
                 placeholder="000000"
                 aria-label="Kode sambung enam angka"
-                className="mt-2 h-14 w-full rounded-2xl bg-[#222222] px-5 text-center text-2xl font-extrabold tracking-[0.24em] text-white placeholder:text-[#727272] focus:outline-none"
+                className="mt-2 h-14 w-full rounded-2xl bg-[#222222] px-5 text-center text-2xl font-extrabold tracking-[0.24em] text-ink placeholder:text-[#727272] focus:outline-none"
               />
             </label>
             <button
@@ -240,12 +240,12 @@ export default function ConnectReceiverPage() {
 
         {code && (
           <>
-            <section className="mt-8 rounded-3xl bg-[#121212] p-6">
+            <section className="mt-8 rounded-3xl bg-canvas p-6">
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <div className="flex items-center gap-2">
                     <span className={`h-2 w-2 shrink-0 rounded-full ${connected ? 'bg-accent' : 'bg-[#727272]'}`} />
-                    <p className="text-xs font-bold text-white">
+                    <p className="text-xs font-bold text-ink">
                       {connected ? `Terhubung ke ${session?.hostName || 'komputer'}` : 'Mencari ruang sambung'}
                     </p>
                   </div>
@@ -254,7 +254,7 @@ export default function ConnectReceiverPage() {
                 <button
                   type="button"
                   onClick={disconnect}
-                  className="shrink-0 rounded-full bg-[#222222] px-3 py-2 text-[11px] font-bold text-secondary transition-colors duration-200 hover:bg-[#2A2A2A] hover:text-white"
+                  className="shrink-0 rounded-full bg-[#222222] px-3 py-2 text-[11px] font-bold text-secondary transition-colors duration-200 hover:bg-[#2A2A2A] hover:text-ink"
                 >
                   Putuskan
                 </button>
@@ -269,7 +269,7 @@ export default function ConnectReceiverPage() {
                   }`}
                 >
                   <ConnectDeviceIcon className={`h-5 w-5 ${session?.outputTarget === 'host' ? 'text-accent' : 'text-secondary'}`} />
-                  <span className="text-xs font-bold text-white">Suara di komputer</span>
+                  <span className="text-xs font-bold text-ink">Suara di komputer</span>
                   <span className="text-[11px] leading-relaxed text-secondary">Ponsel jadi remot.</span>
                 </button>
                 <button
@@ -280,13 +280,13 @@ export default function ConnectReceiverPage() {
                   }`}
                 >
                   <PhoneSpeakerIcon className={`h-5 w-5 ${session?.outputTarget === 'phone' ? 'text-accent' : 'text-secondary'}`} />
-                  <span className="text-xs font-bold text-white">Suara di ponsel</span>
+                  <span className="text-xs font-bold text-ink">Suara di ponsel</span>
                   <span className="text-[11px] leading-relaxed text-secondary">Speaker ponsel aktif.</span>
                 </button>
               </div>
             </section>
 
-            <section className="mt-3 rounded-3xl bg-[#121212] p-6">
+            <section className="mt-3 rounded-3xl bg-canvas p-6">
               {track ? (
                 <>
                   <div className="flex items-center gap-4">
@@ -340,7 +340,7 @@ export default function ConnectReceiverPage() {
                       type="button"
                       aria-label="Lagu sebelumnya"
                       onClick={() => command('prev')}
-                      className="flex h-11 w-11 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:bg-white/10 hover:text-white"
+                      className="flex h-11 w-11 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:bg-white/10 hover:text-ink"
                     >
                       <PrevIcon className="h-5 w-5" />
                     </button>
@@ -356,7 +356,7 @@ export default function ConnectReceiverPage() {
                       type="button"
                       aria-label="Lagu berikutnya"
                       onClick={() => command('next')}
-                      className="flex h-11 w-11 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:bg-white/10 hover:text-white"
+                      className="flex h-11 w-11 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:bg-white/10 hover:text-ink"
                     >
                       <NextIcon className="h-5 w-5" />
                     </button>

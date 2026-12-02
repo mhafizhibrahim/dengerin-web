@@ -4,23 +4,26 @@ import { useDesktopUpdate } from '../hooks/useDesktopUpdate'
 import { isDesktopApp } from '../lib/api'
 import { openExternalUrl } from '../lib/external'
 import { qualityDetails } from '../lib/format'
-import type { SettingsModalTab } from '../lib/modalEvents'
+import { openShortcutGuide, type SettingsModalTab } from '../lib/modalEvents'
 import { usePlayerStore, type CollectionBackup } from '../store/playerStore'
 import {
   CheckIcon,
   DownloadIcon,
   ImportIcon,
   InfoIcon,
+  KeyboardIcon,
   LibraryIcon,
   LyricsIcon,
   MoonIcon,
   MusicNoteIcon,
   SettingsIcon,
+  SunIcon,
   TrashIcon,
 } from './AppIcons'
 import { CrossfadeControl, EqualizerControl, SleepTimerControl } from './AudioControls'
 import DiscordModal, { type DiscordModalTab } from './DiscordModal'
 import FloatingLyricsSettings from './FloatingLyricsSettings'
+import ThemeSelector from './ThemeSelector'
 
 const LYRICS_TAB: DiscordModalTab<SettingsModalTab> = {
   id: 'lyrics',
@@ -30,6 +33,7 @@ const LYRICS_TAB: DiscordModalTab<SettingsModalTab> = {
 
 const TABS: ReadonlyArray<DiscordModalTab<SettingsModalTab>> = [
   { id: 'audio', label: 'Audio & Kualitas', icon: <SettingsIcon className="h-4 w-4" /> },
+  { id: 'appearance', label: 'Tampilan', icon: <SunIcon className="h-4 w-4" /> },
   { id: 'equalizer', label: 'Equalizer', icon: <MusicNoteIcon className="h-4 w-4" /> },
   { id: 'timer', label: 'Timer Tidur', icon: <MoonIcon className="h-4 w-4" /> },
   LYRICS_TAB,
@@ -157,9 +161,9 @@ export default function SettingsModal({ open, onClose, initialTab = 'audio' }: S
 
           <CrossfadeControl />
 
-          <div className="flex items-start justify-between gap-5 rounded-xl bg-white/[0.04] p-3">
+          <div className="flex items-start justify-between gap-5 rounded-xl bg-elevated p-3">
             <div className="min-w-0">
-              <p className="text-xs font-bold text-white">Pre-resolve Lagu Berikutnya</p>
+              <p className="text-xs font-bold text-ink">Pre-resolve Lagu Berikutnya</p>
               <p className="mt-1 text-[11px] leading-relaxed text-secondary">
                 Siapkan tautan audio lagu berikutnya 15 detik sebelum selesai, tanpa mengunduh audio lebih awal.
               </p>
@@ -175,12 +179,43 @@ export default function SettingsModal({ open, onClose, initialTab = 'audio' }: S
               }`}
             >
               <span
-                className={`h-5 w-5 rounded-full bg-white transition-transform duration-200 ease-soft ${
+                className={`h-5 w-5 rounded-full bg-ink transition-transform duration-200 ease-soft ${
                   preResolve ? 'translate-x-5' : 'translate-x-0'
                 }`}
               />
             </button>
           </div>
+        </div>
+      )}
+
+      {tab === 'appearance' && (
+        <div className="space-y-5">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted">Tampilan</p>
+            <h3 className="mt-2 text-2xl font-extrabold tracking-[-0.04em] text-ink">Warna &amp; Permukaan</h3>
+            <p className="mt-2 text-sm leading-relaxed text-secondary">
+              Pilih suasana antarmuka. Warna aksen tetap mengikuti sampul lagu yang sedang diputar.
+            </p>
+          </div>
+
+          <ThemeSelector />
+
+          <button
+            type="button"
+            onClick={openShortcutGuide}
+            className="flex w-full items-center justify-between gap-3 rounded-2xl bg-panel px-4 py-3 text-left transition-colors duration-200 hover:bg-elevated"
+          >
+            <span className="flex items-center gap-3">
+              <span className="flex h-9 w-9 items-center justify-center rounded-full bg-accent/15 text-accent">
+                <KeyboardIcon className="h-4 w-4" />
+              </span>
+              <span>
+                <span className="block text-sm font-bold text-ink">Daftar Pintasan</span>
+                <span className="mt-0.5 block text-[11px] text-secondary">Ctrl + / untuk membuka kapan saja</span>
+              </span>
+            </span>
+            <span className="rounded-full bg-elevated px-2 py-1 text-[10px] font-bold text-secondary">?</span>
+          </button>
         </div>
       )}
 
@@ -233,7 +268,7 @@ export default function SettingsModal({ open, onClose, initialTab = 'audio' }: S
             </p>
           </div>
 
-          <div className="rounded-xl bg-white/[0.04] p-4">
+          <div className="rounded-xl bg-elevated p-4">
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div>
                 <h4 className="text-sm font-bold text-ink">Versi Desktop</h4>
@@ -267,7 +302,7 @@ export default function SettingsModal({ open, onClose, initialTab = 'audio' }: S
             </button>
           </div>
 
-          <div className="flex items-start justify-between gap-4 rounded-xl bg-white/[0.04] p-4">
+          <div className="flex items-start justify-between gap-4 rounded-xl bg-elevated p-4">
             <div>
               <h4 className="text-sm font-bold text-ink">Discord Rich Presence</h4>
               <p className="mt-1 text-[11px] leading-relaxed text-secondary">
@@ -285,7 +320,7 @@ export default function SettingsModal({ open, onClose, initialTab = 'audio' }: S
               }`}
             >
               <span
-                className={`h-5 w-5 rounded-full bg-white transition-transform duration-200 ease-soft ${
+                className={`h-5 w-5 rounded-full bg-ink transition-transform duration-200 ease-soft ${
                   discordRpcEnabled ? 'translate-x-5' : 'translate-x-0'
                 }`}
               />
@@ -308,7 +343,7 @@ export default function SettingsModal({ open, onClose, initialTab = 'audio' }: S
             </p>
           </div>
 
-          <div className="rounded-xl bg-white/[0.04] p-4">
+          <div className="rounded-xl bg-elevated p-4">
             <h4 className="text-sm font-bold text-ink">Cadangkan Koleksi</h4>
             <p className="mt-2 text-[11px] leading-relaxed text-secondary">
               Simpan Lagu Disukai, playlist lokal dan impor, riwayat, serta artis yang diikuti dalam satu berkas JSON.
@@ -345,7 +380,7 @@ export default function SettingsModal({ open, onClose, initialTab = 'audio' }: S
             {message && <p className="mt-3 text-xs font-semibold text-accent">{message}</p>}
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-white/[0.04] p-4">
+          <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl bg-elevated p-4">
             <div>
               <h4 className="text-sm font-bold text-ink">Riwayat Lokal</h4>
               <p className="mt-1 text-[11px] text-secondary">{historyCount} lagu tersimpan di perangkat ini.</p>

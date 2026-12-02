@@ -5,10 +5,12 @@ import { useDesktopUpdate } from '../hooks/useDesktopUpdate'
 import { isDesktopApp } from '../lib/api'
 import { openExternalUrl } from '../lib/external'
 import { qualityDetails } from '../lib/format'
+import { openShortcutGuide } from '../lib/modalEvents'
 import { usePlayerStore, type CollectionBackup } from '../store/playerStore'
-import { CheckIcon, DownloadIcon, ImportIcon, InfoIcon, TrashIcon } from '../components/AppIcons'
+import { CheckIcon, DownloadIcon, ImportIcon, InfoIcon, KeyboardIcon, TrashIcon } from '../components/AppIcons'
 import AudioControls from '../components/AudioControls'
 import FloatingLyricsSettings from '../components/FloatingLyricsSettings'
+import ThemeSelector from '../components/ThemeSelector'
 
 const OPTIONS: Array<{ id: AudioQuality; title: string; extra: string }> = [
   { id: 'standard', title: 'Standar Stabil (~3–4 MB/lagu)', extra: 'Jernih dan aman untuk koneksi stabil.' },
@@ -113,6 +115,32 @@ export default function SettingsPage() {
         </div>
       </section>
 
+      <section id="tampilan" className="mt-7 scroll-mt-24">
+        <h2 className="soniv-text-section">Tampilan</h2>
+        <p className="mt-1 text-sm text-secondary">
+          Pilih suasana antarmuka. Warna aksen dan latar mesh mengikuti sampul lagu aktif.
+        </p>
+        <div className="mt-4">
+          <ThemeSelector />
+        </div>
+        <button
+          type="button"
+          onClick={openShortcutGuide}
+          className="mt-3 flex w-full items-center justify-between gap-3 rounded-2xl bg-panel px-4 py-3 text-left transition-colors duration-200 hover:bg-elevated"
+        >
+          <span className="flex items-center gap-3">
+            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-accent-dim text-accent">
+              <KeyboardIcon className="h-4 w-4" />
+            </span>
+            <span>
+              <span className="block text-sm font-bold">Daftar Pintasan</span>
+              <span className="mt-0.5 block text-[11px] text-secondary">Ctrl + / atau tombol ? di pengaturan</span>
+            </span>
+          </span>
+          <span className="rounded-full bg-elevated px-2.5 py-1 text-[11px] font-bold text-secondary">?</span>
+        </button>
+      </section>
+
       <section id="audio" className="mt-7 scroll-mt-24">
         <h2 className="soniv-text-section">Audio Lanjutan</h2>
         <p className="mt-1 text-sm text-secondary">Crossfade, equalizer, dan timer tidur mengikuti pemutar desktop.</p>
@@ -164,7 +192,7 @@ export default function SettingsPage() {
           </div>
         </div>
 
-        <div className="mt-4 flex items-start justify-between gap-5 rounded-xl bg-white/[0.04] p-4">
+        <div className="mt-4 flex items-start justify-between gap-5 rounded-xl bg-elevated p-4">
           <div>
             <h3 className="text-sm font-bold">Discord Rich Presence</h3>
             <p className="mt-1 text-[11px] leading-relaxed text-secondary">
@@ -182,7 +210,7 @@ export default function SettingsPage() {
             }`}
           >
             <span
-              className={`h-5 w-5 rounded-full bg-white transition-transform duration-200 ease-soft ${
+              className={`h-5 w-5 rounded-full bg-ink transition-transform duration-200 ease-soft ${
                 discordRpcEnabled ? 'translate-x-5' : 'translate-x-0'
               }`}
             />
@@ -209,7 +237,7 @@ export default function SettingsPage() {
             }`}
           >
             <span
-              className={`h-5 w-5 rounded-full bg-white transition-transform duration-200 ease-soft ${
+              className={`h-5 w-5 rounded-full bg-ink transition-transform duration-200 ease-soft ${
                 preResolve ? 'translate-x-5' : 'translate-x-0'
               }`}
             />

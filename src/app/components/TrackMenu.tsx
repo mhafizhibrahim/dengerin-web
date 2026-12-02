@@ -106,7 +106,7 @@ export default function TrackMenu({ track, label }: TrackMenuProps) {
           role="menu"
           data-overlay="true"
           onClick={(event) => event.stopPropagation()}
-          className="absolute right-0 top-9 z-40 w-60 rounded-xl bg-[#282828] p-2 shadow-[0_18px_48px_rgba(0,0,0,0.7)]"
+          className="absolute right-0 top-9 z-40 w-60 rounded-xl bg-elevated-2 p-2 shadow-[0_18px_48px_rgba(0,0,0,0.7)]"
         >
           {view === 'root' ? (
             <>

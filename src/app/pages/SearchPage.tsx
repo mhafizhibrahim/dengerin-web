@@ -274,7 +274,7 @@ function SongRows({ tracks }: { tracks: ApiTrack[] }) {
         const active = currentTrack?.id === track.id
         const isLiked = liked.some((item) => item.id === track.id)
         return (
-          <div key={track.id} className="group flex items-center gap-3 rounded-lg p-2 transition-colors duration-200 hover:bg-white/[0.07]">
+          <div key={track.id} className="group flex items-center gap-3 rounded-lg p-2 transition-colors duration-200 hover:bg-ink/[0.07]">
             <button
               type="button"
               aria-label={`Putar ${track.title}`}
@@ -473,7 +473,7 @@ export default function SearchPage() {
                       type="button"
                       onClick={() => removeRecent(item)}
                       aria-label={`Hapus ${item} dari riwayat`}
-                      className="flex h-6 w-6 items-center justify-center rounded-full bg-white/[0.06] transition-colors duration-200 hover:bg-white/[0.12]"
+                      className="flex h-6 w-6 items-center justify-center rounded-full bg-ink/[0.06] transition-colors duration-200 hover:bg-ink/[0.12]"
                     >
                       <CloseIcon className="h-3.5 w-3.5" />
                     </button>
@@ -484,7 +484,7 @@ export default function SearchPage() {
           )}
 
           <section className={recent.length ? 'mt-8' : ''}>
-            <h2 className="mb-4 text-2xl font-bold tracking-[-0.02em] text-white">Jelajahi Semua</h2>
+            <h2 className="mb-4 text-2xl font-bold tracking-[-0.02em] text-ink">Jelajahi Semua</h2>
             <motion.div variants={staggerContainer} initial="hidden" animate="show" className="grid grid-cols-2 gap-5 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5">
               {browseCategories.map((category, index) => (
                 <CategoryCard
@@ -522,8 +522,8 @@ export default function SearchPage() {
 
           {loading && (
             <div className="grid grid-cols-2 gap-3 max-xl:grid-cols-1">
-              <div className="h-64 animate-pulse rounded-xl bg-white/[0.04]" />
-              <div className="h-64 animate-pulse rounded-xl bg-white/[0.04]" />
+              <div className="h-64 animate-pulse rounded-xl bg-ink/[0.04]" />
+              <div className="h-64 animate-pulse rounded-xl bg-ink/[0.04]" />
             </div>
           )}
           {!loading && error && <p className="text-sm text-secondary">{error}</p>}

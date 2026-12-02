@@ -460,6 +460,24 @@ export function MoonIcon({ className }: IconProps) {
   )
 }
 
+export function SunIcon({ className }: IconProps) {
+  return (
+    <Stroke className={className}>
+      <circle cx="12" cy="12" r="4.2" />
+      <path d="M12 2.8v2.2M12 19v2.2M4.5 4.5l1.6 1.6M17.9 17.9l1.6 1.6M2.8 12H5M19 12h2.2M4.5 19.5l1.6-1.6M17.9 6.1l1.6-1.6" />
+    </Stroke>
+  )
+}
+
+export function KeyboardIcon({ className }: IconProps) {
+  return (
+    <Stroke className={className}>
+      <rect x="2.8" y="6" width="18.4" height="12" rx="2.4" />
+      <path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M6.5 13.4h.01M10 13.4h.01M13.5 13.4h.01M17 13.4h.01M8.4 16h7.2" />
+    </Stroke>
+  )
+}
+
 export function ClockIcon({ className }: IconProps) {
   return (
     <Stroke className={className}>

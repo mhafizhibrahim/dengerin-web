@@ -4,7 +4,14 @@ import { Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { useDesktopLayout } from './hooks/useDesktopLayout'
 import { useDesktopShortcuts } from './hooks/useDesktopShortcuts'
 import { useArtworkColor } from './lib/color'
-import { onOpenDownloadApkModal, onOpenSettingsModal, type SettingsModalTab } from './lib/modalEvents'
+import {
+  onOpenDownloadApkModal,
+  onOpenQuickSearch,
+  onOpenSettingsModal,
+  onOpenShortcutGuide,
+  onOpenStats,
+  type SettingsModalTab,
+} from './lib/modalEvents'
 import { pageVariants, panelVariants } from './lib/motion'
 import AudioBridge from './player/AudioBridge'
 import LyricsOverlayBridge from './player/LyricsOverlayBridge'
@@ -13,10 +20,14 @@ import BackendStatusBanner from './components/BackendStatusBanner'
 import ContextMenuLayer from './components/ContextMenu'
 import DesktopTitleBar from './components/DesktopTitleBar'
 import DownloadApkModal from './components/DownloadApkModal'
+import MeshBackdrop from './components/MeshBackdrop'
 import PlayerBar from './components/PlayerBar'
+import QuickSearchModal from './components/QuickSearchModal'
 import RightPanel from './components/RightPanel'
 import SettingsModal from './components/SettingsModal'
+import ShortcutGuideModal from './components/ShortcutGuideModal'
 import Sidebar from './components/Sidebar'
+import StatsModal from './components/StatsModal'
 import TopBar from './components/TopBar'
 import ArtistPage from './pages/ArtistPage'
 import CategoryPage from './pages/CategoryPage'
@@ -26,19 +37,29 @@ import LyricsPage from './pages/LyricsPage'
 import SearchPage from './pages/SearchPage'
 import SettingsPage from './pages/SettingsPage'
 import YtmPlaylistPage from './pages/YtmPlaylistPage'
+import { useArtworkTheme } from './utils/artworkTheme'
 import './app.css'
 
 export default function AppPlayer() {
   const navigate = useNavigate()
   const location = useLocation()
   const panelOpen = usePlayerStore((state) => state.panelOpen)
+  const theme = usePlayerStore((state) => state.theme)
   const track = usePlayerStore(selectCurrentTrack)
   const gradient = useArtworkColor(track?.coverUrl || track?.thumbnail, track?.videoId)
+  const themeStyle = useArtworkTheme(track)
   const [downloadModalOpen, setDownloadModalOpen] = useState(false)
   const [settingsModalOpen, setSettingsModalOpen] = useState(false)
   const [settingsTab, setSettingsTab] = useState<SettingsModalTab>('audio')
+  const [quickSearchOpen, setQuickSearchOpen] = useState(false)
+  const [shortcutGuideOpen, setShortcutGuideOpen] = useState(false)
+  const [statsOpen, setStatsOpen] = useState(false)
   const layout = useDesktopLayout()
   useDesktopShortcuts()
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme
+  }, [theme])
 
   useEffect(() => {
     const root = document.documentElement
@@ -76,9 +97,27 @@ export default function AppPlayer() {
       setSettingsTab(tab)
       setSettingsModalOpen(true)
     })
+    const stopQuickSearch = onOpenQuickSearch(() => {
+      setShortcutGuideOpen(false)
+      setStatsOpen(false)
+      setQuickSearchOpen(true)
+    })
+    const stopShortcutGuide = onOpenShortcutGuide(() => {
+      setQuickSearchOpen(false)
+      setStatsOpen(false)
+      setShortcutGuideOpen(true)
+    })
+    const stopStats = onOpenStats(() => {
+      setQuickSearchOpen(false)
+      setShortcutGuideOpen(false)
+      setStatsOpen(true)
+    })
     return () => {
       stopDownload()
       stopSettings()
+      stopQuickSearch()
+      stopShortcutGuide()
+      stopStats()
     }
   }, [])
 
@@ -113,7 +152,14 @@ export default function AppPlayer() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div data-soniv-shell className="fixed inset-0 h-dvh w-screen select-none flex flex-col overflow-clip bg-black">
+      <div
+        data-soniv-shell
+        style={theme === 'frosted' ? themeStyle : undefined}
+        className={`fixed inset-0 h-dvh w-screen select-none flex flex-col overflow-clip transition-colors duration-300 ${
+          theme === 'frosted' ? 'bg-[rgba(11,13,12,0.72)] backdrop-blur-2xl' : 'bg-canvas'
+        }`}
+      >
+        {theme === 'frosted' && <MeshBackdrop className="-z-10 opacity-40" />}
         <AudioBridge />
         <LyricsOverlayBridge />
         <ContextMenuLayer />
@@ -124,7 +170,11 @@ export default function AppPlayer() {
         <div className="flex min-h-0 flex-1 gap-2 overflow-clip px-2">
           <Sidebar compact={layout.compactSidebar} />
 
-          <main className="soniv-scroll relative min-w-0 flex-1 overflow-y-auto rounded-lg bg-[#121212]">
+          <main
+            className={`soniv-scroll relative min-w-0 flex-1 overflow-y-auto rounded-lg ${
+              theme === 'frosted' ? 'bg-canvas/60 backdrop-blur-xl' : 'bg-canvas'
+            }`}
+          >
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-0 top-0 h-72 opacity-25 transition-colors duration-700"
@@ -194,6 +244,9 @@ export default function AppPlayer() {
           initialTab={settingsTab}
           onClose={() => setSettingsModalOpen(false)}
         />
+        <QuickSearchModal open={quickSearchOpen} onClose={() => setQuickSearchOpen(false)} />
+        <ShortcutGuideModal open={shortcutGuideOpen} onClose={() => setShortcutGuideOpen(false)} />
+        <StatsModal open={statsOpen} onClose={() => setStatsOpen(false)} />
       </div>
     </MotionConfig>
   )

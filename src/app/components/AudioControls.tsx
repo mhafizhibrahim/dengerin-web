@@ -68,7 +68,7 @@ function Switch({
       }`}
     >
       <span
-        className={`h-5 w-5 rounded-full bg-white transition-transform duration-200 ease-soft ${
+        className={`h-5 w-5 rounded-full bg-ink transition-transform duration-200 ease-soft ${
           checked ? 'translate-x-5' : 'translate-x-0'
         }`}
       />
@@ -83,10 +83,10 @@ export function CrossfadeControl() {
   const setSeconds = usePlayerStore((state) => state.setCrossfade)
 
   return (
-    <div className="rounded-xl bg-white/[0.04] p-3">
+    <div className="rounded-xl bg-elevated p-3">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs font-bold text-white">Crossfade</p>
+          <p className="text-xs font-bold text-ink">Crossfade</p>
           <p className="mt-1 text-[11px] leading-relaxed text-secondary">Lagu berikutnya masuk sebelum lagu ini selesai.</p>
         </div>
         <Switch
@@ -126,10 +126,10 @@ export function EqualizerControl() {
   const setBand = usePlayerStore((state) => state.setEqBand)
 
   return (
-    <div className="rounded-xl bg-white/[0.04] p-3">
+    <div className="rounded-xl bg-elevated p-3">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs font-bold text-white">Equalizer 5 Band</p>
+          <p className="text-xs font-bold text-ink">Equalizer 5 Band</p>
           <p className="mt-1 text-[11px] leading-relaxed text-secondary">Sesuaikan bass sampai treble, −12 dB sampai +12 dB.</p>
         </div>
         <Switch checked={enabled} label="Aktifkan equalizer" onChange={setEnabled} />
@@ -190,17 +190,17 @@ export function SleepTimerControl() {
       : 'Putar terus sampai timer dimatikan.'
 
   return (
-    <div id="timer" className="scroll-mt-24 rounded-xl bg-white/[0.04] p-3">
+    <div id="timer" className="scroll-mt-24 rounded-xl bg-elevated p-3">
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="text-xs font-bold text-white">Timer Tidur</p>
+          <p className="text-xs font-bold text-ink">Timer Tidur</p>
           <p className="mt-1 text-[11px] leading-relaxed text-secondary">{detail}</p>
         </div>
         {mode !== 'off' && (
           <button
             type="button"
             onClick={clearSleepTimer}
-            className="shrink-0 rounded-full bg-white/10 px-2.5 py-1 text-[10px] font-bold text-secondary transition-colors duration-200 hover:bg-white/20 hover:text-ink"
+            className="shrink-0 rounded-full bg-ink/10 px-2.5 py-1 text-[10px] font-bold text-secondary transition-colors duration-200 hover:bg-ink/20 hover:text-ink"
           >
             Hentikan
           </button>

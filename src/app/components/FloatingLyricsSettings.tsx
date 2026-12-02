@@ -39,7 +39,7 @@ function Toggle({
       }`}
     >
       <span
-        className={`h-5 w-5 rounded-full bg-white transition-transform duration-200 ease-soft ${
+        className={`h-5 w-5 rounded-full bg-ink transition-transform duration-200 ease-soft ${
           checked ? 'translate-x-5' : 'translate-x-0'
         }`}
       />
@@ -60,7 +60,7 @@ export default function FloatingLyricsSettings() {
 
   return (
     <div className="space-y-4">
-      <div className="rounded-xl bg-white/[0.04] p-4">
+      <div className="rounded-xl bg-elevated p-4">
         <h4 className="text-sm font-bold text-ink">Warna teks lirik</h4>
         <p className="mt-1 text-[11px] leading-relaxed text-secondary">
           Pilih warna yang tetap terbaca di atas game atau wallpaper apa pun.
@@ -99,7 +99,7 @@ export default function FloatingLyricsSettings() {
         </div>
       </div>
 
-      <div className="rounded-xl bg-white/[0.04] p-4">
+      <div className="rounded-xl bg-elevated p-4">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h4 className="text-sm font-bold text-ink">Latar transparan</h4>
@@ -124,7 +124,7 @@ export default function FloatingLyricsSettings() {
         />
       </div>
 
-      <div className="rounded-xl bg-white/[0.04] p-4">
+      <div className="rounded-xl bg-elevated p-4">
         <h4 className="text-sm font-bold text-ink">Ukuran teks</h4>
         <div className="mt-3 grid grid-cols-4 gap-2">
           {FONT_ORDER.map((id) => {
@@ -154,7 +154,7 @@ export default function FloatingLyricsSettings() {
         </div>
       </div>
 
-      <div className="flex items-start justify-between gap-5 rounded-xl bg-white/[0.04] p-4">
+      <div className="flex items-start justify-between gap-5 rounded-xl bg-elevated p-4">
         <div className="min-w-0">
           <h4 className="text-sm font-bold text-ink">Info lagu permanen</h4>
           <p className="mt-1 text-[11px] leading-relaxed text-secondary">
@@ -168,7 +168,7 @@ export default function FloatingLyricsSettings() {
         />
       </div>
 
-      <div className="flex items-start justify-between gap-5 rounded-xl bg-white/[0.04] p-4">
+      <div className="flex items-start justify-between gap-5 rounded-xl bg-elevated p-4">
         <div className="min-w-0">
           <h4 className="text-sm font-bold text-ink">Mode kunci klik tembus</h4>
           <p className="mt-1 text-[11px] leading-relaxed text-secondary">
@@ -182,7 +182,7 @@ export default function FloatingLyricsSettings() {
         />
       </div>
 
-      <div className="rounded-xl bg-white/[0.04] p-4">
+      <div className="rounded-xl bg-elevated p-4">
         <h4 className="text-sm font-bold text-ink">Pintasan global</h4>
         <p className="mt-1 text-[11px] leading-relaxed text-secondary">
           Bekerja saat soniv berada di system tray atau saat aplikasi lain sedang aktif.

@@ -4,6 +4,7 @@ import {
   type AudioQuality,
 } from '../../../shared/types'
 import { isOffline, streamPath } from '../lib/api'
+import { openQuickSearch, openShortcutGuide } from '../lib/modalEvents'
 import { isPlayableId, trackNeedsResolve } from '../lib/spotify'
 import { selectCurrentTrack, usePlayerStore } from '../store/playerStore'
 import { installMediaActions, removeMediaActions, syncMediaMetadata, syncMediaPosition, syncMediaState } from './mediaSession'
@@ -938,7 +939,12 @@ class AudioEngine {
       const key = event.key.toLowerCase()
       if ((event.ctrlKey || event.metaKey) && key === 'k') {
         event.preventDefault()
-        document.getElementById('soniv-search')?.focus()
+        openQuickSearch()
+        return
+      }
+      if ((event.ctrlKey || event.metaKey) && key === '/') {
+        event.preventDefault()
+        openShortcutGuide()
         return
       }
       const target = event.target as HTMLElement | null

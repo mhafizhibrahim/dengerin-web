@@ -67,9 +67,9 @@ export default function DiscordModal<T extends string>({
             exit={{ opacity: 0, scale: 0.96 }}
             transition={SPRING_PANEL}
             onClick={(event) => event.stopPropagation()}
-            className="w-[min(920px,92vw)] h-[min(640px,85vh)] rounded-2xl bg-[#181818] shadow-[0_24px_64px_rgba(0,0,0,0.75)] overflow-hidden flex"
+            className="w-[min(920px,92vw)] h-[min(640px,85vh)] rounded-2xl bg-panel shadow-[0_24px_64px_rgba(0,0,0,0.75)] overflow-hidden flex"
           >
-            <aside className="w-[220px] shrink-0 bg-[#121212] p-3 flex flex-col gap-1">
+            <aside className="w-[220px] shrink-0 bg-canvas p-3 flex flex-col gap-1">
               <p className="px-3 pb-3 pt-2 text-[10px] font-bold uppercase tracking-[0.18em] text-muted">
                 {title}
               </p>
@@ -82,7 +82,7 @@ export default function DiscordModal<T extends string>({
                     onClick={() => onTabChange(tab.id)}
                     aria-current={active ? 'page' : undefined}
                     className={`relative flex items-center gap-3 rounded-lg px-3 py-2.5 text-left text-[13px] font-semibold transition-colors duration-200 ${
-                      active ? 'text-ink' : 'text-secondary hover:bg-white/[0.05] hover:text-ink'
+                      active ? 'text-ink' : 'text-secondary hover:bg-elevated hover:text-ink'
                     }`}
                   >
                     {active && (
@@ -99,7 +99,7 @@ export default function DiscordModal<T extends string>({
               })}
             </aside>
 
-            <div className="flex-1 min-w-0 flex flex-col bg-[#181818]">
+            <div className="flex-1 min-w-0 flex flex-col bg-panel">
               <header className="flex h-16 shrink-0 items-center justify-between gap-4 px-6">
                 <h2 id={titleId} className="truncate text-base font-extrabold tracking-[-0.02em] text-ink">
                   {activeLabel}

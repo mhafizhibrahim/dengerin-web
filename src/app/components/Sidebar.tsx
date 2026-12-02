@@ -109,7 +109,7 @@ function PlaylistRow({ playlist }: { playlist: LocalPlaylist }) {
   return (
     <div {...handlers} className={`group relative rounded-lg transition-colors duration-200 ${active ? 'bg-accent/[0.12] shadow-[inset_0_0_0_1px_rgba(37,241,107,0.35)]' : ''}`}>
       <div
-        className="flex items-center gap-1 rounded-lg transition-colors duration-200 hover:bg-white/[0.07]"
+        className="flex items-center gap-1 rounded-lg transition-colors duration-200 hover:bg-ink/[0.07]"
         onContextMenu={(event) => {
           const first = playlist.tracks[0]
           if (first) openTrackContextMenu(event, first, playlist.tracks, playlist.id)
@@ -157,8 +157,8 @@ function PlaylistRow({ playlist }: { playlist: LocalPlaylist }) {
           type="button"
           aria-label={`Opsi playlist ${playlist.name}`}
           onClick={() => setMenuOpen((value) => !value)}
-          className={`mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:bg-white/10 hover:text-ink ${
-            menuOpen ? 'bg-white/10 text-ink' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
+          className={`mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:bg-ink/10 hover:text-ink ${
+            menuOpen ? 'bg-ink/10 text-ink' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
           }`}
         >
           <MoreIcon className="h-4 w-4" />
@@ -170,32 +170,32 @@ function PlaylistRow({ playlist }: { playlist: LocalPlaylist }) {
         </span>
       )}
       {menuOpen && (
-        <div data-overlay="true" className="absolute right-1 top-9 z-30 w-48 rounded-xl bg-[#282828] p-2 shadow-[0_18px_44px_rgba(0,0,0,0.65)]">
+        <div data-overlay="true" className="absolute right-1 top-9 z-30 w-48 rounded-xl bg-elevated-2 p-2 shadow-[0_18px_44px_rgba(0,0,0,0.65)]">
           <button
             type="button"
             onClick={() => { setEditing(true); setMenuOpen(false) }}
-            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-secondary hover:bg-white/10 hover:text-ink"
+            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-secondary hover:bg-ink/10 hover:text-ink"
           >
             <PencilIcon className="h-4 w-4" /> Ubah nama
           </button>
           <button
             type="button"
             onClick={() => { togglePin(playlist.id); setMenuOpen(false) }}
-            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-secondary hover:bg-white/10 hover:text-ink"
+            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-secondary hover:bg-ink/10 hover:text-ink"
           >
             <PinIcon className="h-4 w-4" /> {playlist.pinned ? 'Lepaskan sematan' : 'Sematkan ke atas'}
           </button>
           <button
             type="button"
             onClick={() => { remove(playlist.id); setMenuOpen(false) }}
-            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-secondary hover:bg-white/10 hover:text-ink"
+            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-secondary hover:bg-ink/10 hover:text-ink"
           >
             <TrashIcon className="h-4 w-4" /> Hapus playlist
           </button>
           <button
             type="button"
             onClick={() => { navigate(playlistTarget(playlist)); setMenuOpen(false) }}
-            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-secondary hover:bg-white/10 hover:text-ink"
+            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-secondary hover:bg-ink/10 hover:text-ink"
           >
             <CheckIcon className="h-4 w-4" /> Buka playlist
           </button>
@@ -317,7 +317,7 @@ export default function Sidebar({ compact = false }: { compact?: boolean }) {
 
   if (collapsed) {
     return (
-      <aside className="flex w-[72px] shrink-0 flex-col items-center gap-2 rounded-lg bg-[#121212] py-3">
+      <aside className="flex w-[72px] shrink-0 flex-col items-center gap-2 rounded-lg bg-canvas py-3">
         {!compact && (
           <Tooltip label="Perluas koleksi" side="right">
             <button
@@ -363,14 +363,14 @@ export default function Sidebar({ compact = false }: { compact?: boolean }) {
 
   return (
     <>
-      <aside className={`flex shrink-0 flex-col rounded-lg bg-[#121212] ${wide ? 'w-[380px] xl:w-[420px]' : 'w-[280px] xl:w-[320px]'}`}>
+      <aside className={`flex shrink-0 flex-col rounded-lg bg-canvas ${wide ? 'w-[380px] xl:w-[420px]' : 'w-[280px] xl:w-[320px]'}`}>
         <header className="flex h-16 shrink-0 items-center gap-2 px-4">
           <Tooltip label="Buat playlist" side="bottom">
             <button
               type="button"
               aria-label="Buat playlist"
               onClick={() => setCreating(true)}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-white/[0.08] text-white transition-colors duration-200 hover:bg-white/[0.14]"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink/[0.08] text-ink transition-colors duration-200 hover:bg-ink/[0.14]"
             >
               <PlusIcon className="h-4 w-4" />
             </button>
@@ -381,7 +381,7 @@ export default function Sidebar({ compact = false }: { compact?: boolean }) {
               type="button"
               aria-label={wide ? 'Kecilkan koleksi' : 'Perbesar koleksi'}
               onClick={() => setWide((value) => !value)}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:bg-white/[0.08] hover:text-white"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:bg-ink/[0.08] hover:text-ink"
             >
               <MaximizeIcon className="h-4 w-4" />
             </button>
@@ -391,7 +391,7 @@ export default function Sidebar({ compact = false }: { compact?: boolean }) {
               type="button"
               aria-label="Ciutkan koleksi"
               onClick={() => setCollapsed(true)}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:bg-white/[0.08] hover:text-white"
+              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:bg-ink/[0.08] hover:text-ink"
             >
               <ChevronLeftIcon className="h-4 w-4" />
             </button>
@@ -406,13 +406,13 @@ export default function Sidebar({ compact = false }: { compact?: boolean }) {
                 type="button"
                 onClick={() => setFilter(item.id)}
                 className={`relative flex h-7 items-center overflow-hidden rounded-full px-3 text-[11px] font-bold transition-colors duration-200 ${
-                  filter === item.id ? 'text-black' : 'bg-white/[0.08] text-white hover:bg-white/[0.14]'
+                  filter === item.id ? 'text-canvas' : 'bg-ink/[0.08] text-ink hover:bg-ink/[0.14]'
                 }`}
               >
                 {filter === item.id && (
                   <motion.span
                     layoutId="sidebar-nav-pill"
-                    className="absolute inset-0 rounded-full bg-white"
+                    className="absolute inset-0 rounded-full bg-ink"
                     transition={SPRING_SNAPPY}
                   />
                 )}
@@ -421,7 +421,7 @@ export default function Sidebar({ compact = false }: { compact?: boolean }) {
             ))}
           </div>
 
-          <div className="mt-2 flex h-8 items-center gap-2 rounded-md bg-white/[0.06] px-3">
+          <div className="mt-2 flex h-8 items-center gap-2 rounded-md bg-ink/[0.06] px-3">
             <SearchIcon className="h-3.5 w-3.5 shrink-0 text-secondary" />
             <input
               value={query}
@@ -444,7 +444,7 @@ export default function Sidebar({ compact = false }: { compact?: boolean }) {
           <button
             type="button"
             onClick={() => { setCreating(true); setImportMode(true) }}
-            className="mt-2 flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11px] font-semibold text-secondary transition-colors duration-200 hover:bg-white/[0.06] hover:text-ink"
+            className="mt-2 flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11px] font-semibold text-secondary transition-colors duration-200 hover:bg-ink/[0.06] hover:text-ink"
           >
             <ImportIcon className="h-3.5 w-3.5 shrink-0" />
             Impor Playlist soniv
@@ -454,7 +454,7 @@ export default function Sidebar({ compact = false }: { compact?: boolean }) {
         <nav className="soniv-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-4">
           <Link
             to="/app/liked"
-            className="mb-1 flex items-center gap-3 rounded-lg p-2 transition-colors duration-200 hover:bg-white/[0.07]"
+            className="mb-1 flex items-center gap-3 rounded-lg p-2 transition-colors duration-200 hover:bg-ink/[0.07]"
           >
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-[#4A7BFF] to-[#9B5CFF] text-white">
               <HeartIcon className="h-5 w-5" filled />
@@ -472,7 +472,7 @@ export default function Sidebar({ compact = false }: { compact?: boolean }) {
                   key={track.id}
                   type="button"
                   onClick={() => usePlayerStore.getState().playTrack(track, liked)}
-                  className="flex w-full items-center gap-2.5 rounded-lg p-2 text-left hover:bg-white/[0.07]"
+                  className="flex w-full items-center gap-2.5 rounded-lg p-2 text-left hover:bg-ink/[0.07]"
                 >
                   <Cover src={track.thumbnail} alt="" className="h-9 w-9 rounded-md" logoClassName="h-4 w-4" />
                   <span className="min-w-0">
@@ -491,7 +491,7 @@ export default function Sidebar({ compact = false }: { compact?: boolean }) {
                   key={artist.id}
                   type="button"
                   onClick={() => navigate(`/app/artist/${artist.id}?name=${encodeURIComponent(artist.name)}`)}
-                  className="flex w-full items-center gap-2.5 rounded-lg p-2 text-left hover:bg-white/[0.07]"
+                  className="flex w-full items-center gap-2.5 rounded-lg p-2 text-left hover:bg-ink/[0.07]"
                 >
                   <Cover src={artist.thumbnail} alt="" className="h-9 w-9 rounded-full" logoClassName="h-4 w-4" />
                   <span className="truncate text-xs font-semibold">{artist.name}</span>
@@ -510,7 +510,7 @@ export default function Sidebar({ compact = false }: { compact?: boolean }) {
               <p className="px-2 pb-1 pt-5 text-[11px] font-bold uppercase tracking-[0.16em] text-muted">Riwayat Putar</p>
               <Link
                 to="/app/playlist/history"
-                className="flex items-center gap-3 rounded-lg p-2 transition-colors duration-200 hover:bg-white/[0.07]"
+                className="flex items-center gap-3 rounded-lg p-2 transition-colors duration-200 hover:bg-ink/[0.07]"
               >
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-elevated text-secondary">
                   <UserIcon className="h-5 w-5" />
@@ -528,7 +528,7 @@ export default function Sidebar({ compact = false }: { compact?: boolean }) {
       {creating && (
         <div data-overlay="true" className="fixed inset-0 z-[70] flex items-center justify-center bg-black/70 px-5" onMouseDown={closeModal}>
           <div
-            className="w-full max-w-md rounded-2xl bg-[#1F1F1F] p-6 shadow-[0_28px_70px_rgba(0,0,0,0.75)]"
+            className="w-full max-w-md rounded-2xl bg-panel p-6 shadow-[0_28px_70px_rgba(0,0,0,0.75)]"
             onMouseDown={(event) => event.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-3">
@@ -542,7 +542,7 @@ export default function Sidebar({ compact = false }: { compact?: boolean }) {
                 type="button"
                 onClick={closeModal}
                 aria-label="Tutup"
-                className="flex h-8 w-8 items-center justify-center rounded-full text-secondary hover:bg-white/10 hover:text-ink"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-secondary hover:bg-ink/10 hover:text-ink"
               >
                 <CloseIcon className="h-4 w-4" />
               </button>

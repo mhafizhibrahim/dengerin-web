@@ -103,7 +103,7 @@ export default function Tooltip({
           id={id}
           role="tooltip"
           style={{ left: position.left, top: position.top }}
-          className="fixed bg-[#282828] text-white text-[13px] font-medium leading-none px-2.5 py-2 rounded-[4px] shadow-[0_8px_24px_rgba(0,0,0,0.65)] whitespace-nowrap pointer-events-none select-none z-[70]"
+          className="fixed bg-elevated-2 text-ink text-[13px] font-medium leading-none px-2.5 py-2 rounded-[4px] shadow-[0_8px_24px_rgba(0,0,0,0.65)] whitespace-nowrap pointer-events-none select-none z-[70]"
         >
           {label}
         </div>,

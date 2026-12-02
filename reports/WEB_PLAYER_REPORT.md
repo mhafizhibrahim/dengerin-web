@@ -3631,3 +3631,82 @@ Catatan build: `copy-release.mjs` sempat gagal `EBUSY` karena sidecar `node-x86_
 - Playlist impor dapat menampilkan cover asli secara progresif dan cover tersimpan permanen di localStorage.
 - Discord Rich Presence mengirim artwork persegi HD yang lebih tajam dan menghindari letterbox/pillarbox dari thumbnail YouTube.
 - Zero-copy audio path, P0 sidecar Node & `backend.log`, P1 keamanan LAN, Floating Lyrics, dan Discord RPC tetap dipertahankan.
+
+## 40. Revisi 40 - Paket 1: UI frosted ala Apple Music, pemutar layar penuh terbelah, bloom & offset lirik, pencarian cepat, dan panduan pintasan
+
+Tanggal: 2026-12-02
+
+### 40.1 Tema adaptif dan mesh artwork
+
+- `src/app/utils/artworkTheme.ts`: ekstraksi palet dari artwork lagu aktif (canvas, cache in-memory per URL) menghasilkan `--soniv-accent`, `--soniv-glow-1`, dan `--soniv-glow-2`. Palet diterapkan pada mesh background beranimasi di Now Playing, `RightPanel`, dan pemutar layar penuh.
+- `src/app/components/MeshBackdrop.tsx`: lapisan gradien mesh lembut yang hanya memakai `transform`/`opacity`, dengan aturan `prefers-reduced-motion`.
+- `src/app/store/playerStore.ts`: state `theme: 'dark' | 'light' | 'frosted'` (default `dark`), aksi `setTheme`, persist versi 6, dan validasi nilai saat rehidrasi. `AppPlayer.tsx` menulis `data-theme` ke `<html>`.
+- `src/index.css`: token `--color-canvas`, `--color-panel`, `--color-elevated`, `--color-elevated-2`, `--color-ink`, `--color-secondary`, `--color-muted`, serta override untuk `[data-theme='light']` dan `[data-theme='frosted']`. Frosted memakai permukaan transparan + `backdrop-blur-xl`; Light bersih tanpa garis.
+- `src/app/components/ThemeSelector.tsx`: pemilih tema di `SettingsModal` dan `SettingsPage` dengan pratinjau Dark, Light, dan Frosted Glass.
+
+### 40.2 Pemutar layar penuh terbelah
+
+- `src/app/components/FullScreenPlayer.tsx`: rute `/app/lyrics` kini menampilkan layout terbelah. Kiri: cover besar, ambient glow artwork, judul/artis, progress, volume, shuffle/repeat, dan kontrol utama. Kanan: lirik tersinkron real-time dengan baris aktif di tengah.
+- Animasi memakai `framer-motion` hanya pada `transform` dan `opacity`; tidak ada animasi properti layout yang memicu reflow.
+- `src/app/pages/LyricsPage.tsx` menjadi pembungkus tipis untuk `FullScreenPlayer`.
+
+### 40.3 Bloom lirik dan offset per lagu
+
+- `src/app/lib/lyricOffset.ts`: penyimpanan offset per `track.id` di `localStorage` (`soniv:lyric-offset-v1`), clamp `-5000ms..+5000ms`, dan event sinkronisasi antar komponen.
+- `src/app/hooks/useLyrics.ts`: baris aktif dihitung dengan offset, posisi seek memakai `line.time - offset`, dan `offsetRef` diperbarui sinkron agar perubahan offset langsung terasa.
+- `src/app/components/LyricOffsetControl.tsx`: tombol `-0.5s`, `-0.1s`, `Reset 0s`, `+0.1s`, `+0.5s`; nilai ditampilkan dalam detik tetapi disimpan dalam milidetik. Tersedia di panel lirik layar penuh dan `RightPanel`.
+- `src/app/components/RightPanel.tsx`: kartu lirik mendapat mesh backdrop, glow cover, bloom baris aktif (scale, fokus tajam, glow aksen), dan blur bertingkat untuk baris yang jauh.
+- `src/app/player/LyricsOverlayBridge.tsx` + `src/app/pages/LyricsOverlayPage.tsx`: Floating Lyrics menerima posisi yang sudah dikoreksi offset dan baris aktif memakai animasi bloom yang sama.
+
+### 40.4 Pencarian cepat `Ctrl+K`
+
+- `src/app/components/QuickSearchModal.tsx`: command palette yang bisa dibuka dari mana saja lewat `Ctrl+K` atau ikon/petunjuk di `TopBar`.
+- Hasil instan dari antrean, liked, riwayat, dan seluruh playlist lokal; pencarian online memakai debounce 300ms dan `AbortController`.
+- Aksi cepat: buka Pengaturan, nyalakan/matikan Floating Lyrics, buka Statistik, dan masuk pemutar layar penuh.
+- Navigasi keyboard `↑`/`↓`/`Enter`/`Esc`, dengan indikator baris aktif dan scroll otomatis.
+
+### 40.5 Panduan pintasan `Ctrl+/`
+
+- `src/app/components/ShortcutGuideModal.tsx`: daftar pintasan aplikasi (`Ctrl+K`, `Ctrl+/`, `Ctrl+,`, `Ctrl+1/2/3`, `Space`, `←/→`, `M`, `L`, `Esc`) dan pintasan global Windows (`Ctrl+Alt+P`, `Ctrl+Alt+←/→`, `Ctrl+Alt+L`).
+- Dibuka lewat `Ctrl+/` atau tombol bantuan di `SettingsModal`/`SettingsPage`.
+- `src/app/components/StatsModal.tsx`: ringkasan koleksi dan riwayat yang dipakai aksi "Buka Statistik" dari pencarian cepat.
+
+### 40.6 Konsistensi tema dan aturan desain
+
+- Komponen shell (`TopBar`, `Sidebar`, `PlayerBar`, `DesktopTitleBar`) dan permukaan lain (`ContextMenu`, `Tooltip`, `TrackMenu`, `ConnectReceiverPage`, `DesktopOnlyGuard`) dipindahkan dari warna gelap hardcoded ke token tema, sehingga Light dan Frosted tetap kontras.
+- Tidak ada properti `border` di `src/`; pemisahan memakai kontras permukaan, soft shadow, dan `backdrop-blur`.
+- Tidak ada istilah terlarang pada pemindaian `src/`, `api/`, `server/`, `shared/`, `public/`, `index.html`, `DESIGN_RULES.md`, dan `package.json`.
+
+### 40.7 Verifikasi
+
+```text
+npm run build
+586 modules transformed.
+0 error TypeScript, 0 warning Vite.
+
+cargo check (src-tauri)
+Finished `dev` profile [unoptimized + debuginfo] target(s)
+Exit code 0.
+
+Pemeriksaan statis:
+- 0 properti `border` di `src/`.
+- 0 istilah terlarang (`premium`, `upgrade`, `subscription`, `berlangganan`, `pro plan`).
+```
+
+Artefak rilis (`npm run tauri:build`):
+
+| Berkas | Ukuran |
+| --- | --- |
+| `release/soniv.exe` | 11.973.632 byte |
+| `release/soniv-setup.exe` | 32.861.010 byte |
+| `release/node-x86_64-pc-windows-msvc.exe` | 100.097.864 byte |
+| `release/node.exe` | 100.097.864 byte (salinan sidecar) |
+
+Catatan build: `copy-release.mjs` kembali gagal `EBUSY` karena proses sidecar `node-x86_64-pc-windows-msvc.exe` dari sesi aplikasi lama masih berjalan. Setelah proses tersebut dihentikan, penyaluran release diulang dan seluruh artefak tersalin.
+
+### 40.8 Dampak
+
+- Tampilan mengikuti artwork lagu secara halus, dengan pilihan tema Dark, Light, dan Frosted Glass yang konsisten di seluruh shell.
+- Lirik lebih mudah diikuti lewat bloom baris aktif, blur bertingkat, dan offset per lagu yang tersimpan.
+- Pencarian dan panduan pintasan dapat diakses tanpa meninggalkan pemutar.
+- Zero-copy audio path, P0 sidecar Node & `backend.log`, P1 keamanan LAN (`X-Soniv-Token`), Floating Lyrics Overlay, Discord RPC, dan tautan APK Android lama tetap dipertahankan.

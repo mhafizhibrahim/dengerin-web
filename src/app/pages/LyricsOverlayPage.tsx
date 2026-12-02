@@ -143,6 +143,9 @@ export default function LyricsOverlayPage() {
       : state.title
         ? 'Menunggu lirik...'
         : ''
+  const bloomGlow = /^#[0-9a-f]{6}$/i.test(state.color)
+    ? `${state.color}88`
+    : 'rgba(255, 255, 255, 0.42)'
 
   return (
     <div
@@ -174,11 +177,12 @@ export default function LyricsOverlayPage() {
         className="flex min-h-0 flex-1 flex-col justify-center px-5 pb-7 pt-2"
       >
         <p
-          className="line-clamp-2 text-center font-extrabold leading-tight"
+          key={activeText}
+          className="soniv-lyric-bloom line-clamp-2 text-center font-extrabold leading-tight"
           style={{
             color: state.color,
             fontSize: activePx,
-            textShadow: '0 2px 18px rgba(0,0,0,0.62), 0 1px 2px rgba(0,0,0,0.55)',
+            textShadow: `0 0 26px ${bloomGlow}, 0 2px 18px rgba(0,0,0,0.62), 0 1px 2px rgba(0,0,0,0.55)`,
           }}
         >
           {activeText}
