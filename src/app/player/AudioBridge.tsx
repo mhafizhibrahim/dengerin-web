@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { clearConnectCommand, fetchConnectSession, isDesktopApp, isOffline, isOfflineLikeError, updateConnectSession } from '../lib/api'
-import { publicArtworkUrl } from '../lib/artwork'
+import { discordArtworkFor } from '../lib/artwork'
 import { clearDiscordPresence, updateDiscordPresence } from '../lib/discord'
 import { trackNeedsResolve } from '../lib/spotify'
 import { selectCurrentTrack, usePlayerStore } from '../store/playerStore'
@@ -21,20 +21,42 @@ function saveResumePosition(): void {
   if (next >= 0) state.setResumeTime(next)
 }
 
-/** Kirim snapshot lagu aktif; cover dipaksa memakai URL https publik. */
-function pushDiscordPresence(): void {
-  if (!isDesktopApp) return
+/** Kirim snapshot lagu aktif dengan sampul publik 1:1 HD. */
+function sendDiscordPresence(artworkUrl: string | undefined): void {
   const state = usePlayerStore.getState()
   const track = selectCurrentTrack(state)
   void updateDiscordPresence({
     title: track?.title,
     artist: track?.artist,
     album: track?.album,
-    artworkUrl: track ? publicArtworkUrl(track.coverUrl || track.thumbnail || '', track.videoId) : undefined,
+    artworkUrl,
     isPlaying: state.isPlaying,
     elapsedSec: state.currentTime,
     durationSec: state.duration || track?.duration || 0,
   }).catch(() => {})
+}
+
+function pushDiscordPresence(): void {
+  if (!isDesktopApp) return
+  const track = selectCurrentTrack(usePlayerStore.getState())
+  if (!track) {
+    sendDiscordPresence(undefined)
+    return
+  }
+
+  const artwork = discordArtworkFor(track)
+  sendDiscordPresence(artwork.immediate || undefined)
+  if (!artwork.deferred) return
+
+  // Lookup iTunes selesai belakangan: kirim ulang agar kartu Discord langsung
+  // memakai sampul album persegi yang tajam, selama lagunya belum berganti.
+  const trackId = track.id
+  void artwork.deferred.then((url) => {
+    if (!url) return
+    const latest = usePlayerStore.getState()
+    if (!latest.discordRpcEnabled || selectCurrentTrack(latest)?.id !== trackId) return
+    sendDiscordPresence(url)
+  })
 }
 
 export default function AudioBridge() {

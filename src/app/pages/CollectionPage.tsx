@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import type { ApiTrack as Track } from '../../../shared/types'
 import { searchMusic } from '../lib/api'
+import { isYtimgArtwork, lookupItunesArtwork } from '../lib/artwork'
 import { themeColorFor } from '../lib/format'
 import { filterAndSortTracks, type PlaylistSort } from '../lib/playlistFilter'
 import { hydratedTracks } from '../lib/spotify'
@@ -12,6 +13,17 @@ import Tooltip from '../components/Tooltip'
 import { ArrowLeftIcon, HeartIcon, PencilIcon, PinIcon, ShuffleIcon, TrashIcon } from '../components/AppIcons'
 
 type CollectionState = { title?: string; context?: Track[] } | null
+
+const HYDRATION_CONCURRENCY = 3
+const HYDRATION_LIMIT = 200
+
+/** Lagu impor tanpa sampul asli: kosong, masih sampul playlist, atau thumbnail 4:3. */
+function needsImportedArtwork(track: Track, playlistCover: string): boolean {
+  const cover = track.coverUrl || track.thumbnail || ''
+  if (!cover) return true
+  if (playlistCover && cover === playlistCover) return true
+  return isYtimgArtwork(cover)
+}
 
 export default function CollectionPage({ variant = 'local' }: { variant?: 'local' | 'liked' }) {
   const { id = '' } = useParams()
@@ -51,10 +63,63 @@ export default function CollectionPage({ variant = 'local' }: { variant?: 'local
     return remoteTracks
   }, [variant, id, liked, history, local, state, remoteTracks, spotifyCache, coverCache])
 
+  const importedPlaylist = local?.source === 'spotify_import'
+  const importedCovers = useMemo(() => {
+    if (!importedPlaylist) return []
+    const playlistCover = local?.coverUrl || ''
+    const seen = new Set<string>()
+    return baseTracks
+      .map((track) => track.coverUrl || track.thumbnail || '')
+      .filter((cover) => {
+        if (!cover || cover === playlistCover || seen.has(cover)) return false
+        seen.add(cover)
+        return true
+      })
+      .slice(0, 4)
+  }, [baseTracks, importedPlaylist, local?.coverUrl])
+
   useEffect(() => {
     setQuery('')
     setSort('original')
   }, [id, variant])
+
+  // Hidrasi sampul playlist impor di latar belakang: urutan atas dulu,
+  // maksimal tiga lookup bersamaan, dan berhenti begitu halaman ditinggalkan.
+  useEffect(() => {
+    if (variant !== 'local' || !importedPlaylist || !local?.id) return
+    const current = usePlayerStore.getState().playlists.find((playlist) => playlist.id === local.id)
+    if (!current) return
+    const playlistCover = current.coverUrl || ''
+    const targets = current.tracks
+      .filter((track) => track.source === 'spotify_import'
+        && track.title && track.artist
+        && needsImportedArtwork(track, playlistCover))
+      .slice(0, HYDRATION_LIMIT)
+    if (!targets.length) return
+
+    const controller = new AbortController()
+    let cursor = 0
+    let active = 0
+    const pump = () => {
+      while (!controller.signal.aborted && active < HYDRATION_CONCURRENCY && cursor < targets.length) {
+        const track = targets[cursor]
+        cursor += 1
+        active += 1
+        void lookupItunesArtwork(track, controller.signal)
+          .then((coverUrl) => {
+            if (!coverUrl || controller.signal.aborted) return
+            usePlayerStore.getState().setTrackArtwork(track.id, coverUrl)
+          })
+          .catch(() => undefined)
+          .finally(() => {
+            active -= 1
+            pump()
+          })
+      }
+    }
+    pump()
+    return () => controller.abort()
+  }, [variant, importedPlaylist, local?.id])
 
   const visibleTracks = useMemo(
     () => filterAndSortTracks(baseTracks, query, sort),
@@ -107,6 +172,28 @@ export default function CollectionPage({ variant = 'local' }: { variant?: 'local
             <div className="flex h-44 w-44 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#4A7BFF] to-[#9B5CFF] shadow-[0_18px_40px_rgba(0,0,0,0.45)]">
               <HeartIcon className="h-16 w-16 text-white" filled />
             </div>
+          ) : importedPlaylist && importedCovers.length > 0 ? (
+            importedCovers.length >= 4 ? (
+              <div className="grid h-44 w-44 shrink-0 grid-cols-2 gap-[2px] overflow-hidden rounded-lg shadow-[0_18px_40px_rgba(0,0,0,0.45)]">
+                {importedCovers.map((cover, index) => (
+                  <Cover
+                    key={`${cover}-${index}`}
+                    src={cover}
+                    alt=""
+                    className="h-full w-full"
+                    logoClassName="h-5 w-5"
+                  />
+                ))}
+              </div>
+            ) : (
+              <Cover
+                src={importedCovers[0]}
+                videoId={baseTracks[0]?.videoId}
+                alt=""
+                className="h-44 w-44 rounded-lg shadow-[0_18px_40px_rgba(0,0,0,0.45)]"
+                logoClassName="h-16 w-16"
+              />
+            )
           ) : (
             <Cover src={local?.coverUrl || baseTracks[0]?.thumbnail} videoId={baseTracks[0]?.videoId} alt="" className="h-44 w-44 rounded-lg shadow-[0_18px_40px_rgba(0,0,0,0.45)]" logoClassName="h-16 w-16" />
           )}

@@ -1,3 +1,4 @@
+import type { ApiTrack } from '../../../shared/types'
 import { apiUrl } from './api'
 
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/
@@ -96,6 +97,127 @@ export function publicArtworkUrl(rawUrl = '', videoId?: string): string {
     if (candidate && isPublicHttpsArtwork(candidate)) return candidate
   }
   return ''
+}
+
+const GOOGLE_SQUARE_HOSTS = new Set([
+  'lh3.googleusercontent.com',
+  'yt3.ggpht.com',
+  'yt3.googleusercontent.com',
+])
+
+/** Paksa sampul Google/YouTube menjadi persegi HD tanpa letterbox/pillarbox. */
+export function squareGoogleArtwork(url: string): string {
+  if (!GOOGLE_SQUARE_HOSTS.has(hostnameOf(url))) return url
+  const cut = url.indexOf('=')
+  const base = cut >= 0 ? url.slice(0, cut) : url
+  return `${base}=w544-h544-l90-rj`
+}
+
+const ITUNES_LOOKUP_TIMEOUT_MS = 2500
+const ITUNES_ARTWORK_MAX_LENGTH = 256
+const itunesArtworkCache = new Map<string, string>()
+const itunesArtworkMissing = new Set<string>()
+const itunesArtworkPending = new Map<string, Promise<string>>()
+
+function itunesCacheKey(track: Pick<ApiTrack, 'id' | 'title' | 'artist'>): string {
+  return track.id || `${track.artist}::${track.title}`.toLowerCase()
+}
+
+/** `artworkUrl100` hanya 100 px; ubah ke 600x600bb supaya tajam di Discord. */
+export function highResItunesArtwork(url: string): string {
+  return url.replace(/\d+x\d+bb/i, '600x600bb')
+}
+
+/**
+ * Lookup ringan ke iTunes Search API untuk sampul album persegi. Tidak pernah
+ * menyentuh resolver/stream audio. Hasil (termasuk kegagalan) di-cache per lagu
+ * agar satu lagu hanya menembak jaringan sekali per sesi.
+ */
+export function lookupItunesArtwork(
+  track: Pick<ApiTrack, 'id' | 'title' | 'artist'>,
+  signal?: AbortSignal,
+): Promise<string> {
+  const key = itunesCacheKey(track)
+  const cached = itunesArtworkCache.get(key)
+  if (cached) return Promise.resolve(cached)
+  if (itunesArtworkMissing.has(key)) return Promise.resolve('')
+  const pending = itunesArtworkPending.get(key)
+  if (pending) return pending
+  if (!track.title || !track.artist) return Promise.resolve('')
+
+  const request = (async () => {
+    const controller = new AbortController()
+    const timeout = setTimeout(() => controller.abort(), ITUNES_LOOKUP_TIMEOUT_MS)
+    const onAbort = () => controller.abort()
+    signal?.addEventListener('abort', onAbort, { once: true })
+    try {
+      const params = new URLSearchParams({
+        term: `${track.artist} ${track.title}`.trim(),
+        entity: 'song',
+        limit: '1',
+      })
+      const response = await fetch(`https://itunes.apple.com/search?${params.toString()}`, {
+        signal: controller.signal,
+      })
+      if (!response.ok) throw new Error(`iTunes ${response.status}`)
+      const payload = await response.json() as { results?: Array<{ artworkUrl100?: string }> }
+      const result = payload.results?.[0]
+      if (!result) {
+        // Hasil kosong berarti lagu memang tidak ada di katalog iTunes.
+        itunesArtworkMissing.add(key)
+        return ''
+      }
+      const url = highResItunesArtwork(result.artworkUrl100 ?? '').trim()
+      if (!url.startsWith('https://') || url.length > ITUNES_ARTWORK_MAX_LENGTH) {
+        itunesArtworkMissing.add(key)
+        return ''
+      }
+      itunesArtworkCache.set(key, url)
+      return url
+    } catch {
+      // Timeout, 429, atau gangguan jaringan bukan miss permanen; kunjungan
+      // berikutnya boleh mencoba lagi.
+      return ''
+    } finally {
+      clearTimeout(timeout)
+      signal?.removeEventListener('abort', onAbort)
+      itunesArtworkPending.delete(key)
+    }
+  })()
+
+  itunesArtworkPending.set(key, request)
+  return request
+}
+
+export type DiscordArtwork = {
+  /** URL yang bisa langsung dikirim tanpa menunggu jaringan. */
+  immediate: string
+  /** Lookup 1:1 HD yang selesai belakangan; null bila tidak perlu. */
+  deferred: Promise<string> | null
+}
+
+/**
+ * Pilih sampul Discord: Google diubah ke persegi HD, thumbnail YouTube/kosong
+ * dicari lewat iTunes sekali, lalu fallback ke URL `https://` asli.
+ */
+export function discordArtworkFor(
+  track: Pick<ApiTrack, 'id' | 'title' | 'artist' | 'coverUrl' | 'thumbnail' | 'videoId'>,
+): DiscordArtwork {
+  const raw = track.coverUrl || track.thumbnail || ''
+  const base = publicArtworkUrl(raw, track.videoId)
+  if (base) {
+    if (GOOGLE_SQUARE_HOSTS.has(hostnameOf(base))) {
+      const square = squareGoogleArtwork(base)
+      return { immediate: isPublicHttpsArtwork(square) ? square : base, deferred: null }
+    }
+    if (!isYtimgArtwork(base)) return { immediate: base, deferred: null }
+  }
+
+  const key = itunesCacheKey(track)
+  const cached = itunesArtworkCache.get(key)
+  if (cached) return { immediate: cached, deferred: null }
+  if (itunesArtworkMissing.has(key)) return { immediate: base, deferred: null }
+  return { immediate: base, deferred: lookupItunesArtwork(track) }
 }
 
 /** Kelas zoom hanya untuk sampul 4:3 dari i.ytimg.com, bukan yang sudah 1:1. */

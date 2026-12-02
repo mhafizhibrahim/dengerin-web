@@ -1,6 +1,6 @@
 import type { ApiTrack, SpotifyPlaylist } from '../../../shared/types'
 import { usePlayerStore } from '../store/playerStore'
-import { youtubeArtwork } from './artwork'
+import { isYtimgArtwork, youtubeArtwork } from './artwork'
 import { spotifyTrackKey } from './trackKey'
 
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/
@@ -71,7 +71,10 @@ export function hydratedTracks(tracks: ApiTrack[]): ApiTrack[] {
     const cachedId = isPlayableId(resolved[key]) ? resolved[key] : ''
     const cover = cache[key] || cache[`id:${track.id}`] || ''
     const videoId = isPlayableId(track.videoId) ? track.videoId : cachedId
-    const artwork = youtubeArtwork(videoId) || cover
+    // Sampul 1:1 hasil hidrasi iTunes dipertahankan; thumbnail YouTube 4:3
+    // hanya dipakai bila tidak ada sampul persegi yang tersimpan.
+    const squareCover = cover && !isYtimgArtwork(cover) ? cover : ''
+    const artwork = squareCover || youtubeArtwork(videoId) || cover
     if (!artwork) return track
     if (track.coverUrl === artwork && track.videoId === videoId) return track
     changed = true

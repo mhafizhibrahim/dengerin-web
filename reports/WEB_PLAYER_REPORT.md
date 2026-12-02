@@ -3509,7 +3509,7 @@ Perbaikan:
 - Overlay memakai `inner_size(520.0, 140.0)`, `decorations(false)`, `transparent(true)`, `always_on_top(true)`, `visible(true)`, `shadow(false)`, lalu `show()`, `unminimize()`, dan `set_always_on_top(true)`.
 - Posisi dihitung eksplisit dari `primary_monitor()` setelah jendela tampil: bottom-center dengan margin 64 px, agar WebView2 tidak mengembalikan jendela ke posisi cascade Windows.
 - `src/app/lib/lyricsOverlay.ts` menambah `isLyricsOverlayWindow()` yang membaca label `lyrics-overlay` dari `__TAURI_INTERNALS__.metadata`, dan `App.tsx` merender `LyricsOverlayPage` di luar `DesktopOnlyGuard` serta layout utama.
-- `LyricsOverlayPage.tsx` memaksa `documentElement` dan `body` transparan, tidak pernah merender `null`, dan memakai latar minimal `rgba(14, 15, 14, 0.55)` beserta fallback `soniv • Putar lagu untuk menampilkan lirik` / `Menunggu lirik...`.
+- `LyricsOverlayPage.tsx` memaksa `documentElement` dan `body` transparan, tidak pernah merender `null`, dan memakai latar minimal `rgba(14, 15, 14, 0.55)` beserta fallback `soniv â€¢ Putar lagu untuk menampilkan lirik` / `Menunggu lirik...`.
 
 ### 38.2 Sinkronisasi state tanpa race
 
@@ -3571,3 +3571,63 @@ Pemeriksaan statis:
 - Floating lyrics kini langsung tampil di Windows, transparan, selalu di atas, berada di bottom-center, dan tetap sinkron lewat snapshot + event.
 - Tombol X, menu tray Keluar, dan command quit menutup seluruh aplikasi: audio berhenti, overlay hilang, Discord RPC dibersihkan, sidecar Node berhenti, dan tidak ada proses tersisa.
 - Jalur audio zero-copy, sidecar Node, `backend.log`, keamanan LAN, serta tautan APK Android tidak berubah.
+
+## 39. Revisi 39 - PlayerBar rapi, cover playlist impor, dan artwork Discord 1:1 HD
+
+Tanggal: 2026-12-02
+
+### 39.1 PlayerBar: grid 3 kolom ketat dan kolom kanan ringkas
+
+- `src/app/components/PlayerBar.tsx`: struktur utama footer dipertegas menjadi grid 3 kolom `grid-cols-[minmax(180px,1fr)_minmax(280px,1.4fr)_minmax(180px,1fr)]` dengan `gap-3 items-center`. Kolom kiri, tengah, dan baris kontrol kanan memakai `min-w-0 overflow-hidden` agar kontrol kanan tidak pernah menabrak progress bar atau play/pause; kolom kanan luar tetap `min-w-0` tanpa `overflow-hidden` supaya popover `...` tidak terpotong.
+- Tombol "Buka kunci" teks panjang diganti tombol ikon lock kompak dengan aksen `#25F16B` (`bg-accent/15 text-[#25F16B]`), tooltip `"Buka kunci Floating Lyrics (Ctrl+Alt+L)"`, dan aria-label yang sama.
+- Kolom kanan dirapikan: gap ikon `gap-1.5`/`2xl:gap-2`, slider volume `w-20` dan `2xl:w-24`.
+- Di bawah `xl`/`lg`, kontrol sekunder dipindah ke menu `...`: Tampilan lagu, Antrean, Lirik layar penuh, Lirik mengambang, Hubungkan ke perangkat, Mini player, dan Layar penuh tetap bisa diakses dari popover. Timer sleep tetap bisa diatur lewat menu; indikator timer ringkas tampil di bar saat aktif.
+
+### 39.2 Artwork playlist impor: hidrasi latar belakang dan header cover
+
+- `src/app/pages/CollectionPage.tsx`: saat halaman playlist impor (`local.source === 'spotify_import'`) dibuka, hidrasi artwork berjalan di latar belakang. Target diprioritaskan dari urutan atas, maksimal 200 lagu diperiksa, concurrency maksimal 3, dan `AbortController` membatalkan pekerjaan saat pindah halaman.
+- Lookup memakai iTunes Search API ringan (`lookupItunesArtwork` di `src/app/lib/artwork.ts`) tanpa resolve/stream audio. Hasil disimpan permanen lewat action store `setTrackArtwork`, yang memperbarui track di playlist, antrean, liked, history, dan `coverCache`, sehingga cover tetap tampil saat playlist dibuka kembali.
+- `src/app/lib/spotify.ts` (`hydratedTracks`) mempertahankan sampul persegi hasil hidrasi; thumbnail YouTube 4:3 hanya dipakai bila belum ada sampul persegi tersimpan.
+- Header playlist impor menampilkan cover lagu pertama jika 1-3 cover tersedia, atau kolase 2x2 rapi jika 4 cover tersedia, menggantikan placeholder logo hijau saat data cover sudah ada.
+
+### 39.3 Discord Rich Presence: artwork 1:1 HD
+
+- `src/app/lib/artwork.ts`: menambah normalisasi artwork Discord. URL Google (`lh3.googleusercontent.com`, `yt3.ggpht.com`, `yt3.googleusercontent.com`) dipaksa menjadi persegi HD dengan parameter `=w544-h544-l90-rj`.
+- Untuk thumbnail YouTube (`i.ytimg.com/vi/...`) atau artwork kosong, client melakukan lookup iTunes Search API sekali per lagu (`entity=song&limit=1`), timeout 2.5 detik, cache in-memory per `track.id`. `artworkUrl100` diubah ke `600x600bb`.
+- Fallback aman: jika iTunes miss/gagal/timeout, presence tetap memakai URL `https://` asli yang valid; jika tidak ada, Rust tetap punya fallback `soniv_logo`.
+- `src/app/player/AudioBridge.tsx`: `pushDiscordPresence` mengirim artwork langsung yang aman, lalu mengirim ulang `update_discord_presence` ketika lookup iTunes selesai dan lagu aktif belum berganti.
+- `src-tauri/tauri.conf.json`: CSP ditambah `https://itunes.apple.com` pada `connect-src` dan `https://*.mzstatic.com` pada `img-src` untuk mendukung lookup dan pratinjau sampul.
+
+### 39.4 Verifikasi
+
+```text
+npm run build
+577 modules transformed.
+0 error TypeScript, 0 warning Vite.
+
+cargo check (src-tauri)
+Finished `dev` profile [unoptimized + debuginfo] target(s)
+Exit code 0.
+
+Pemeriksaan statis:
+- 0 properti `border` di `src/`.
+- 0 istilah terlarang (`premium`, `upgrade`, `subscription`, `berlangganan`, `pro plan`).
+```
+
+Artefak rilis (`npm run tauri:build`):
+
+| Berkas | Ukuran |
+| --- | --- |
+| `release/soniv.exe` | 11.966.976 byte |
+| `release/soniv-setup.exe` | 32.854.695 byte |
+| `release/node-x86_64-pc-windows-msvc.exe` | 100.097.864 byte |
+| `release/node.exe` | 100.097.864 byte (salinan sidecar) |
+
+Catatan build: `copy-release.mjs` sempat gagal `EBUSY` karena sidecar `node-x86_64-pc-windows-msvc.exe` dari sesi aplikasi lama masih berjalan. Setelah proses tersebut dihentikan, penyaluran sidecar diulang dan hash sumber/tujuan identik.
+
+### 39.5 Dampak
+
+- PlayerBar tetap stabil pada lebar sempit tanpa tabrakan kolom kanan dengan kontrol tengah.
+- Playlist impor dapat menampilkan cover asli secara progresif dan cover tersimpan permanen di localStorage.
+- Discord Rich Presence mengirim artwork persegi HD yang lebih tajam dan menghindari letterbox/pillarbox dari thumbnail YouTube.
+- Zero-copy audio path, P0 sidecar Node & `backend.log`, P1 keamanan LAN, Floating Lyrics, dan Discord RPC tetap dipertahankan.

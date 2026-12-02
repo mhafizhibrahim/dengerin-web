@@ -135,6 +135,8 @@ interface PlayerState {
   /** Buang videoId gagal dari cache dan entri lagu supaya tidak dipakai ulang. */
   clearResolvedVideo: (trackId: string, videoId: string) => void
   setCoverCache: (key: string, coverUrl: string) => void
+  /** Simpan artwork 1:1 hasil lookup ringan ke playlist, antrean, dan cache. */
+  setTrackArtwork: (trackId: string, coverUrl: string) => void
   importBackup: (backup: CollectionBackup) => void
   setQuality: (value: AudioQuality) => void
   setPreResolve: (value: boolean) => void
@@ -627,15 +629,39 @@ export const usePlayerStore = create<PlayerState>()(
         coverCache: { ...(state.coverCache ?? {}), [key]: coverUrl },
       })),
 
+      setTrackArtwork: (trackId, coverUrl) => set((state) => {
+        if (!coverUrl) return state
+        const cacheUpdates: Record<string, string> = {}
+        const patch = (track: Track): Track => {
+          if (track.id !== trackId) return track
+          cacheUpdates[coverCacheKey(track)] = coverUrl
+          cacheUpdates[`id:${trackId}`] = coverUrl
+          return { ...track, coverUrl, thumbnail: coverUrl }
+        }
+        return {
+          queue: state.queue.map(patch),
+          liked: state.liked.map(patch),
+          history: state.history.map(patch),
+          playlists: state.playlists.map((playlist) => ({
+            ...playlist,
+            tracks: playlist.tracks.map(patch),
+          })),
+          coverCache: { ...(state.coverCache ?? {}), ...cacheUpdates },
+        }
+      }),
+
       applyResolvedVideo: (trackId, videoId, thumbnail) => set((state) => {
         const playlistId = /^spotify:([^:]+):/.exec(trackId)?.[1] ?? ''
         const playlistCover = playlistId ? (state.playlistCovers ?? {})[playlistId] || '' : ''
         const cacheUpdates: Record<string, string> = {}
         const patch = (track: Track): Track => {
           if (track.id !== trackId) return track
+          // Jangan ganti sampul persegi hasil hidrasi (mis. iTunes/Spotify)
+          // dengan thumbnail YouTube 4:3 saat lagu diputar.
+          const existingIsYoutube = (track.coverUrl || '').includes('i.ytimg.com')
           const needsCover = Boolean(thumbnail) && thumbnail !== track.coverUrl
             && (!track.coverUrl || !track.thumbnail || (Boolean(playlistCover) && track.thumbnail === playlistCover)
-              || track.source === 'spotify_import')
+              || (track.source === 'spotify_import' && existingIsYoutube))
           if (needsCover && thumbnail) {
             cacheUpdates[coverCacheKey(track)] = thumbnail
             cacheUpdates[`id:${trackId}`] = thumbnail
