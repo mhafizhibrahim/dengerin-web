@@ -164,7 +164,7 @@ export default function FullScreenPlayer() {
   }
 
   return (
-    <div style={themeStyle} className="relative min-h-full overflow-hidden bg-canvas transition-colors duration-500">
+    <div style={themeStyle} className="fixed inset-0 z-40 flex h-screen flex-col overflow-hidden bg-canvas transition-colors duration-500">
       <MeshBackdrop className="opacity-55" />
       <div
         aria-hidden="true"
@@ -172,8 +172,8 @@ export default function FullScreenPlayer() {
         style={{ background: 'linear-gradient(180deg, rgba(0,0,0,0.04) 0%, rgba(0,0,0,0.16) 58%, rgba(0,0,0,0.34) 100%)' }}
       />
 
-      <div className="relative z-10 mx-auto flex min-h-full w-full max-w-[1500px] flex-col px-5 py-6 sm:px-8 lg:px-10">
-        <header className="flex items-center justify-between gap-3">
+      <div className="relative z-10 mx-auto flex min-h-0 w-full max-w-[1500px] flex-1 flex-col overflow-hidden px-5 py-6 sm:px-8 lg:px-10">
+        <header className="flex shrink-0 items-center justify-between gap-3">
           <div className="min-w-0">
             <p className="soniv-text-eyebrow text-muted">Sedang diputar</p>
             <p className="mt-0.5 truncate text-xs font-semibold text-secondary">
@@ -197,49 +197,53 @@ export default function FullScreenPlayer() {
           </div>
         </header>
 
-        <div className="mt-5 grid flex-1 items-center gap-8 pb-2 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:gap-12">
-          <section className="mx-auto flex w-full max-w-[460px] flex-col items-center gap-5">
-            <div className="relative w-full">
-              <div
-                aria-hidden="true"
-                className="pointer-events-none absolute -inset-10 rounded-full opacity-80 blur-3xl"
-                style={{ background: 'radial-gradient(circle at 50% 45%, var(--soniv-glow-1), transparent 68%)' }}
-              />
-              <AnimatePresence mode="wait" initial={false}>
-                <motion.div
-                  key={track?.id || 'empty'}
-                  initial={{ opacity: 0, scale: 0.97 }}
-                  animate={{ opacity: 1, scale: 1 }}
-                  exit={{ opacity: 0, scale: 0.98 }}
-                  transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
-                  className="relative"
-                >
-                  <Cover
-                    src={track?.coverUrl || track?.thumbnail}
-                    videoId={track?.videoId}
-                    alt={track ? `Sampul ${track.title}` : 'Sampul lagu'}
-                    className="aspect-square w-full rounded-[28px] shadow-[0_30px_90px_rgba(0,0,0,0.55)]"
-                    logoClassName="h-20 w-20"
-                  />
-                  <div
-                    aria-hidden="true"
-                    className="pointer-events-none absolute inset-0 rounded-[28px]"
-                    style={{ background: 'linear-gradient(160deg, rgba(255,255,255,0.12) 0%, transparent 32%, transparent 70%, rgba(0,0,0,0.28) 100%)' }}
-                  />
-                </motion.div>
-              </AnimatePresence>
+        <div className="mt-4 grid min-h-0 flex-1 gap-6 overflow-hidden pb-2 lg:grid-cols-[minmax(0,0.95fr)_minmax(0,1.05fr)] lg:gap-12">
+          <section className="mx-auto flex h-full max-h-full min-h-0 w-full max-w-[460px] flex-col justify-between gap-3 overflow-hidden px-6 py-4">
+            <div className="flex min-h-0 flex-1 items-center justify-center">
+              <div className="relative h-[min(270px,35vh)] w-[min(270px,35vh)] shrink-0 aspect-square">
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -inset-10 rounded-full opacity-80 blur-3xl"
+                  style={{ background: 'radial-gradient(circle at 50% 45%, var(--soniv-glow-1), transparent 68%)' }}
+                />
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div
+                    key={track?.id || 'empty'}
+                    initial={{ opacity: 0, scale: 0.97 }}
+                    animate={{ opacity: 1, scale: 1 }}
+                    exit={{ opacity: 0, scale: 0.98 }}
+                    transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+                    className="relative h-full w-full"
+                  >
+                    <Cover
+                      src={track?.coverUrl || track?.thumbnail}
+                      videoId={track?.videoId}
+                      alt={track ? `Sampul ${track.title}` : 'Sampul lagu'}
+                      className="h-full w-full rounded-[28px] shadow-[0_30px_90px_rgba(0,0,0,0.55)]"
+                      logoClassName="h-20 w-20"
+                    />
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute inset-0 rounded-[28px]"
+                      style={{ background: 'linear-gradient(160deg, rgba(255,255,255,0.12) 0%, transparent 32%, transparent 70%, rgba(0,0,0,0.28) 100%)' }}
+                    />
+                  </motion.div>
+                </AnimatePresence>
+              </div>
             </div>
 
-            <div className="w-full text-center">
+            <div className="w-full shrink-0 text-center">
               <h1 className="truncate text-2xl font-extrabold tracking-[-0.04em] text-ink sm:text-3xl">
                 {track?.title || 'Pilih lagu untuk mulai mendengar'}
               </h1>
               <p className="mt-1 truncate text-sm text-secondary">{track?.artist || 'soniv'}</p>
             </div>
 
-            <PlayerProgress />
+            <div className="shrink-0">
+              <PlayerProgress />
+            </div>
 
-            <div className="flex w-full items-center justify-center gap-2.5">
+            <div className="flex w-full shrink-0 items-center justify-center gap-2.5">
               <RoundControl label={shuffle ? 'Matikan urutan acak' : 'Aktifkan urutan acak'} onClick={toggleShuffle} active={shuffle}>
                 <ShuffleIcon className="h-[18px] w-[18px]" />
               </RoundControl>
@@ -267,7 +271,7 @@ export default function FullScreenPlayer() {
               </RoundControl>
             </div>
 
-            <div className="flex w-full flex-wrap items-center justify-between gap-2">
+            <div className="flex w-full shrink-0 flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5">
                 {track && (
                   <button
@@ -297,8 +301,8 @@ export default function FullScreenPlayer() {
             </div>
           </section>
 
-          <section className="flex min-h-0 w-full flex-col lg:h-[calc(100dvh-190px)]">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+          <section className="flex h-full min-h-0 w-full flex-col overflow-hidden">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
               <div>
                 <p className="soniv-text-eyebrow text-muted">Lirik</p>
                 <p className="mt-0.5 text-xs text-secondary">
@@ -310,8 +314,7 @@ export default function FullScreenPlayer() {
 
             <div
               ref={containerRef}
-              className="soniv-scroll mt-4 min-h-[260px] flex-1 overflow-y-auto pb-16 pr-2 lg:min-h-0"
-              style={{ maskImage: 'linear-gradient(to bottom, transparent 0%, black 10%, black 86%, transparent 100%)' }}
+              className="soniv-scroll mt-4 min-h-0 flex-1 overflow-y-auto overscroll-contain pr-2 pt-[20vh] pb-[40vh]"
             >
               {loading && <p className="py-10 text-center text-sm text-secondary">Mencari lirik…</p>}
               {!loading && error && <p className="py-10 text-center text-sm text-secondary">{error}</p>}

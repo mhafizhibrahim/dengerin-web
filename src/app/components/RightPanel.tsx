@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { QRCodeSVG } from 'qrcode.react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
@@ -459,54 +459,52 @@ function ArtistCard({ track }: { track: Track }) {
   )
 }
 
-function LyricsCard({ track }: { track: Track | null }) {
+function LyricsCard({ track, children }: { track: Track | null; children?: ReactNode }) {
   const navigate = useNavigate()
   const seek = usePlayerStore((state) => state.seek)
-  const [expanded, setExpanded] = useState(false)
-  const { lines, hasTiming, offset, setOffset, active, loading, error, containerRef, activeLineRef } = useLyrics(track, expanded)
+  const { lines, hasTiming, offset, setOffset, active, loading, error, containerRef, activeLineRef } = useLyrics(track, true)
   const tint = useArtworkColor(track?.coverUrl || track?.thumbnail, track?.videoId)
-  const previewStart = Math.max(0, Math.min(Math.max(active, 0) - 1, Math.max(0, lines.length - 4)))
-  const visible = expanded ? lines : lines.slice(previewStart, previewStart + 4)
 
   if (!track) return null
 
   return (
     <section
-      className="group relative mt-3 overflow-hidden rounded-xl p-5 shadow-[0_16px_40px_rgba(0,0,0,0.35)] transition-colors duration-700"
+      className="relative mt-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl p-5 shadow-[0_16px_40px_rgba(0,0,0,0.35)] transition-colors duration-700"
       style={{ background: `linear-gradient(155deg, ${tint} 0%, rgba(18,18,18,0.94) 100%)` }}
     >
-      <div className="flex items-center justify-between gap-2">
-        <p className="text-sm font-bold text-white">{expanded ? 'Lirik' : 'Pratinjau lirik'}</p>
-        {expanded && (
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              aria-label="Lirik layar penuh"
-              onClick={() => navigate('/app/lyrics')}
-              className="flex h-7 w-7 items-center justify-center rounded-full text-white/70 transition-colors duration-200 hover:bg-white/10 hover:text-white"
-            >
-              <MaximizeIcon className="h-3.5 w-3.5" />
-            </button>
-            <LyricOffsetControl offset={offset} setOffset={setOffset} compact onDark />
-          </div>
-        )}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/60">Lirik</p>
+          <p className="mt-0.5 truncate text-[11px] text-white/70">
+            {hasTiming ? 'Tersinkron otomatis' : 'Tanpa penanda waktu'}
+          </p>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+          <button
+            type="button"
+            aria-label="Lirik layar penuh"
+            onClick={() => navigate('/app/lyrics')}
+            className="flex h-7 w-7 items-center justify-center rounded-full text-white/70 transition-colors duration-200 hover:bg-white/10 hover:text-white"
+          >
+            <MaximizeIcon className="h-3.5 w-3.5" />
+          </button>
+          <LyricOffsetControl offset={offset} setOffset={setOffset} compact onDark />
+        </div>
       </div>
 
       <div
         ref={containerRef}
-        className={`soniv-scroll mt-3 space-y-3 pb-12 pr-1 ${expanded ? 'max-h-[340px] overflow-y-auto' : 'max-h-[132px] overflow-hidden'}`}
-        style={expanded ? undefined : { maskImage: 'linear-gradient(to bottom, black 58%, transparent 100%)' }}
+        className="soniv-scroll mt-3 min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pb-36 pr-1 pt-10"
       >
         {loading && <p className="py-4 text-xs text-white/60">Mencari lirik…</p>}
         {!loading && error && <p className="py-4 text-xs text-white/60">{error}</p>}
         {!loading && !error && !lines.length && (
           <p className="py-4 text-xs text-white/60">Lirik belum tersedia untuk lagu ini.</p>
         )}
-        {!loading && visible.map((line) => {
-          const index = lines.indexOf(line)
+        {!loading && lines.map((line, index) => {
           const isActive = hasTiming && index === active
           const distance = active >= 0 ? Math.abs(index - active) : 99
-          const blur = expanded && hasTiming && active >= 0 ? Math.min(2, Math.max(0, (distance - 1) * 0.6)) : 0
+          const blur = hasTiming && active >= 0 ? Math.min(2, Math.max(0, (distance - 1) * 0.6)) : 0
           return (
             <button
               key={`${line.time}-${index}`}
@@ -533,15 +531,8 @@ function LyricsCard({ track }: { track: Track | null }) {
         {!loading && lines.length > 0 && !hasTiming && (
           <p className="px-2 pt-2 text-[10px] text-white/50">Lirik tanpa sinkronisasi waktu</p>
         )}
+        {children}
       </div>
-
-      <button
-        type="button"
-        onClick={() => setExpanded((value) => !value)}
-        className="absolute bottom-4 right-4 z-20 rounded-full bg-white px-4 py-2 text-xs font-bold text-black opacity-0 shadow-[0_8px_24px_rgba(0,0,0,0.5)] transition-opacity duration-200 hover:bg-white/90 group-hover:opacity-100 group-focus-within:opacity-100"
-      >
-        {expanded ? 'Show less' : 'Show more'}
-      </button>
     </section>
   )
 }
@@ -659,52 +650,55 @@ function NowPlayingView({ track }: { track: Track | null }) {
   const coverSrc = safeArtworkUrl(track.coverUrl || track.thumbnail, track.videoId)
 
   return (
-    <div className="px-5 pb-8">
-      <div className="relative mt-2">
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-6 rounded-full opacity-60 blur-3xl"
-          style={{ background: 'radial-gradient(circle at 50% 45%, var(--soniv-glow-1), transparent 70%)' }}
-        />
-        <div className="relative aspect-square w-full overflow-hidden rounded-lg bg-elevated shadow-[0_20px_50px_rgba(0,0,0,0.45)]">
-        <img
-          src={coverSrc}
-          alt=""
-          decoding="async"
-          referrerPolicy="no-referrer"
-          className={`h-full w-full object-cover ${squareCropClass(coverSrc)}`}
-        />
-        <div className="absolute inset-x-0 bottom-0 h-28 bg-gradient-to-t from-black/85 to-transparent" />
+    <div className="flex h-full min-h-0 flex-col overflow-hidden px-5 pb-3 pt-2">
+      <div className="flex shrink-0 flex-col items-center">
+        <div className="relative h-[min(270px,35vh)] w-[min(270px,35vh)] shrink-0 aspect-square">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-6 rounded-full opacity-60 blur-3xl"
+            style={{ background: 'radial-gradient(circle at 50% 45%, var(--soniv-glow-1), transparent 70%)' }}
+          />
+          <div className="relative h-full w-full overflow-hidden rounded-lg bg-elevated shadow-[0_20px_50px_rgba(0,0,0,0.45)]">
+            <img
+              src={coverSrc}
+              alt=""
+              decoding="async"
+              referrerPolicy="no-referrer"
+              className={`h-full w-full object-cover ${squareCropClass(coverSrc)}`}
+            />
+            <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/85 to-transparent" />
+          </div>
         </div>
-      </div>
 
-      <div className="mt-4 flex items-start justify-between gap-2">
-        <div className="min-w-0">
-          <h3 className="truncate text-xl font-bold leading-tight text-ink">{track.title}</h3>
-          <Link
-            to={`/app/artist/${encodeURIComponent(track.channelId || track.artist)}?name=${encodeURIComponent(track.artist)}`}
-            className="mt-1 block max-w-full truncate text-sm text-secondary hover:text-ink hover:underline"
-          >
-            {track.artist}
-          </Link>
-        </div>
-        <div className="flex shrink-0 items-center gap-0.5">
-          <TrackMenu track={track} />
-          <IconAction label={isLiked ? 'Hapus dari Disukai' : 'Tambah ke Disukai'} onClick={() => toggleLike(track)} active={isLiked}>
-            {isLiked ? <CheckIcon className="h-[18px] w-[18px]" /> : <PlusIcon className="h-[18px] w-[18px]" />}
-          </IconAction>
+        <div className="mt-3 flex w-full shrink-0 items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h3 className="truncate text-xl font-bold leading-tight text-ink">{track.title}</h3>
+            <Link
+              to={`/app/artist/${encodeURIComponent(track.channelId || track.artist)}?name=${encodeURIComponent(track.artist)}`}
+              className="mt-1 block max-w-full truncate text-sm text-secondary hover:text-ink hover:underline"
+            >
+              {track.artist}
+            </Link>
+          </div>
+          <div className="flex shrink-0 items-center gap-0.5">
+            <TrackMenu track={track} />
+            <IconAction label={isLiked ? 'Hapus dari Disukai' : 'Tambah ke Disukai'} onClick={() => toggleLike(track)} active={isLiked}>
+              {isLiked ? <CheckIcon className="h-[18px] w-[18px]" /> : <PlusIcon className="h-[18px] w-[18px]" />}
+            </IconAction>
+          </div>
         </div>
       </div>
 
       <div
-        className="-mx-2 mt-2 rounded-xl transition-colors duration-700"
+        className="mt-2 flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl transition-colors duration-700"
         style={{ background: `linear-gradient(180deg, ${tint} 0%, rgba(18,18,18,0) 100%)` }}
       >
-        <LyricsCard track={track} />
+        <LyricsCard track={track}>
+          <ArtistCard track={track} />
+          <CreditsCard track={track} />
+          <NextQueueCard />
+        </LyricsCard>
       </div>
-      <ArtistCard track={track} />
-      <CreditsCard track={track} />
-      <NextQueueCard />
     </div>
   )
 }
@@ -854,11 +848,11 @@ export default function RightPanel({ overlay = false }: { overlay?: boolean }) {
   return (
     <aside
       style={themeStyle}
-      className={`relative flex ${overlay ? 'h-full w-[min(92vw,360px)]' : 'w-[320px] xl:w-[350px]'} shrink-0 flex-col overflow-hidden rounded-lg bg-canvas`}
+      className={`relative flex min-h-0 ${overlay ? 'h-full w-[min(92vw,360px)]' : 'w-[320px] xl:w-[350px]'} shrink-0 flex-col overflow-hidden rounded-lg bg-canvas`}
     >
       <MeshBackdrop className="opacity-20" />
-      <div className="soniv-scroll relative min-h-0 flex-1 overflow-y-auto">
-        <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-2 bg-canvas/95 px-4 backdrop-blur-md">
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        <header className="z-20 flex h-16 shrink-0 items-center justify-between gap-2 bg-canvas/95 px-4 backdrop-blur-md">
           <div className="flex min-w-0 items-center gap-1.5">
             <motion.button
               type="button"
@@ -923,6 +917,9 @@ export default function RightPanel({ overlay = false }: { overlay?: boolean }) {
             initial="initial"
             animate="animate"
             exit="exit"
+            className={mode === 'info'
+              ? 'flex min-h-0 flex-1 flex-col overflow-hidden'
+              : 'soniv-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain'}
           >
             {mode === 'info' && <NowPlayingView track={track} />}
             {mode === 'queue' && <QueueView />}

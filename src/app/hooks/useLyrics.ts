@@ -19,6 +19,7 @@ export function useLyrics(track: Track | null, autoScroll = true) {
   const containerRef = useRef<HTMLDivElement>(null)
   const activeLineRef = useRef<HTMLButtonElement>(null)
   const offsetRef = useRef(0)
+  const manualScrollUntilRef = useRef(0)
 
   const trackId = track?.id ?? ''
 
@@ -85,23 +86,57 @@ export function useLyrics(track: Track | null, autoScroll = true) {
   }, [lines, offsetMs, hasTiming])
 
   useEffect(() => {
+    const container = containerRef.current
+    if (!container) return
+    // Gulir manual menahan auto-scroll selama 3,5 detik agar baris tidak
+    // langsung direbut kembali saat pengguna membaca bagian lain.
+    const pauseAutoScroll = () => {
+      manualScrollUntilRef.current = performance.now() + 3500
+    }
+    const onPointerDown = (event: PointerEvent) => {
+      if (event.target === container) pauseAutoScroll()
+    }
+    container.addEventListener('wheel', pauseAutoScroll, { passive: true })
+    container.addEventListener('touchstart', pauseAutoScroll, { passive: true })
+    container.addEventListener('touchmove', pauseAutoScroll, { passive: true })
+    container.addEventListener('pointerdown', onPointerDown)
+    container.addEventListener('keydown', pauseAutoScroll)
+    return () => {
+      container.removeEventListener('wheel', pauseAutoScroll)
+      container.removeEventListener('touchstart', pauseAutoScroll)
+      container.removeEventListener('touchmove', pauseAutoScroll)
+      container.removeEventListener('pointerdown', onPointerDown)
+      container.removeEventListener('keydown', pauseAutoScroll)
+    }
+  }, [])
+
+  useEffect(() => {
     if (!autoScroll || active < 0) return
-    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
     const container = containerRef.current
     const line = activeLineRef.current
     if (!container || !line) return
-    const containerRect = container.getBoundingClientRect()
-    const lineRect = line.getBoundingClientRect()
-    const targetTop =
-      container.scrollTop +
-      (lineRect.top - containerRect.top) -
-      container.clientHeight / 2 +
-      lineRect.height / 2
+    const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+    let timer = 0
 
-    container.scrollTo({
-      top: Math.max(0, targetTop),
-      behavior: reduce ? 'auto' : 'smooth',
-    })
+    const revealActiveLine = () => {
+      const remaining = manualScrollUntilRef.current - performance.now()
+      if (remaining > 0) {
+        timer = window.setTimeout(revealActiveLine, Math.min(remaining + 40, 250))
+        return
+      }
+      const lineOffsetTop =
+        line.getBoundingClientRect().top -
+        container.getBoundingClientRect().top +
+        container.scrollTop
+      const lineHeight = line.offsetHeight
+      container.scrollTo({
+        top: Math.max(0, lineOffsetTop - container.clientHeight / 2 + lineHeight / 2),
+        behavior: reduce ? 'auto' : 'smooth',
+      })
+    }
+
+    revealActiveLine()
+    return () => window.clearTimeout(timer)
   }, [active, autoScroll, lines])
 
   const setOffset = useCallback((value: number | ((previous: number) => number)) => {

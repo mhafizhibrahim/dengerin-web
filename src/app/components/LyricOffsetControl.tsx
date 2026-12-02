@@ -30,7 +30,7 @@ export default function LyricOffsetControl({ offset, setOffset, compact = false,
     : 'bg-ink/10 text-ink/85 hover:bg-ink/20'
 
   return (
-    <div className={`flex items-center gap-1 ${compact ? '' : 'gap-1.5'}`} role="group" aria-label="Sinkronisasi lirik">
+    <div className={`flex flex-wrap items-center justify-end gap-1 ${compact ? '' : 'gap-1.5'}`} role="group" aria-label="Sinkronisasi lirik">
       {STEPS.slice(0, 2).map((step) => (
         <button
           key={step}
