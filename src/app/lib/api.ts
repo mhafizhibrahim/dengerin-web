@@ -1,6 +1,7 @@
-import type { AudioQuality } from '../../../shared/types'
+import type { AudioQuality, OfflineJob, OfflineState } from '../../../shared/types'
 import type {
   ApiArtistDetail,
+  ApiTrack,
   BrowseCategoriesResponse,
   CategoryTracksResponse,
   ConnectCommandType,
@@ -9,6 +10,7 @@ import type {
   ConnectSessionResponse,
   ConnectSessionTrack,
   HomeResponse,
+  LocalLibrary,
   ResolvedTrack,
   SearchResponse,
   SpotifyPlaylist,
@@ -46,9 +48,32 @@ function lanHeaders(base: Record<string, string> = {}): Record<string, string> {
 }
 
 /** Audio desktop selalu memakai backend lokal, bukan origin Vercel/Wispbyte. */
-export function streamPath(id: string, quality: AudioQuality): string {
+export function streamPath(
+  id: string,
+  quality: AudioQuality,
+  hint?: { title?: string; artist?: string; duration?: number },
+): string {
   const base = isDesktopApp ? 'http://127.0.0.1:3001' : ''
-  return `${base}/api/stream?id=${encodeURIComponent(id)}&quality=${quality}`
+  const params = new URLSearchParams({ id, quality })
+  // Petunjuk ini hanya dipakai backend lokal untuk mencocokkan berkas lossless.
+  if (quality === 'lossless' && hint) {
+    if (hint.title) params.set('title', hint.title)
+    if (hint.artist) params.set('artist', hint.artist)
+    if (hint.duration && hint.duration > 0) params.set('duration', String(Math.round(hint.duration)))
+  }
+  return `${base}/api/stream?${params.toString()}`
+}
+
+/** Audio perpustakaan lokal, selalu dari backend loopback. */
+export function localStreamPath(localId: string): string {
+  const base = isDesktopApp ? 'http://127.0.0.1:3001' : ''
+  return `${base}/api/local/stream?id=${encodeURIComponent(localId)}`
+}
+
+/** Audio dari cache offline; fallback online ditangani pemanggil. */
+export function offlineStreamPath(id: string): string {
+  const base = isDesktopApp ? 'http://127.0.0.1:3001' : ''
+  return `${base}/api/offline/stream?id=${encodeURIComponent(id)}`
 }
 
 export function isOffline(): boolean {
@@ -156,6 +181,25 @@ async function postJson<T>(path: string, body: unknown, signal?: AbortSignal): P
   return response.json() as Promise<T>
 }
 
+async function deleteJson<T>(path: string, signal?: AbortSignal): Promise<T> {
+  const response = await fetchWithStartupRetry(apiUrl(path), {
+    method: 'DELETE',
+    headers: lanHeaders(),
+    signal,
+  }, signal)
+  if (!response.ok) {
+    let message = `Permintaan gagal (${response.status})`
+    try {
+      const result = await response.json() as { error?: string }
+      if (result.error) message = result.error
+    } catch {
+      // Respons bukan JSON, pesan default tetap dipakai.
+    }
+    throw new Error(message)
+  }
+  return response.json() as Promise<T>
+}
+
 export type SearchType = 'all' | 'songs' | 'artists' | 'playlists'
 
 export function searchMusic(query: string, type: SearchType, signal?: AbortSignal) {
@@ -246,4 +290,100 @@ export function sendConnectCommand(
 
 export function clearConnectCommand(code: string) {
   return postJson<ConnectSessionResponse>('/api/connect-session', { code, clearCommand: true })
+}
+
+/* ------------------------------------------------------------------ *
+ * Perpustakaan lokal & cache offline (desktop loopback saja).
+ * ------------------------------------------------------------------ */
+
+export function fetchLocalLibrary(signal?: AbortSignal) {
+  return getJson<LocalLibrary>('/api/local/library', signal)
+}
+
+export function addLocalRoot(folder: string, signal?: AbortSignal) {
+  return postJson<LocalLibrary>('/api/local/roots', { path: folder }, signal)
+}
+
+export function removeLocalRoot(folder: string, signal?: AbortSignal) {
+  return deleteJson<LocalLibrary>(`/api/local/roots?path=${encodeURIComponent(folder)}`, signal)
+}
+
+export function rescanLocalLibrary(signal?: AbortSignal) {
+  return postJson<LocalLibrary>('/api/local/rescan', {}, signal)
+}
+
+export interface OfflineLookup {
+  id: string
+  cached: boolean
+  entry: {
+    id: string
+    title: string
+    artist: string
+    duration: number
+    quality: AudioQuality
+    size: number
+    format: string
+    createdAt: number
+  } | null
+}
+
+export function fetchOfflineState(signal?: AbortSignal) {
+  return getJson<OfflineState>('/api/offline', signal)
+}
+
+export function downloadOffline(input: {
+  id: string
+  title: string
+  artist: string
+  duration?: number
+  quality?: AudioQuality
+}, signal?: AbortSignal) {
+  return postJson<OfflineJob>('/api/offline/download', input, signal)
+}
+
+export function deleteOfflineEntry(id: string, signal?: AbortSignal) {
+  return deleteJson<OfflineState>(`/api/offline?id=${encodeURIComponent(id)}`, signal)
+}
+
+export function lookupOffline(id: string, signal?: AbortSignal) {
+  return getJson<OfflineLookup>(`/api/offline/lookup?id=${encodeURIComponent(id)}`, signal)
+}
+
+/** Ubah lagu apa pun menjadi track yang bisa diputar dari perpustakaan lokal. */
+export function localTrackToApiTrack(track: {
+  id: string
+  title: string
+  artist: string
+  album?: string
+  duration: number
+  format: string
+  bitrate: number
+  sampleRate: number
+  bitDepth: number
+  size: number
+  lossless: boolean
+  hiRes: boolean
+  artworkUrl: string
+  bpm?: number
+}): ApiTrack {
+  return {
+    id: `local:${track.id}`,
+    localId: track.id,
+    title: track.title,
+    artist: track.artist,
+    artists: track.artist.split(/\s*,\s*/).filter(Boolean),
+    album: track.album,
+    duration: Math.max(0, Math.round(track.duration)),
+    thumbnail: track.artworkUrl,
+    coverUrl: track.artworkUrl,
+    source: 'local',
+    lossless: track.lossless,
+    hiRes: track.hiRes,
+    format: track.format,
+    bitrate: track.bitrate,
+    sampleRate: track.sampleRate,
+    bitDepth: track.bitDepth,
+    fileSize: track.size,
+    ...(track.bpm && track.bpm > 0 ? { bpm: Math.round(track.bpm) } : {}),
+  }
 }

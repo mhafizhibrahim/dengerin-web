@@ -9,6 +9,7 @@ import {
 } from '../lib/lyricOffset'
 import { getProgressTime } from '../player/playbackProgress'
 import { usePlayerStore } from '../store/playerStore'
+import { useLyricMotion } from '../lib/lyricMotion'
 
 const MANUAL_SCROLL_PAUSE_MS = 3500
 
@@ -30,6 +31,7 @@ export function useLyrics(track: Track | null, autoScroll = true) {
   const trackId = track?.id ?? ''
   const endedTrackId = usePlayerStore((state) => state.endedTrackId)
   const ended = Boolean(trackId && endedTrackId === trackId)
+  const lyricMotion = useLyricMotion()
 
   useEffect(() => {
     const next = readLyricOffset(trackId)
@@ -87,11 +89,23 @@ export function useLyrics(track: Track | null, autoScroll = true) {
         found = index
       }
       setActive((previous) => (previous === found ? previous : found))
+
+      // Karaoke fill digerakkan langsung lewat custom property pada node aktif,
+      // bukan lewat state React, sehingga tidak ada re-render per frame.
+      const node = activeLineRef.current
+      if (lyricMotion === 'aurora' && node && found >= 0) {
+        const start = lines[found].time
+        const nextTime = lines[found + 1]?.time
+        const span = nextTime === undefined ? 5 : Math.min(14, Math.max(0.4, nextTime - start))
+        const progress = Math.min(1, Math.max(0, (current - start) / span))
+        node.style.setProperty('--lyric-progress', progress.toFixed(4))
+      }
+
       frame = window.requestAnimationFrame(tick)
     }
     frame = window.requestAnimationFrame(tick)
     return () => window.cancelAnimationFrame(frame)
-  }, [lines, offsetMs, hasTiming, ended])
+  }, [lines, offsetMs, hasTiming, ended, lyricMotion])
 
   useEffect(() => {
     if (!ended || !lines.length) return
@@ -185,6 +199,7 @@ export function useLyrics(track: Track | null, autoScroll = true) {
     offsetMs,
     setOffset,
     active,
+    motion: lyricMotion,
     loading,
     error,
     containerRef,

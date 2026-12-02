@@ -10,6 +10,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::os::windows::process::CommandExt;
 
 use serde::Serialize;
+use tauri_plugin_dialog::DialogExt;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use url::Url;
 use tauri::menu::{Menu, MenuItem};
@@ -350,6 +351,15 @@ fn spawn_backend(app: &AppHandle) {
         .stdout(stdout)
         .stderr(stderr);
 
+    // Folder data dibagikan agar backend dan `backend.log` berada di lokasi
+    // yang sama. Path log tidak berubah, jadi perilaku P0 tetap utuh.
+    if let Ok(log_path) = backend_log_path(app) {
+        if let Some(data_dir) = log_path.parent() {
+            let _ = std::fs::create_dir_all(data_dir);
+            command.env("SONIV_DATA_DIR", data_dir);
+        }
+    }
+
     #[cfg(windows)]
     command.creation_flags(CREATE_NO_WINDOW);
 
@@ -624,12 +634,27 @@ fn get_lyrics_overlay_state(state: State<'_, LyricsOverlaySnapshot>) -> Option<s
     state.0.lock().ok().and_then(|guard| guard.clone())
 }
 
+/// Buka dialog folder musik. Dijalankan di luar main thread agar WebView2
+/// tidak macet saat pengguna menjelajah folder besar.
+#[tauri::command]
+async fn pick_music_folder(app: AppHandle) -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.dialog()
+            .file()
+            .blocking_pick_folder()
+            .map(|folder| folder.to_string())
+    })
+    .await
+    .map_err(|error| error.to_string())
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             focus_main_window(app);
         }))
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             open_external_url,
             get_backend_status,
@@ -639,6 +664,7 @@ pub fn run() {
             set_lyrics_overlay_clickthrough,
             update_lyrics_overlay_state,
             get_lyrics_overlay_state,
+            pick_music_folder,
             discord_rpc::update_discord_presence,
             discord_rpc::clear_discord_presence,
         ])

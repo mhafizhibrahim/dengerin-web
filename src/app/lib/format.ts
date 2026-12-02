@@ -14,6 +14,18 @@ export function formatSize(bytes?: number): string {
 }
 
 export function qualityDetails(quality: AudioQuality) {
+  if (quality === 'lossless') {
+    return {
+      label: 'Lossless Hybrid',
+      main: 'Lossless Hybrid',
+      size: 'FLAC/WAV/ALAC lokal',
+      kbps: 'Tanpa kompresi lossy',
+      estimated: 'Variabel',
+      badge: 'Lossless • Lokal',
+      codec: 'FLAC/WAV/ALAC',
+      tooltip: 'Pakai berkas lossless lokal lebih dulu; bila tidak ada, fallback mulus ke stream standar',
+    }
+  }
   if (quality === 'saver') {
     return {
       label: 'Hemat Data',

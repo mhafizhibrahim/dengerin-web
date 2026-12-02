@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
+import type { LyricMotion } from '../../../shared/types'
 
 export type LyricsOverlayFontSize = 'sm' | 'md' | 'lg' | 'xl'
 
@@ -16,6 +17,7 @@ export type LyricsOverlaySettings = {
 export type LyricsOverlayState = LyricsOverlaySettings & {
   hasTrack: boolean
   hasLyrics: boolean
+  hasTiming: boolean
   title: string
   artist: string
   coverUrl: string
@@ -24,6 +26,9 @@ export type LyricsOverlayState = LyricsOverlaySettings & {
   isLoading: boolean
   activeText: string
   nextText: string
+  motion: LyricMotion
+  progress: number
+  lineDuration: number
 }
 
 export const LYRICS_OVERLAY_COLORS = ['#25F16B', '#FFFFFF', '#38BDF8', '#F472B6', '#FACC15'] as const

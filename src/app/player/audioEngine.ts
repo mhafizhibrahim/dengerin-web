@@ -3,7 +3,7 @@ import {
   EQ_PRESETS,
   type AudioQuality,
 } from '../../../shared/types'
-import { isOffline, streamPath } from '../lib/api'
+import { isDesktopApp, isOffline, localStreamPath, offlineStreamPath, streamPath } from '../lib/api'
 import { openQuickSearch, openShortcutGuide } from '../lib/modalEvents'
 import { isPlayableId, trackNeedsResolve } from '../lib/spotify'
 import { selectCurrentTrack, usePlayerStore } from '../store/playerStore'
@@ -65,6 +65,7 @@ class AudioEngine {
 
   private ctx: AudioContext | null = null
   private master: GainNode | null = null
+  private analyser: AnalyserNode | null = null
   private filters: BiquadFilterNode[] = []
   private sources = new WeakMap<HTMLAudioElement, MediaElementAudioSourceNode>()
   private gains = new WeakMap<HTMLAudioElement, GainNode>()
@@ -76,6 +77,9 @@ class AudioEngine {
   private sleepFactor = 1
 
   private isHoldingOffline(): boolean {
+    const track = selectCurrentTrack(usePlayerStore.getState())
+    // Lagu lokal dan lagu yang sudah diunduh tetap bisa diputar tanpa jaringan.
+    if (track && (track.localId || track.offlineReady)) return false
     return this.offlineHeld || isOffline()
   }
 
@@ -147,7 +151,7 @@ class AudioEngine {
     const track = selectCurrentTrack(state)
     const id = this.mediaId(track)
     const loadKey = track && id ? `${track.id}:${id}:${state.quality}` : ''
-    const source = id ? this.sourceFor(id, state.quality) : ''
+    const source = track ? this.sourceFor(track, state.quality) : ''
     const currentSource = this.audio?.currentSrc || this.audio?.src || ''
     // Lagu yang sama sudah dimuat/dalam proses. Memuat ulang akan membatalkan
     // play() yang sedang berjalan dan membuat tombol tampak berhenti.
@@ -164,7 +168,7 @@ class AudioEngine {
     const state = usePlayerStore.getState()
     const id = this.mediaId(track)
     if (!track || !id || !this.audio) return false
-    const source = this.sourceFor(id, state.quality)
+    const source = this.sourceFor(track, state.quality)
     return this.pendingLoadKey === `${track.id}:${id}:${state.quality}`
       && (this.audio.currentSrc || this.audio.src).includes(source)
   }
@@ -199,6 +203,12 @@ class AudioEngine {
 
   getCurrentTime(): number {
     return this.audio?.currentTime ?? 0
+  }
+
+  /** Analyser untuk visualizer real-time; null bila Web Audio tidak tersedia. */
+  getAudioAnalyser(): AnalyserNode | null {
+    this.ensureContext(true)
+    return this.analyser
   }
 
   /** Dipanggil bila resolve gagal/timeout: spinner dipadamkan, antrean mengalir. */
@@ -404,23 +414,28 @@ class AudioEngine {
   }
 
   private maybeStartCrossfade(state: ReturnType<typeof usePlayerStore.getState>, remaining: number): void {
-    const seconds = state.crossfadeEnabled ? state.crossfadeSeconds : 0
-    if (seconds <= 0 || this.transition || this.crossfadeArmedKey) return
+    const manual = state.crossfadeEnabled ? state.crossfadeSeconds : 0
+    const smart = state.automixEnabled
+    if ((!smart && manual <= 0) || this.transition || this.crossfadeArmedKey) return
     if (this.isHoldingOffline()) return
     if (state.repeat === 'one' || state.sleepTimerMode === 'end_of_track') return
     const next = state.queue[state.index + 1]
     if (!next) return
     const id = this.mediaId(next)
     if (!id) return
+    const seconds = smart ? this.automixWindow(next) : manual
     if (remaining > seconds + 0.4 || remaining <= 0.15) return
+    // Smart Automix memakai energi outro: mulai lebih awal saat lagu sudah
+    // mereda, tetapi tetap menunggu jendela bar bila masih penuh energi.
+    if (smart && this.outroEnergy() > 0.05 && remaining > seconds * 0.55) return
 
     const key = `${next.id}:${id}:${state.quality}`
     this.crossfadeArmedKey = key
     const begin = () => {
       const current = usePlayerStore.getState()
       const incoming = current.queue[current.index + 1]
-      if (incoming?.id !== next.id || !current.crossfadeEnabled || current.crossfadeSeconds <= 0 || current.repeat === 'one'
-        || current.sleepTimerMode === 'end_of_track') {
+      if (incoming?.id !== next.id || (!current.automixEnabled && (!current.crossfadeEnabled || current.crossfadeSeconds <= 0))
+        || current.repeat === 'one' || current.sleepTimerMode === 'end_of_track') {
         this.crossfadeArmedKey = ''
         return
       }
@@ -431,17 +446,41 @@ class AudioEngine {
         this.crossfadeArmedKey = ''
         return
       }
-      this.startCrossfade(next, current.crossfadeSeconds, key)
+      const activeSeconds = current.automixEnabled ? this.automixWindow(incoming) : current.crossfadeSeconds
+      this.startCrossfade(next, activeSeconds, key, current.automixEnabled)
     }
 
-    if (trackNeedsResolve(next)) {
+    if (trackNeedsResolve(next) && !next.localId) {
       void ensureResolved(next).then(begin).catch(() => { this.crossfadeArmedKey = '' })
     } else {
       begin()
     }
   }
 
-  private startCrossfade(next: Track, seconds: number, key: string): void {
+  /** Jendela dua bar berdasarkan BPM; jatuh ke 8 detik bila BPM tidak ada. */
+  private automixWindow(track: Track): number {
+    const bpm = Number(track?.bpm ?? 0)
+    if (bpm >= 60 && bpm <= 200) {
+      const bar = (60 / bpm) * 4
+      return Math.max(4, Math.min(12, bar * 2))
+    }
+    return 8
+  }
+
+  /** RMS singkat sinyal aktif untuk mendeteksi outro yang sudah mereda. */
+  private outroEnergy(): number {
+    if (!this.analyser) return 0
+    const data = new Uint8Array(this.analyser.fftSize)
+    this.analyser.getByteTimeDomainData(data)
+    let sum = 0
+    for (let index = 0; index < data.length; index += 1) {
+      const value = (data[index] - 128) / 128
+      sum += value * value
+    }
+    return Math.sqrt(sum / data.length)
+  }
+
+  private startCrossfade(next: Track, seconds: number, key: string, equalPower = false): void {
     const from = this.audio
     const to = this.partner
     const id = this.mediaId(next)
@@ -453,13 +492,18 @@ class AudioEngine {
     const state = usePlayerStore.getState()
     to.pause()
     to.removeAttribute('src')
-    to.src = this.sourceFor(id, state.quality)
+    to.src = this.sourceFor(next, state.quality)
     to.load()
     this.setTrackGain(from, 1)
     this.setTrackGain(to, 0)
     if (this.ctx) {
-      this.rampTrackGain(from, 0, seconds)
-      this.rampTrackGain(to, 1, seconds)
+      if (equalPower) {
+        this.rampEqualPower(from, false, seconds)
+        this.rampEqualPower(to, true, seconds)
+      } else {
+        this.rampTrackGain(from, 0, seconds)
+        this.rampTrackGain(to, 1, seconds)
+      }
     }
 
     this.crossfadeArmedKey = key
@@ -545,6 +589,25 @@ class AudioEngine {
     gain.gain.linearRampToValueAtTime(value, now + Math.max(0.05, seconds))
   }
 
+  /** Kurva equal-power: jumlah energi dua lagu tetap terasa stabil. */
+  private rampEqualPower(element: HTMLAudioElement, incoming: boolean, seconds: number): void {
+    const gain = this.gains.get(element)
+    if (!gain || !this.ctx) return
+    const now = this.ctx.currentTime
+    const duration = Math.max(0.05, seconds)
+    const steps = 48
+    const curve = new Float32Array(steps)
+    for (let index = 0; index < steps; index += 1) {
+      const progress = index / (steps - 1)
+      curve[index] = incoming
+        ? Math.sin(progress * Math.PI * 0.5)
+        : Math.cos(progress * Math.PI * 0.5)
+    }
+    gain.gain.cancelScheduledValues(now)
+    gain.gain.setValueAtTime(incoming ? 0 : 1, now)
+    gain.gain.setValueCurveAtTime(curve, now, duration)
+  }
+
   private tickSleepTimer(): void {
     const state = usePlayerStore.getState()
     const endAt = state.sleepTimerEndAt
@@ -612,20 +675,30 @@ class AudioEngine {
     const audio = this.audio
     const id = this.mediaId(track)
     if (!track || !id || !audio) return
-    const source = this.sourceFor(id, state.quality)
+    const source = this.sourceFor(track, state.quality)
     const currentSource = audio.currentSrc || audio.src
     if (!currentSource || !currentSource.includes(source)) {
       this.load(track, state.quality, state.isPlaying)
     }
   }
 
-  private sourceFor(id: string, quality: AudioQuality, retry = false): string {
-    const path = streamPath(id, quality)
+  private sourceFor(track: Track, quality: AudioQuality, retry = false): string {
+    if (!track) return ''
+    if (track.localId) return localStreamPath(track.localId)
+    const id = this.mediaId(track)
+    if (!id) return ''
+    if (track.offlineReady && isDesktopApp) return offlineStreamPath(id)
+    const path = streamPath(id, quality, {
+      title: track.title,
+      artist: track.artist,
+      duration: track.duration,
+    })
     return retry ? `${path}&retry=1` : path
   }
 
   private mediaId(track: Track): string {
     if (!track) return ''
+    if (track.localId) return track.localId
     if (isPlayableId(track.videoId)) return track.videoId as string
     return isPlayableId(track.id) ? track.id : ''
   }
@@ -673,7 +746,7 @@ class AudioEngine {
       return
     }
     this.pendingLoadKey = loadKey
-    audio.src = this.sourceFor(id, quality, retry)
+    audio.src = this.sourceFor(track, quality, retry)
     audio.load()
     usePlayerStore.getState().setLoading(Boolean(autoplay || this.resumeAt > 0))
     if (autoplay) void this.safePlay()
@@ -739,7 +812,7 @@ class AudioEngine {
     const id = this.mediaId(track)
     const loadKey = track && id ? `${track.id}:${id}:${state.quality}` : ''
     if (!track || !id || this.pendingLoadKey !== loadKey) return
-    if (!audio.src.includes(this.sourceFor(id, state.quality))) return
+    if (!audio.src.includes(this.sourceFor(track, state.quality))) return
     if (this.transition) this.cancelCrossfade()
 
     const attempts = this.recoveryAttempts.get(track.id) ?? 0
@@ -890,11 +963,18 @@ class AudioEngine {
           if (filters.length > 0) filters[filters.length - 1].connect(filter)
           filters.push(filter)
         }
-        filters[filters.length - 1]?.connect(master)
+        // Analyser disisipkan setelah EQ agar visualizer mengikuti warna suara
+        // pengguna, tetapi tetap sebelum master volume.
+        const analyser = ctx.createAnalyser()
+        analyser.fftSize = 2048
+        analyser.smoothingTimeConstant = 0.78
+        filters[filters.length - 1]?.connect(analyser)
+        analyser.connect(master)
         master.connect(ctx.destination)
 
         this.ctx = ctx
         this.master = master
+        this.analyser = analyser
         this.filters = filters
         this.connectElement(this.audio)
         this.connectElement(this.partner)
@@ -903,6 +983,7 @@ class AudioEngine {
       } catch {
         this.ctx = null
         this.master = null
+        this.analyser = null
         this.filters = []
         return null
       }
@@ -930,7 +1011,7 @@ class AudioEngine {
     if (!state.preResolve) return
     if (this.isHoldingOffline()) return
     const next = state.queue[state.index + 1]
-    if (!next || !trackNeedsResolve(next) || this.resolvingNext.has(next.id)) return
+    if (!next || !trackNeedsResolve(next) || next.localId || this.resolvingNext.has(next.id)) return
     this.resolvingNext.add(next.id)
     void ensureResolved(next).finally(() => this.resolvingNext.delete(next.id))
   }

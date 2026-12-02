@@ -9,7 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "prepare:sidecar": "node scripts/prepare-sidecar.mjs",
-    "backend:build": "esbuild server/standalone.ts --bundle --platform=node --format=esm --target=node22 --outfile=src-tauri/resources/backend/standalone.mjs --log-level=warning && node scripts/copy-backend-assets.mjs && npm run prepare:sidecar",
+    "backend:build": "node scripts/build-backend.mjs && node scripts/copy-backend-assets.mjs && npm run prepare:sidecar",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build && node scripts/copy-release.mjs"
   },
@@ -19,6 +19,7 @@
   "dependencies": {
     "@tauri-apps/api": "^2.13.0",
     "framer-motion": "^14.14.0",
+    "music-metadata": "^11.16.1",
     "qrcode.react": "^4.2.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",

@@ -24,6 +24,9 @@ export function isPlayableId(value: string | undefined): boolean {
 }
 
 export function trackNeedsResolve(track: ApiTrack): boolean {
+  // Lagu perpustakaan lokal dan cache offline tidak punya pasangan online;
+  // memaksa resolve hanya menambah permintaan jaringan yang tidak terpakai.
+  if (track.localId || track.offlineReady) return false
   if (isPlayableId(track.videoId) || isPlayableId(track.id)) return false
   return Boolean(track.title && track.artist)
 }

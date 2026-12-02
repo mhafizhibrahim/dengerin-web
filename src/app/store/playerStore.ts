@@ -6,6 +6,7 @@ import type {
   ConnectOutputTarget,
   EqBands,
   EqPreset,
+  LyricMotion,
   SleepTimerMode,
   YtmPlaylistResponse,
 } from '../../../shared/types'
@@ -67,6 +68,12 @@ interface PlayerState {
   discordRpcEnabled: boolean
   crossfadeEnabled: boolean
   crossfadeSeconds: number
+  /** Smart Automix: transisi equal-power berbasis BPM dan energi outro. */
+  automixEnabled: boolean
+  /** Canvas visualizer real-time di panel kanan. */
+  visualizerEnabled: boolean
+  /** Koreografi baris lirik; 'calm' dipaksakan saat reduced-motion. */
+  lyricMotion: LyricMotion
   eqEnabled: boolean
   eqPreset: EqPreset
   eqBands: EqBands
@@ -149,6 +156,11 @@ interface PlayerState {
   setDiscordRpcEnabled: (value: boolean) => void
   setCrossfadeEnabled: (value: boolean) => void
   setCrossfade: (seconds: number) => void
+  setAutomixEnabled: (value: boolean) => void
+  setVisualizerEnabled: (value: boolean) => void
+  setLyricMotion: (value: LyricMotion) => void
+  /** Tandai lagu yang tersedia offline di seluruh koleksi. */
+  markOfflineTracks: (ids: string[]) => void
   setEqEnabled: (value: boolean) => void
   setEqPreset: (preset: EqPreset) => void
   setEqBand: (index: number, db: number) => void
@@ -259,14 +271,26 @@ function normalizeSleep(modeValue: unknown, endValue: unknown): { mode: SleepTim
   return endAt ? { mode, endAt } : { mode: 'off', endAt: null }
 }
 
+function isAudioQuality(value: unknown): value is AudioQuality {
+  return value === 'standard' || value === 'saver' || value === 'lossless'
+}
+
+function isLyricMotion(value: unknown): value is LyricMotion {
+  return value === 'aurora' || value === 'focus' || value === 'calm'
+}
+
 function normalizeAudioSettings(state: Partial<PlayerState>): Partial<PlayerState> {
   const sleep = normalizeSleep(state.sleepTimerMode, state.sleepTimerEndAt)
   return {
+    quality: isAudioQuality(state.quality) ? state.quality : 'standard',
     discordRpcEnabled: typeof state.discordRpcEnabled === 'boolean' ? state.discordRpcEnabled : true,
     crossfadeEnabled: typeof state.crossfadeEnabled === 'boolean' ? state.crossfadeEnabled : false,
     crossfadeSeconds: Number.isFinite(state.crossfadeSeconds)
       ? Math.max(0, Math.min(12, Math.round(state.crossfadeSeconds as number)))
       : 0,
+    automixEnabled: typeof state.automixEnabled === 'boolean' ? state.automixEnabled : false,
+    visualizerEnabled: typeof state.visualizerEnabled === 'boolean' ? state.visualizerEnabled : true,
+    lyricMotion: isLyricMotion(state.lyricMotion) ? state.lyricMotion : 'aurora',
     eqEnabled: typeof state.eqEnabled === 'boolean' ? state.eqEnabled : false,
     eqPreset: isEqPreset(state.eqPreset) ? state.eqPreset : 'flat',
     eqBands: normalizeEqBands(state.eqBands),
@@ -338,6 +362,9 @@ export const usePlayerStore = create<PlayerState>()(
       discordRpcEnabled: true,
       crossfadeEnabled: false,
       crossfadeSeconds: 0,
+      automixEnabled: false,
+      visualizerEnabled: true,
+      lyricMotion: 'aurora',
       eqEnabled: false,
       eqPreset: 'flat',
       eqBands: [...EQ_PRESETS.flat],
@@ -758,6 +785,39 @@ export const usePlayerStore = create<PlayerState>()(
       setCrossfade: (seconds) => set({
         crossfadeSeconds: Number.isFinite(seconds) ? Math.max(0, Math.min(12, Math.round(seconds))) : 0,
       }),
+      setAutomixEnabled: (value) => set({ automixEnabled: Boolean(value) }),
+      setVisualizerEnabled: (value) => set({ visualizerEnabled: Boolean(value) }),
+      setLyricMotion: (value) => set({ lyricMotion: isLyricMotion(value) ? value : 'aurora' }),
+
+      markOfflineTracks: (ids) => set((state) => {
+        const ready = new Set(ids)
+        const all = [
+          ...state.queue,
+          ...state.liked,
+          ...state.history,
+          ...state.playlists.flatMap((playlist) => playlist.tracks),
+        ]
+        const changed = all.some((track) => Boolean(track.offlineReady) !== ready.has(track.videoId ?? track.id))
+        if (!changed) return state
+        const patch = (track: Track): Track => {
+          const offline = ready.has(track.videoId ?? track.id)
+          if (Boolean(track.offlineReady) === offline) return track
+          return { ...track, offlineReady: offline }
+        }
+        const nextQueue = state.queue.map(patch)
+        const nextLiked = state.liked.map(patch)
+        const nextHistory = state.history.map(patch)
+        const nextPlaylists = state.playlists.map((playlist) => ({
+          ...playlist,
+          tracks: playlist.tracks.map(patch),
+        }))
+        return {
+          queue: nextQueue,
+          liked: nextLiked,
+          history: nextHistory,
+          playlists: nextPlaylists,
+        }
+      }),
       setEqEnabled: (value) => set({ eqEnabled: Boolean(value) }),
       setEqPreset: (preset) => set((state) => ({
         eqPreset: preset,
@@ -804,6 +864,9 @@ export const usePlayerStore = create<PlayerState>()(
         discordRpcEnabled: state.discordRpcEnabled,
         crossfadeEnabled: state.crossfadeEnabled,
         crossfadeSeconds: state.crossfadeSeconds,
+        automixEnabled: state.automixEnabled,
+        visualizerEnabled: state.visualizerEnabled,
+        lyricMotion: state.lyricMotion,
         eqEnabled: state.eqEnabled,
         eqPreset: state.eqPreset,
         eqBands: state.eqBands,

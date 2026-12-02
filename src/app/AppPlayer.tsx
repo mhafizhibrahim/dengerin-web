@@ -3,6 +3,7 @@ import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
 import { Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { useDesktopLayout } from './hooks/useDesktopLayout'
 import { useDesktopShortcuts } from './hooks/useDesktopShortcuts'
+import { useOfflineLibrary } from './hooks/useOfflineLibrary'
 import {
   RIGHT_WIDTH,
   SIDEBAR_WIDTH,
@@ -38,7 +39,9 @@ import TopBar from './components/TopBar'
 import ArtistPage from './pages/ArtistPage'
 import CategoryPage from './pages/CategoryPage'
 import CollectionPage from './pages/CollectionPage'
+import DownloadsPage from './pages/DownloadsPage'
 import HomePage from './pages/HomePage'
+import LibraryPage from './pages/LibraryPage'
 import LyricsPage from './pages/LyricsPage'
 import LyricsFullscreenPage from './pages/LyricsFullscreenPage'
 import SearchPage from './pages/SearchPage'
@@ -50,6 +53,7 @@ import './app.css'
 export default function AppPlayer() {
   const navigate = useNavigate()
   const location = useLocation()
+  useOfflineLibrary()
   const panelOpen = usePlayerStore((state) => state.panelOpen)
   const sidebarCollapsed = usePlayerStore((state) => state.sidebarCollapsed)
   const setSidebarCollapsed = usePlayerStore((state) => state.setSidebarCollapsed)
@@ -272,6 +276,8 @@ export default function AppPlayer() {
                     <Route path="category/:id" element={<CategoryPage />} />
                     <Route path="lyrics" element={<LyricsPage />} />
                     <Route path="lyrics/layar-penuh" element={<LyricsFullscreenPage />} />
+                    <Route path="library" element={<LibraryPage />} />
+                    <Route path="downloads" element={<DownloadsPage />} />
                     <Route path="liked" element={<CollectionPage variant="liked" />} />
                     <Route path="playlist/:id" element={<CollectionPage />} />
                     <Route path="ytm-playlist/:id" element={<YtmPlaylistPage />} />

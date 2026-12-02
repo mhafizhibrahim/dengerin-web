@@ -104,7 +104,8 @@ export default function AudioBridge() {
       return () => { cancelled = true }
     }
     if ((state.isPlaying || state.resumePending) && !audioEngine.matchesCurrent(track)) state.setLoading(true)
-    if (isOffline()) {
+    // Lagu lokal/cache tetap diputar saat jaringan putus.
+    if (isOffline() && !track.localId && !track.offlineReady) {
       audioEngine.holdForOffline()
       return () => { cancelled = true }
     }

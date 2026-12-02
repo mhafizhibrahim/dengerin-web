@@ -21,3 +21,8 @@ export function openBackendLog(): Promise<void> {
 export function quitApp(): Promise<void> {
   return invoke('quit_app')
 }
+
+/** Dialog folder musik bawaan sistem; null bila pengguna membatalkan. */
+export function pickMusicFolder(): Promise<string | null> {
+  return invoke<string | null>('pick_music_folder')
+}

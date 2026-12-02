@@ -4,7 +4,7 @@ import { Link, useNavigate } from 'react-router-dom'
 import { SPRING_SNAPPY } from '../lib/motion'
 import type { LocalPlaylist } from '../store/playerStore'
 import { usePlayerStore } from '../store/playerStore'
-import { importSpotifyPlaylist } from '../lib/api'
+import { importSpotifyPlaylist, isDesktopApp } from '../lib/api'
 import { hasDraggedTrack, readDraggedTrack } from '../lib/dragTrack'
 import { importedTracks } from '../lib/spotify'
 import {
@@ -12,8 +12,10 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CloseIcon,
+  DownloadIcon,
   HeartIcon,
   ImportIcon,
+  LibraryIcon,
   MoreIcon,
   PencilIcon,
   SearchIcon,
@@ -336,6 +338,26 @@ export default function Sidebar({ compact = false, width = 240 }: { compact?: bo
             <HeartIcon className="h-5 w-5" filled />
           </Link>
         </Tooltip>
+        {isDesktopApp && (
+          <>
+            <Tooltip label="Perpustakaan Lokal" side="right">
+              <Link
+                to="/app/library"
+                className="flex h-10 w-10 items-center justify-center rounded-md bg-gradient-to-br from-[#1E7A4A] to-[#25F16B] text-black"
+              >
+                <LibraryIcon className="h-5 w-5" />
+              </Link>
+            </Tooltip>
+            <Tooltip label="Unduhan Offline" side="right">
+              <Link
+                to="/app/downloads"
+                className="flex h-10 w-10 items-center justify-center rounded-md bg-elevated text-secondary hover:bg-hover hover:text-ink"
+              >
+                <DownloadIcon className="h-5 w-5" />
+              </Link>
+            </Tooltip>
+          </>
+        )}
         <Tooltip label="Impor playlist" side="right">
           <button
             type="button"
@@ -452,6 +474,35 @@ export default function Sidebar({ compact = false, width = 240 }: { compact?: bo
               <span className="block text-xs text-secondary">Playlist • {liked.length} lagu</span>
             </span>
           </Link>
+
+          {isDesktopApp && (
+            <>
+              <Link
+                to="/app/library"
+                className="mb-1 flex items-center gap-3 rounded-lg p-2 transition-colors duration-200 hover:bg-ink/[0.07]"
+              >
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-[#1E7A4A] to-[#25F16B] text-black">
+                  <LibraryIcon className="h-5 w-5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-bold">Perpustakaan Lokal</span>
+                  <span className="block text-xs text-secondary">FLAC, WAV, ALAC, M4A</span>
+                </span>
+              </Link>
+              <Link
+                to="/app/downloads"
+                className="mb-1 flex items-center gap-3 rounded-lg p-2 transition-colors duration-200 hover:bg-ink/[0.07]"
+              >
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-elevated text-secondary">
+                  <DownloadIcon className="h-5 w-5" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block truncate text-sm font-bold">Unduhan Offline</span>
+                  <span className="block text-xs text-secondary">Putar tanpa jaringan</span>
+                </span>
+              </Link>
+            </>
+          )}
 
           {filter === 'liked' && (
             <div className="mt-1 space-y-0.5">

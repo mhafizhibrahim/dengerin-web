@@ -1,4 +1,7 @@
-export type AudioQuality = 'standard' | 'saver'
+export type AudioQuality = 'standard' | 'saver' | 'lossless'
+
+/** Mode koreografi baris lirik; Calm otomatis dipakai saat reduced-motion aktif. */
+export type LyricMotion = 'aurora' | 'focus' | 'calm'
 
 /** Batas satu playlist/antrean: 10.000 lagu, mengikuti kapasitas pemutar desktop. */
 export const MAX_PLAYLIST_TRACKS = 10_000
@@ -50,6 +53,87 @@ export interface ApiTrack {
   channelId?: string
   videoId?: string
   source?: string
+  /** Lagu berasal dari perpustakaan lokal; id berbentuk `local:<hash>`. */
+  localId?: string
+  /** Audio tersedia di cache offline perangkat ini. */
+  offlineReady?: boolean
+  lossless?: boolean
+  hiRes?: boolean
+  format?: string
+  bitDepth?: number
+  sampleRate?: number
+  bitrate?: number
+  fileSize?: number
+  bpm?: number
+  musicalKey?: string
+}
+
+/** Satu berkas audio hasil pemindaian folder musik lokal. */
+export interface LocalTrack {
+  id: string
+  title: string
+  artist: string
+  album: string
+  duration: number
+  format: string
+  codec: string
+  bitrate: number
+  sampleRate: number
+  bitDepth: number
+  channels: number
+  size: number
+  lossless: boolean
+  hiRes: boolean
+  artworkUrl: string
+  root: string
+  addedAt: number
+  bpm?: number
+}
+
+export interface LocalLibrary {
+  roots: string[]
+  tracks: LocalTrack[]
+  scannedAt: number
+  scanning: boolean
+  error?: string
+}
+
+/** Satu lagu yang sudah diunduh untuk diputar tanpa jaringan. */
+export interface OfflineEntry {
+  id: string
+  title: string
+  artist: string
+  duration: number
+  quality: AudioQuality
+  size: number
+  format: string
+  createdAt: number
+}
+
+export type OfflineJobStatus = 'queued' | 'running' | 'done' | 'error'
+
+export interface OfflineJob {
+  id: string
+  trackId: string
+  title: string
+  artist: string
+  quality: AudioQuality
+  status: OfflineJobStatus
+  progress: number
+  error?: string
+}
+
+export interface OfflineState {
+  entries: OfflineEntry[]
+  jobs: OfflineJob[]
+  totalBytes: number
+}
+
+/** Petunjuk lagu untuk pencocokan lossless lokal di backend. */
+export interface StreamHint {
+  title?: string
+  artist?: string
+  duration?: number
 }
 
 export interface ApiArtist {

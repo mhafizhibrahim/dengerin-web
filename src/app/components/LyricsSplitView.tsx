@@ -13,6 +13,7 @@ import { useProgressTime } from '../player/playbackProgress'
 import { selectCurrentTrack, usePlayerStore } from '../store/playerStore'
 import { useLyrics } from '../hooks/useLyrics'
 import { useArtworkTheme } from '../utils/artworkTheme'
+import { lyricLineClass } from '../lib/lyricMotion'
 import {
   CheckIcon,
   CloseIcon,
@@ -324,7 +325,7 @@ function LyricsPanel({
 }) {
   const track = usePlayerStore(selectCurrentTrack)
   const seek = usePlayerStore((state) => state.seek)
-  const { lines, hasTiming, offset, setOffset, active, loading, error, containerRef, activeLineRef, autoScrollPaused, resumeAutoScroll } = useLyrics(track)
+  const { lines, hasTiming, offset, setOffset, active, motion: lyricMotion, loading, error, containerRef, activeLineRef, autoScrollPaused, resumeAutoScroll } = useLyrics(track)
   const subtitle = offsetSubtitle(hasTiming, offset)
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -402,7 +403,7 @@ function LyricsPanel({
               data-line={index}
               type="button"
               onClick={() => hasTiming && seek(Math.max(0, line.time - offset))}
-              className={`block w-full whitespace-pre-wrap break-words rounded-2xl px-2 py-2.5 text-left text-[clamp(1.3rem,2.4vw,2.15rem)] leading-[1.32] tracking-[-0.03em] transition-[color,opacity,transform] duration-300 ease-soft ${
+              className={`${lyricLineClass(lyricMotion, isActive, past)} block w-full whitespace-pre-wrap break-words rounded-2xl px-2 py-2.5 text-left text-[clamp(1.3rem,2.4vw,2.15rem)] leading-[1.32] tracking-[-0.03em] transition-[color,opacity,transform] duration-300 ease-soft ${
                 isActive
                   ? 'scale-[1.015] font-extrabold text-white'
                   : past
@@ -413,7 +414,7 @@ function LyricsPanel({
                 textShadow: isActive ? '0 0 30px rgba(255,255,255,0.18)' : undefined,
               }}
             >
-              {line.text}
+              <span className="soniv-lyric-text">{line.text}</span>
             </button>
           )
         })}

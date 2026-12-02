@@ -329,13 +329,24 @@ export default function PlayerBar() {
                 </motion.button>
               </Tooltip>
               <div className="min-w-0">
-                <button
-                  type="button"
-                  onClick={() => setPanel('info')}
-                  className="block max-w-full cursor-pointer truncate text-left text-sm font-medium text-ink hover:underline"
-                >
-                  {track?.title || 'Belum ada lagu'}
-                </button>
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setPanel('info')}
+                    className="block max-w-full cursor-pointer truncate text-left text-sm font-medium text-ink hover:underline"
+                  >
+                    {track?.title || 'Belum ada lagu'}
+                  </button>
+                  {track?.hiRes && (
+                    <span className="shrink-0 rounded-full bg-accent/15 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.08em] text-accent">Hi-Res</span>
+                  )}
+                  {!track?.hiRes && track?.lossless && (
+                    <span className="shrink-0 rounded-full bg-white/10 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.08em] text-secondary">Lossless</span>
+                  )}
+                  {track?.localId && !track.lossless && (
+                    <span className="shrink-0 rounded-full bg-white/10 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.08em] text-secondary">Lokal</span>
+                  )}
+                </div>
                 <button
                   type="button"
                   onClick={openArtist}

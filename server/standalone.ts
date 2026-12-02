@@ -5,6 +5,7 @@ import { networkInterfaces } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createApiMiddleware, createLocalApiMiddleware } from '../api/_lib/musicApi.js'
+import { createDesktopLocalRoutes, isLocalOnlyPath } from './localRoutes.js'
 
 /**
  * youtubei.js mencetak stack "JIT generated this class" untuk node YouTube baru.
@@ -26,6 +27,7 @@ const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
 const LAN_TOKEN = randomBytes(24).toString('hex')
 
 const localApi = createLocalApiMiddleware()
+const desktopRoutes = createDesktopLocalRoutes()
 const api = createApiMiddleware()
 
 const scriptDir = path.dirname(fileURLToPath(import.meta.url))
@@ -165,7 +167,7 @@ function applyLocalHeaders(req: IncomingMessage, res: ServerResponse): boolean {
   res.setHeader('Vary', 'Origin')
   if (allowed) {
     res.setHeader('Access-Control-Allow-Origin', origin)
-    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS')
+    res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, DELETE, OPTIONS')
     res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Range, X-Soniv-Token')
     res.setHeader('Access-Control-Expose-Headers', 'Accept-Ranges, Content-Range, Content-Length, X-Soniv-Audio, X-Soniv-Source')
   }
@@ -278,6 +280,13 @@ const server = createServer((req, res) => {
     return
   }
 
+  // Perpustakaan lokal dan cache offline tidak pernah boleh dibuka dari LAN,
+  // bahkan dengan token yang sah. Balas 403 sebelum gerbang token.
+  if (!loopback && isLocalOnlyPath(pathname)) {
+    sendJson(res, 403, { error: 'Hanya tersedia dari perangkat ini', code: 'LOOPBACK_ONLY' })
+    return
+  }
+
   if (!loopback) {
     if (pathname.startsWith('/api/')) {
       if (!isValidLanToken(readLanToken(req, url))) {
@@ -290,20 +299,22 @@ const server = createServer((req, res) => {
     }
   }
 
-  localApi(req, res, () => {
-    api(req, res, () => {
-      if (res.headersSent || res.writableEnded) return
-      if (pathname.startsWith('/api/')) {
-        sendJson(res, 404, { error: 'Rute tidak ditemukan', code: 'ROUTE_NOT_FOUND' })
-        return
-      }
-      if (req.method !== 'GET' && req.method !== 'HEAD') {
-        res.statusCode = 405
-        res.setHeader('Allow', 'GET, HEAD')
-        res.end()
-        return
-      }
-      serveStatic(req, res, pathname)
+  desktopRoutes(req, res, () => {
+    localApi(req, res, () => {
+      api(req, res, () => {
+        if (res.headersSent || res.writableEnded) return
+        if (pathname.startsWith('/api/')) {
+          sendJson(res, 404, { error: 'Rute tidak ditemukan', code: 'ROUTE_NOT_FOUND' })
+          return
+        }
+        if (req.method !== 'GET' && req.method !== 'HEAD') {
+          res.statusCode = 405
+          res.setHeader('Allow', 'GET, HEAD')
+          res.end()
+          return
+        }
+        serveStatic(req, res, pathname)
+      })
     })
   })
 })

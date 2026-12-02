@@ -8,12 +8,14 @@ import { safeArtworkUrl, squareCropClass } from '../lib/artwork'
 import { openExternalUrl } from '../lib/external'
 import { useLyrics } from '../hooks/useLyrics'
 import { useVirtualRows } from '../hooks/useVirtualRows'
+import { lyricLineClass } from '../lib/lyricMotion'
 import { useArtworkTheme } from '../utils/artworkTheme'
 import { formatTime, qualityDetails } from '../lib/format'
 import { openSettingsModal } from '../lib/modalEvents'
 import { controlTap, panelViewVariants } from '../lib/motion'
 import { useProgressTime } from '../player/playbackProgress'
 import { selectCurrentTrack, usePlayerStore } from '../store/playerStore'
+import AudioVisualizer from './AudioVisualizer'
 import {
   BluetoothIcon,
   CheckCircleIcon,
@@ -461,7 +463,7 @@ function ArtistCard({ track }: { track: Track }) {
 function LyricsCard({ track, children }: { track: Track | null; children?: ReactNode }) {
   const navigate = useNavigate()
   const seek = usePlayerStore((state) => state.seek)
-  const { lines, hasTiming, offset, setOffset, active, loading, error, containerRef, activeLineRef, autoScrollPaused, resumeAutoScroll } = useLyrics(track, true)
+  const { lines, hasTiming, offset, setOffset, active, motion: lyricMotion, loading, error, containerRef, activeLineRef, autoScrollPaused, resumeAutoScroll } = useLyrics(track, true)
 
   if (!track) return null
 
@@ -505,7 +507,7 @@ function LyricsCard({ track, children }: { track: Track | null; children?: React
               data-line={index}
               type="button"
               onClick={() => hasTiming && seek(Math.max(0, line.time - offset))}
-              className={`block w-full break-words rounded-lg px-2 text-left text-[19px] font-bold leading-[1.32] tracking-[-0.02em] transition-[color,opacity,transform] duration-300 ease-soft xl:text-[21px] ${
+              className={`${lyricLineClass(lyricMotion, isActive, hasTiming && index < active)} block w-full break-words rounded-lg px-2 text-left text-[19px] font-bold leading-[1.32] tracking-[-0.02em] transition-[color,opacity,transform] duration-300 ease-soft xl:text-[21px] ${
                 isActive
                   ? 'text-white'
                   : hasTiming && index < active
@@ -516,7 +518,7 @@ function LyricsCard({ track, children }: { track: Track | null; children?: React
                 textShadow: isActive ? '0 0 24px rgba(255,255,255,0.18)' : undefined,
               }}
             >
-              {line.text}
+              <span className="soniv-lyric-text">{line.text}</span>
             </button>
           )
         })}
@@ -678,6 +680,8 @@ function NowPlayingView({ track }: { track: Track | null }) {
           </div>
         </div>
 
+        <AudioVisualizer className="mt-2 shrink-0 px-1" />
+
         <div className="mt-3 flex w-full shrink-0 items-start justify-between gap-2">
           <div className="min-w-0">
             <h3 className="truncate text-xl font-bold leading-tight text-ink">{track.title}</h3>
@@ -687,6 +691,25 @@ function NowPlayingView({ track }: { track: Track | null }) {
             >
               {track.artist}
             </Link>
+            {(track.localId || track.lossless || track.hiRes) && (
+              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                {track.localId && (
+                  <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.08em] text-accent">Lokal</span>
+                )}
+                {track.hiRes && (
+                  <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.08em] text-secondary">Hi-Res</span>
+                )}
+                {track.lossless && (
+                  <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.08em] text-secondary">Lossless</span>
+                )}
+                {track.format && (
+                  <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.08em] text-secondary">
+                    {track.format}
+                    {track.bitDepth ? ` • ${track.bitDepth}-bit` : ''}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
           <div className="flex shrink-0 items-center gap-0.5">
             <TrackMenu track={track} />

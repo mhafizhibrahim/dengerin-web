@@ -324,7 +324,18 @@ function TrackRow({
           logoClassName="h-5 w-5"
         />
         <div className="min-w-0">
-          <p className={`truncate text-sm font-semibold ${active ? 'text-accent' : 'text-ink'}`}>{track.title}</p>
+          <div className="flex min-w-0 items-center gap-2">
+            <p className={`truncate text-sm font-semibold ${active ? 'text-accent' : 'text-ink'}`}>{track.title}</p>
+            {track.localId && (
+              <span className="shrink-0 rounded-full bg-accent/15 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.08em] text-accent">Lokal</span>
+            )}
+            {track.lossless && !track.localId && (
+              <span className="shrink-0 rounded-full bg-white/10 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.08em] text-secondary">Lossless</span>
+            )}
+            {track.offlineReady && (
+              <span className="shrink-0 rounded-full bg-white/10 px-1.5 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.08em] text-secondary">Offline</span>
+            )}
+          </div>
           <button
             type="button"
             onClick={() => navigate(`/app/artist/${encodeURIComponent(track.channelId || track.artist)}?name=${encodeURIComponent(track.artist)}`)}

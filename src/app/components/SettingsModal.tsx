@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import type { AudioQuality } from '../../../shared/types'
+import type { AudioQuality, LyricMotion } from '../../../shared/types'
 import { useDesktopUpdate } from '../hooks/useDesktopUpdate'
 import { isDesktopApp } from '../lib/api'
 import { openExternalUrl } from '../lib/external'
@@ -44,6 +44,13 @@ const TABS: ReadonlyArray<DiscordModalTab<SettingsModalTab>> = [
 const QUALITY_OPTIONS: Array<{ id: AudioQuality; title: string; extra: string }> = [
   { id: 'standard', title: 'Standar Stabil (~3–4 MB/lagu)', extra: 'Jernih dan aman untuk koneksi stabil.' },
   { id: 'saver', title: 'Hemat Data (~1,8 MB/lagu)', extra: 'Paling ringan untuk kuota terbatas.' },
+  { id: 'lossless', title: 'Lossless Hybrid (lokal dulu)', extra: 'Putar FLAC/WAV/ALAC dari folder lokal; fallback mulus ke standar bila tidak ada.' },
+]
+
+const LYRIC_MOTION_OPTIONS: Array<{ id: LyricMotion; title: string; desc: string }> = [
+  { id: 'aurora', title: 'Aurora Sweep', desc: 'Karaoke fill, ribbon aurora, echo comet, dan breath lead-in.' },
+  { id: 'focus', title: 'Focus Rise', desc: 'Baris aktif naik lembut dengan sorotan tenang.' },
+  { id: 'calm', title: 'Calm', desc: 'Hanya opacity dan warna; paling hemat gerak.' },
 ]
 
 type SettingsModalProps = {
@@ -62,6 +69,12 @@ export default function SettingsModal({ open, onClose, initialTab = 'audio' }: S
   const setQuality = usePlayerStore((state) => state.setQuality)
   const preResolve = usePlayerStore((state) => state.preResolve)
   const setPreResolve = usePlayerStore((state) => state.setPreResolve)
+  const automixEnabled = usePlayerStore((state) => state.automixEnabled)
+  const setAutomixEnabled = usePlayerStore((state) => state.setAutomixEnabled)
+  const visualizerEnabled = usePlayerStore((state) => state.visualizerEnabled)
+  const setVisualizerEnabled = usePlayerStore((state) => state.setVisualizerEnabled)
+  const lyricMotion = usePlayerStore((state) => state.lyricMotion)
+  const setLyricMotion = usePlayerStore((state) => state.setLyricMotion)
   const discordRpcEnabled = usePlayerStore((state) => state.discordRpcEnabled)
   const setDiscordRpcEnabled = usePlayerStore((state) => state.setDiscordRpcEnabled)
   const historyCount = usePlayerStore((state) => state.history.length)
@@ -129,7 +142,7 @@ export default function SettingsModal({ open, onClose, initialTab = 'audio' }: S
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2">
-            {QUALITY_OPTIONS.map((option) => {
+            {QUALITY_OPTIONS.filter((option) => option.id !== 'lossless' || isDesktopApp).map((option) => {
               const details = qualityDetails(option.id)
               const selected = quality === option.id
               return (
@@ -160,6 +173,58 @@ export default function SettingsModal({ open, onClose, initialTab = 'audio' }: S
           </div>
 
           <CrossfadeControl />
+
+          {isDesktopApp && (
+            <div className="flex items-start justify-between gap-5 rounded-xl bg-elevated p-3">
+              <div className="min-w-0">
+                <p className="text-xs font-bold text-ink">Smart Automix</p>
+                <p className="mt-1 text-[11px] leading-relaxed text-secondary">
+                  Transisi equal-power berbasis BPM dan energi outro. Aktif otomatis walau crossfade manual mati.
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={automixEnabled}
+                aria-label="Smart Automix"
+                onClick={() => setAutomixEnabled(!automixEnabled)}
+                className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 ${
+                  automixEnabled ? 'bg-accent' : 'bg-elevated-2'
+                }`}
+              >
+                <span
+                  className={`h-5 w-5 rounded-full bg-ink transition-transform duration-200 ease-soft ${
+                    automixEnabled ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+          )}
+
+          <div className="flex items-start justify-between gap-5 rounded-xl bg-elevated p-3">
+            <div className="min-w-0">
+              <p className="text-xs font-bold text-ink">Visualizer Real-time</p>
+              <p className="mt-1 text-[11px] leading-relaxed text-secondary">
+                Spektrum ringan berbasis AnalyserNode di panel Now Playing; mati otomatis saat reduced-motion.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={visualizerEnabled}
+              aria-label="Visualizer real-time"
+              onClick={() => setVisualizerEnabled(!visualizerEnabled)}
+              className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 ${
+                visualizerEnabled ? 'bg-accent' : 'bg-elevated-2'
+              }`}
+            >
+              <span
+                className={`h-5 w-5 rounded-full bg-ink transition-transform duration-200 ease-soft ${
+                  visualizerEnabled ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
 
           <div className="flex items-start justify-between gap-5 rounded-xl bg-elevated p-3">
             <div className="min-w-0">
@@ -199,6 +264,37 @@ export default function SettingsModal({ open, onClose, initialTab = 'audio' }: S
           </div>
 
           <ThemeSelector />
+
+          <div className="rounded-2xl bg-panel p-4">
+            <div>
+              <h4 className="text-sm font-bold text-ink">Animasi Lirik</h4>
+              <p className="mt-1 text-[11px] leading-relaxed text-secondary">
+                Koreografi yang sama dipakai di lirik tersemat, layar penuh, panel Now Playing, dan Floating Lyrics.
+                Reduced-motion otomatis memakai Calm.
+              </p>
+            </div>
+            <div className="mt-3 grid gap-2 sm:grid-cols-3">
+              {LYRIC_MOTION_OPTIONS.map((option) => {
+                const selected = lyricMotion === option.id
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={selected}
+                    onClick={() => setLyricMotion(option.id)}
+                    className={`rounded-xl p-3 text-left transition-colors duration-200 ${
+                      selected ? 'bg-accent/15' : 'bg-elevated hover:bg-hover'
+                    }`}
+                  >
+                    <span className={`block text-xs font-extrabold ${selected ? 'text-accent' : 'text-ink'}`}>
+                      {option.title}
+                    </span>
+                    <span className="mt-1 block text-[10px] leading-relaxed text-secondary">{option.desc}</span>
+                  </button>
+                )
+              })}
+            </div>
+          </div>
 
           <button
             type="button"

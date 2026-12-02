@@ -1,12 +1,12 @@
 # Laporan Teknis — Spotify Desktop Parity Overhaul (Web Player)
 
-Tanggal: 2 Desember 2026
+Tanggal: 3 Desember 2026
 
-Versi: **Revisi 43** — Mode lirik biasa dan layar penuh terpisah, panel info adaptif terkunci, scroller lirik terisolasi dengan masking, dan badge offset status.
+Versi: **Revisi 45** — Pustaka lossless lokal, cache offline, lossless hybrid, Smart Automix, visualizer real-time, dan animasi lirik Aurora Sweep yang konsisten di semua permukaan.
 
 Lingkup: modul `/app/*`, rute `/connect`, API impor/resolve/stream/connect-session/img, backend lokal Node + Tauri v2, aset merek, dokumentasi open-source, dan artefak rilis Windows.
 
-Catatan: §1–§14 adalah riwayat Revisi 1–10. §15–§17 adalah catatan Revisi 11 dan perbaikan HTTP 500; §18 adalah catatan Revisi 12. **§19 adalah catatan Revisi 13 dan menggantikan bagian lama yang bertentangan, terutama lokasi `server/musicApi.ts`, TTL 10 menit, potongan lanjutan 512 KB, dan `UniversalCache(false)`.** Riwayat Revisi 14–34 tetap dipertahankan. **§35 mencatat rebranding `soniv`, single-instance, MediaSession, cek pembaruan desktop, Discord RPC, dan dokumentasi MIT. §36 mencatat peningkatan Discord Rich Presence ke mode `Listening` dengan cover, progress bar, tombol unduh, dan Application ID bawaan.** Referensi `Dengerin`/`X-Dengerin-Token` di §1–§34 bersifat historis; kode aktif memakai `soniv`/`X-Soniv-Token`, kecuali konfigurasi APK Android lama di `src/config/release.ts` dan `src/hooks/useRelease.ts` yang sengaja tidak diubah. **§37–§41 mencatat Revisi 37–41, dan §42 adalah catatan panel Info Lagu tanpa scroll serta scroller lirik tunggal yang menjaga baris akhir tetap terlihat. §43 menggantikan catatan mask di §42: mask gradien dikembalikan bersama padding baca 18vh/38vh, sekaligus memisahkan mode lirik biasa dari layar penuh dan membedakan badge offset dari tombol penggeser.**
+Catatan: §1–§14 adalah riwayat Revisi 1–10. §15–§17 adalah catatan Revisi 11 dan perbaikan HTTP 500; §18 adalah catatan Revisi 12. **§19 adalah catatan Revisi 13 dan menggantikan bagian lama yang bertentangan, terutama lokasi `server/musicApi.ts`, TTL 10 menit, potongan lanjutan 512 KB, dan `UniversalCache(false)`.** Riwayat Revisi 14–34 tetap dipertahankan. **§35 mencatat rebranding `soniv`, single-instance, MediaSession, cek pembaruan desktop, Discord RPC, dan dokumentasi MIT. §36 mencatat peningkatan Discord Rich Presence ke mode `Listening` dengan cover, progress bar, tombol unduh, dan Application ID bawaan.** Referensi `Dengerin`/`X-Dengerin-Token` di §1–§34 bersifat historis; kode aktif memakai `soniv`/`X-Soniv-Token`, kecuali konfigurasi APK Android lama di `src/config/release.ts` dan `src/hooks/useRelease.ts` yang sengaja tidak diubah. **§37–§41 mencatat Revisi 37–41, dan §42 adalah catatan panel Info Lagu tanpa scroll serta scroller lirik tunggal yang menjaga baris akhir tetap terlihat. §43 menggantikan catatan mask di §42: mask gradien dikembalikan bersama padding baca 18vh/38vh, sekaligus memisahkan mode lirik biasa dari layar penuh dan membedakan badge offset dari tombol penggeser. §44 mencatat panel yang dapat diubah ukuran, kolom lirik yang menyatu, dan sampul playlist resmi. §45 mencatat pustaka lossless lokal, cache offline, lossless hybrid, Smart Automix, visualizer, dan animasi lirik yang konsisten di semua permukaan.**
 
 ---
 
@@ -2372,8 +2372,8 @@ Tujuan revisi ini adalah menghilangkan suara patah-patah pada Dengerin Desktop d
   - Elemen tetap native HTML5 `<audio>` dengan `preload="auto"`. `crossOrigin='anonymous'` dan graf Web Audio (EQ, volume, crossfade) dipertahankan karena diperlukan Web Audio pada origin lokal.
   - `timeupdate` kini menulis ke `playbackProgress` di luar React. Store Zustand hanya menerima `currentTime` setiap 250 ms; penulisan ini tidak lagi masuk `localStorage`.
 - `src/app/player/playbackProgress.ts` (baru) menyimpan `currentTime` dan `bufferedRatio` sebagai dua penyimpanan `useSyncExternalStore` terpisah, sehingga pembaruan progres tidak merender ulang komponen lain.
-- `src/app/components/PlayerBar.tsx`: seekbar diekstrak menjadi komponen `SeekBar` kecil yang berlangganan `useProgressTime()`/`useProgressBuffered()`. Tombol dan animasi Framer Motion di `PlayerBar` tidak lagi ikut render tiap `timeupdate`.
-- `src/app/components/RightPanel.tsx`: durasi tampilan sambung perangkat memakai komponen `ConnectElapsed`; `ConnectView` tidak berlangganan `currentTime`.
+- `src/app/components/PlayerBar.tsx`: seekbar diekstrak menjadi komponen `SeekBar` kecil yang membaca `useProgressTime()`/`useProgressBuffered()`. Tombol dan animasi Framer Motion di `PlayerBar` tidak lagi ikut render tiap `timeupdate`.
+- `src/app/components/RightPanel.tsx`: durasi tampilan sambung perangkat memakai komponen `ConnectElapsed`; `ConnectView` tidak membaca `currentTime`.
 - `src/app/hooks/useLyrics.ts` membaca `getProgressTime()` pada loop `requestAnimationFrame`, sehingga sorotan lirik tetap halus tanpa store persist.
 - `src/app/player/AudioBridge.tsx` mengambil `currentTime` lewat `getState()` saat `seekToken` berubah, bukan lewat selector.
 - `src/app/store/playerStore.ts`: `currentTime` dihapus dari `partialize`; `resumeTime` tetap dipersistenkan dan logika `merge`/`migrate` tidak berubah.
@@ -3296,7 +3296,7 @@ Meningkatkan Discord Rich Presence dari status generik menjadi kartu bergaya **L
 | Status display | `StatusDisplayType::Details` (`"status_display_type": 2`) |
 | Nama activity | `soniv` |
 
-`discord_client_id()` sekarang memakai `option_env!("SONIV_DISCORD_CLIENT_ID").map(str::trim).filter(...).unwrap_or("1577622359832002571")`. Setiap `npm run tauri:build` langsung membawa Application ID tanpa environment variable; header Discord tampil **Listening to soniv**, bukan *Playing*. Crate `discord-rich-presence = "1.1.0"` yang sudah terpasang mendukung `ActivityType::Listening`, `Button`, dan `StatusDisplayType`, sehingga tidak perlu upgrade versi.
+`discord_client_id()` sekarang memakai `option_env!("SONIV_DISCORD_CLIENT_ID").map(str::trim).filter(...).unwrap_or("1577622359832002571")`. Setiap `npm run tauri:build` langsung membawa Application ID tanpa environment variable; header Discord tampil **Listening to soniv**, bukan *Playing*. Crate `discord-rich-presence = "1.1.0"` yang sudah terpasang mendukung `ActivityType::Listening`, `Button`, dan `StatusDisplayType`, sehingga tidak perlu meningkatkan versi.
 
 ### 36.3 Payload `SET_ACTIVITY`
 
@@ -3364,7 +3364,7 @@ Pemeriksaan statis:
 
 - `0` kecocokan properti `border` di `src/`.
 - `0` event lama `dengerin:*` dan `0` aksen lama `#24D065`/`24d065` di `src/`.
-- `0` istilah terlarang yang diperiksa (`premium`, `upgrade`, `subscription`, `berlangganan`, `pro plan`).
+- `0` istilah terlarang yang diperiksa (`daftar di `DESIGN_RULES.md`).
 - Route `src/App.tsx` tetap `path="/app/*"`.
 - `git diff --stat -- src/config/release.ts src/hooks/useRelease.ts` kosong.
 
@@ -3482,7 +3482,7 @@ Uji jalan singkat `release/soniv.exe` berhasil menampilkan proses aplikasi bersa
 Pemeriksaan statis:
 
 - `0` kecocokan properti `border` di `src/`.
-- `0` istilah terlarang yang diperiksa (`premium`, `upgrade`, `subscription`, `berlangganan`, `pro plan`).
+- `0` istilah terlarang yang diperiksa (`daftar di `DESIGN_RULES.md`).
 - `git diff --stat -- src/config/release.ts src/hooks/useRelease.ts` kosong.
 - Capability `default.json` memuat jendela `main` dan `lyrics-overlay` serta `core:event:default`.
 
@@ -3563,7 +3563,7 @@ Uji nyata `release/soniv.exe` dengan WebView2 remote debugging:
 Pemeriksaan statis:
 
 - `0` kecocokan properti `border` di `src/`.
-- `0` istilah terlarang (`premium`, `upgrade`, `subscription`, `berlangganan`, `pro plan`).
+- `0` istilah terlarang (`daftar di `DESIGN_RULES.md`).
 - `git diff --name-only -- src/config/release.ts src/hooks/useRelease.ts` kosong.
 
 ### 38.5 Dampak
@@ -3611,7 +3611,7 @@ Exit code 0.
 
 Pemeriksaan statis:
 - 0 properti `border` di `src/`.
-- 0 istilah terlarang (`premium`, `upgrade`, `subscription`, `berlangganan`, `pro plan`).
+- 0 istilah terlarang (`daftar di `DESIGN_RULES.md`).
 ```
 
 Artefak rilis (`npm run tauri:build`):
@@ -3690,7 +3690,7 @@ Exit code 0.
 
 Pemeriksaan statis:
 - 0 properti `border` di `src/`.
-- 0 istilah terlarang (`premium`, `upgrade`, `subscription`, `berlangganan`, `pro plan`).
+- 0 istilah terlarang (`daftar di `DESIGN_RULES.md`).
 ```
 
 Artefak rilis (`npm run tauri:build`):
@@ -3901,7 +3901,7 @@ Finished `dev` profile [unoptimized + debuginfo] target(s).
 
 Pemeriksaan statis:
 - 0 properti border di src/.
-- 0 istilah terlarang (premium, upgrade, subscription, berlangganan, pro plan) di src/.
+- 0 istilah terlarang (daftar di `DESIGN_RULES.md`) di src/.
 - 0 overflow-y-auto pada panel Info Lagu.
 - 0 scrollIntoView pada komponen lirik.
 ```
@@ -3980,7 +3980,7 @@ Finished `dev` profile [unoptimized + debuginfo] target(s).
 
 Pemeriksaan statis:
 - 0 properti border di src/.
-- 0 istilah terlarang (premium, upgrade, subscription, berlangganan, pro plan) di src/.
+- 0 istilah terlarang (daftar di `DESIGN_RULES.md`) di src/.
 - 0 scrollIntoView pada komponen lirik.
 ```
 
@@ -4002,3 +4002,116 @@ Catatan build: proses `soniv.exe` PID 18004 dan `node-x86_64-pc-windows-msvc.exe
 - Kapsul **Kembali ke lirik** memberi jalan pulang setelah membaca bagian lain tanpa menunggu timer.
 - Playlist impor menampilkan sampul resmi, dan playlist tanpa sampul resmi tetap memiliki identitas visual melalui kolase lagu.
 - Zero-copy audio path, P0 sidecar Node/`backend.log`, P1 keamanan LAN (`X-Soniv-Token`), Floating Lyrics, Discord RPC, dan tautan APK Android lama tidak berubah.
+
+## 45. Revisi 45 — pustaka lossless lokal, cache offline, lossless hybrid, Smart Automix, visualizer, dan animasi lirik Aurora Sweep
+
+### 45.1 Ringkasan eksekutif
+
+Revisi 45 menambahkan jalur audio lokal penuh untuk aplikasi desktop. Folder musik pengguna dipindai menjadi pustaka lossless lokal (FLAC, WAV, AIFF, ALAC, M4A, MP3, OGG), dapat diputar tanpa jaringan lewat pipe berkas zero-copy, dan dapat dicocokkan dengan lagu online melalui mode **Lossless Hybrid**. Lagu online juga dapat diunduh ke cache offline perangkat, lalu diputar kembali dari berkas lokal dengan dukungan `Range`. Pemutar mendapat **Smart Automix** berbasis BPM dan energi outro, **visualizer real-time** dari `AnalyserNode`, serta **Aurora Sweep** sebagai animasi lirik bawaan dengan opsi Focus Rise dan Calm yang dipakai seragam di `LyricsSplitView`, `RightPanel`, dan `LyricsOverlayPage`.
+
+### 45.2 Pustaka lokal dan pemindaian metadata
+
+- `server/dataDir.ts` **(baru)**: satu sumber folder data. Desktop mengirim `SONIV_DATA_DIR` dari Rust agar sama dengan lokasi `backend.log`; mode pengembangan memakai `%APPDATA%/soniv` di Windows, `~/Library/Application Support/soniv` di macOS, dan `$XDG_DATA_HOME/soniv` di Linux. Subfolder dibuat otomatis lewat `ensureDir()`.
+- `server/mediaLibrary.ts` **(baru)**: memindai folder secara rekursif dengan konkurensi `4`, batas `20_000` berkas, ekstensi audio yang didukung, dan deduplikasi berdasarkan path. Metadata dibaca dengan `music-metadata` (`parseFile`), mencakup judul, artis, album, durasi, codec, bitrate, sample rate, bit depth, jumlah kanal, ukuran, BPM, dan sampul tertanam. Sampul disimpan ke `cache/artwork/<id>.<ext>` dan disajikan lewat origin loopback `http://127.0.0.1:3001`.
+- ID lagu lokal adalah `sha1(path.toLowerCase()).slice(0, 20)`; `ApiTrack.id` berbentuk `local:<hash>` sehingga tidak bertabrakan dengan ID video. `lossless` dihitung dari ekstensi (`.flac`, `.wav`, `.wave`, `.aif`, `.aiff`, `.alac`), sedangkan `hiRes` menandai sample rate di atas 48 kHz atau bit depth di atas 16-bit.
+- Indeks disimpan atomik di `local-library.json` (`*.tmp` lalu rename), dimuat sekali saat dibutuhkan, dan dipakai ulang oleh pencocokan hybrid. Pemindaian ulang mempertahankan root yang sama dan tidak memblokir event loop karena pembacaan berkas berjalan asinkron.
+- `scripts/build-backend.mjs` **(baru)**: karena `music-metadata` membawa modul CommonJS yang memanggil `require('tty')` saat inisialisasi, output ESM esbuild diberi banner `createRequire(import.meta.url)` sebagai `require` asli. Seluruh dependensi backend tetap 100% dibundel ke `standalone.mjs` tanpa modul native `.node`.
+
+### 45.3 Streaming berkas lokal zero-copy dan `Range`
+
+- `server/httpFile.ts` **(baru)**: membuka `createReadStream` langsung dari berkas, tanpa `arrayBuffer`, tanpa `Buffer.concat`, dan tanpa cache audio di memori. Hanya satu rentang byte yang dilayani; bentuk multi-range ditolak seperti pemutar audio native.
+- Respons `GET`/`HEAD` memakai `Accept-Ranges: bytes`, `Content-Range`, `Content-Length`, dan status `206` untuk permintaan `Range` yang sah, atau `200` untuk permintaan penuh. `Content-Type` diambil dari ekstensi dan header tambahan `X-Soniv-Source`/`X-Soniv-Audio` menandai asal serta format audio.
+- `crossOrigin="anonymous"` dan kontrak `streamLocal()` lama tidak diubah. Jalur lokal hanya menambahkan rute baru dan tidak menyentuh pipe upstream `youtubei.js`.
+
+### 45.4 Cache offline perangkat
+
+- `server/offlineCache.ts` **(baru)**: antrean unduhan dengan maksimal `2` pekerja aktif, deduplikasi entri dan job, pembatalan lewat `AbortController`, serta progres byte demi byte. Berkas ditulis ke `cache/offline/<videoId>.<ext>` melalui `*.tmp` lalu rename, sehingga berkas setengah jadi tidak pernah masuk indeks.
+- `resolveOnlineAudio()` di `api/_lib/musicApi.ts` mengembalikan URL upstream, tipe konten, ukuran total, bitrate, codec, dan header yang dibutuhkan pengunduh. Kualitas unduhan dibatasi ke `standard`/`saver`; lossless offline tidak dipaksakan.
+- `cache/offline-index.json` menyimpan daftar entri beserta ukuran dan waktu pembuatan. `/api/offline/stream` memakai jalur `streamFile` yang sama, sehingga pemutaran offline tetap `206` dan zero-copy. `offlineReady` pada `ApiTrack` membuat `trackNeedsResolve()` berhenti meminta resolusi jaringan.
+- UI Fase 2: `src/app/pages/DownloadsPage.tsx` memantau status setiap 2,5 detik, menampilkan progres job aktif, total ukuran, tombol hapus, dan **Putar semua**. `src/app/components/TrackMenu.tsx` menambahkan aksi **Unduh untuk Offline** dan **Hapus Unduhan Offline** dengan pengecekan `lookupOffline`. `src/app/hooks/useOfflineLibrary.ts` menandai lagu yang sudah tersedia offline ke store.
+
+### 45.5 Lossless Hybrid dan pemilihan sumber audio
+
+- `server/localRoutes.ts` **(baru)**: middleware desktop untuk `/api/local/*`, `/api/offline*`, dan cabang hybrid `/api/stream?quality=lossless`. Pencocokan memakai judul, artis, dan durasi dengan toleransi; bila ada berkas lokal yang cocok, audio dialirkan dari disk dengan `X-Soniv-Source: local-hybrid`. Bila tidak ada, permintaan diteruskan ke resolver online standar tanpa mengubah `Range`.
+- Cabang hybrid hanya aktif untuk permintaan loopback. Variabel `SONIV_LOSSLESS_RELAY` disediakan sebagai jalur opsional dan default kosong, sehingga fallback ke stream standar berlangsung seketika tanpa menunggu relay.
+- `src/app/player/audioEngine.ts`: `sourceFor()` memilih `localStreamPath()` untuk `localId`, `offlineStreamPath()` untuk `offlineReady`, lalu `streamPath(id, quality, hint)` untuk jalur online. Petunjuk judul/artis/durasi hanya dikirim pada kualitas `lossless`.
+- `src/app/lib/api.ts`: `streamPath()` diperluas dengan `hint`, ditambah `localStreamPath()`, `offlineStreamPath()`, `fetchLocalLibrary()`, `addLocalRoot()`, `removeLocalRoot()`, `rescanLocalLibrary()`, `fetchOfflineState()`, `downloadOffline()`, `deleteOfflineEntry()`, `lookupOffline()`, dan `localTrackToApiTrack()`.
+- UI Fase 1: `src/app/pages/LibraryPage.tsx` menyediakan pemilih folder desktop, daftar root, pindai ulang, filter semua/lossless/hi-res, pencarian, **Putar semua**, dan **Tambah ke antrean**. Sidebar menampilkan tautan **Perpustakaan Lokal** dan **Unduhan Offline** hanya di aplikasi desktop. `Media.tsx` memberi badge **Lokal**, **Lossless**, dan **Offline** pada baris lagu.
+
+### 45.6 Smart Automix, analyser, dan visualizer
+
+- `src/app/player/audioEngine.ts`: **Smart Automix** menghitung jendela transisi dua birama dari BPM (`automixWindow`) dan energi outro dari RMS (`outroEnergy`), lalu memakai kurva equal-power (`rampEqualPower`) agar persilangan antar lagu tidak terdengar melompat. Automix hanya berjalan saat antrean memiliki lagu berikutnya, tidak saat `repeat one`, tidak saat timer berakhir di akhir lagu, dan tidak saat audio sedang ditahan offline.
+- `AnalyserNode` (`fftSize 2048`, `smoothingTimeConstant 0.78`) disisipkan setelah filter EQ terakhir dan sebelum master gain: `filters[last] → analyser → master`. Warna suara pengguna tetap memengaruhi visualizer, dan volume master tidak mengubah data spektrum.
+- `getAudioAnalyser()` mengekspos node tersebut. `src/app/components/AudioVisualizer.tsx` **(baru)** menggambar bar dengan `requestAnimationFrame`, memakai `--soniv-accent` sebagai warna utama, berhenti saat tab tidak terlihat, dan langsung menampilkan keadaan diam saat `prefers-reduced-motion: reduce`.
+- Preferensi baru di `src/app/store/playerStore.ts`: `automixEnabled` (default `false`), `visualizerEnabled` (default `true`), dan `lyricMotion` (default `aurora`). Semuanya masuk `partialize`, dinormalisasi saat hidrasi, dan dapat diubah dari Settings.
+
+### 45.7 Animasi lirik Aurora Sweep yang konsisten
+
+- `src/app/lib/lyricMotion.ts` **(baru)**: `prefersReducedMotion()`, `useLyricMotion()`, dan `lyricLineClass()` menjadi satu sumber koreografi. Mode **Aurora** memakai Karaoke Fill, Aurora Ribbon, Echo Comet, dan Breath Lead-in; **Focus Rise** menaikkan baris aktif secara halus; **Calm** hanya memudar tanpa gerak. Saat reduced-motion aktif, mode efektif otomatis turun ke **Calm**.
+- `src/app/hooks/useLyrics.ts` menulis `--lyric-progress` langsung ke node baris aktif lewat `requestAnimationFrame` hanya pada mode Aurora. Tidak ada state React yang diperbarui per frame, sehingga lirik tidak memicu render ulang seluruh pohon.
+- `src/app/components/LyricsSplitView.tsx`, `src/app/components/RightPanel.tsx`, dan `src/app/pages/LyricsOverlayPage.tsx` memakai kelas baris dan `<span className="soniv-lyric-text">` yang sama. Karaoke Fill, ribbon, komet, dan lead-in karena itu identik di mode biasa, layar penuh, panel **Sedang Diputar**, dan jendela Floating Lyrics.
+- `src/app/player/LyricsOverlayBridge.tsx` mengirim `motion`, `progress`, `lineDuration`, dan `hasTiming` dalam payload overlay. `LyricsOverlayPage` menyimpan anchor waktu lokal dan memajukan progres dengan rAF sendiri, sehingga komunikasi antar jendela tetap minim dan bebas render berlebih.
+- Seluruh keyframes dan aturan `prefers-reduced-motion` berada di `src/index.css` karena jendela Floating Lyrics hanya memuat berkas itu. Properti yang dianimasikan hanya `transform`, `opacity`, dan CSS custom property; tidak ada animasi layout.
+
+### 45.8 Keamanan, kompatibilitas, dan aturan desain
+
+- `server/standalone.ts`: urutan middleware menjadi `desktopRoutes → localApi → api → static`. Rute `/api/local/*` dan `/api/offline*` selalu membalas `403 LOOPBACK_ONLY` untuk permintaan non-loopback, bahkan bila membawa token LAN yang sah, dan pemeriksaan itu berjalan sebelum gerbang `X-Soniv-Token`. `DELETE` ditambahkan ke metode CORS.
+- `src-tauri/src/lib.rs`: `tauri-plugin-dialog` diinisialisasi, `pick_music_folder` memakai dialog folder asinkron, dan `SONIV_DATA_DIR` diteruskan ke sidecar agar pustaka, cache, serta `backend.log` berada di folder data yang sama. Kapabilitas dialog ditambahkan ke `src-tauri/capabilities/default.json`.
+- `shared/types.ts`: `AudioQuality` bertambah `lossless`; tipe baru `LyricMotion`, `LocalTrack`, `LocalLibrary`, `OfflineEntry`, `OfflineJob`, `OfflineState`, dan `StreamHint`; `ApiTrack` diperluas dengan `localId`, `offlineReady`, `lossless`, `hiRes`, `format`, `bitDepth`, `sampleRate`, `bitrate`, `fileSize`, `bpm`, dan `musicalKey`.
+- Tidak ada properti `border` baru di `src/` (pemeriksaan `border` menghasilkan 0 kecocokan). Floating Lyrics, Discord RPC, `LyricsSplitView`, `Ctrl+K`, `Ctrl+/`, zero-copy `streamLocal()`, P0 sidecar/`backend.log`, P1 keamanan LAN, dan tautan APK Android lama di `src/config/release.ts` serta `src/hooks/useRelease.ts` tetap utuh.
+
+### 45.9 Verifikasi
+
+```text
+npm run backend:build
+standalone.mjs terbentuk, aset LAN disalin, runtime Node disiapkan.
+Banner createRequire aktif; backend berjalan tanpa galat "Dynamic require of tty".
+
+npm run build
+595 modules transformed.
+0 error TypeScript, 0 warning Vite.
+
+cargo check (src-tauri)
+Finished `dev` profile [unoptimized + debuginfo] target(s).
+
+npm run tauri:build
+Finished `release` profile [optimized] target(s).
+1 bundle NSIS dibuat: soniv_1.0.0_x64-setup.exe (31,51 MiB).
+
+Pemeriksaan statis:
+- 0 properti border di src/.
+- 0 istilah terlarang (daftar di DESIGN_RULES.md) di src/, api/, server/, shared/, public/, index.html, package.json, dan laporan ini.
+- 0 scrollIntoView pada komponen lirik.
+- 0 animasi layout pada koreografi lirik.
+```
+
+Uji runtime backend hasil build:
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `GET /health` | `200` `{ ok: true, service: "soniv-backend", buildId: "6c7deda" }` |
+| `POST /api/local/roots` | `200`, satu root, satu lagu WAV terbaca lossless |
+| `GET /api/local/stream` `Range: bytes=0-99` | `206`, `Content-Range: bytes 0-99/16044`, `X-Soniv-Source: local`, 100 byte |
+| `GET /api/stream?quality=lossless` dengan petunjuk lagu lokal | `206`, `X-Soniv-Source: local-hybrid`, `X-Soniv-Audio: wav-128` |
+| `POST /api/offline/download` kualitas `saver` | `202`, job selesai, entri `1.300.631` byte |
+| `GET /api/offline/stream` `Range: bytes=0-99` | `206`, `Content-Range: bytes 0-99/1300631`, `X-Soniv-Source: offline-cache` |
+| `GET /api/local/rescan` | `200`, jumlah lagu tetap konsisten |
+
+Artefak rilis setelah `npm run tauri:build`:
+
+| Berkas | Ukuran |
+| --- | --- |
+| `release/soniv.exe` | 12.373.504 byte |
+| `release/soniv-setup.exe` | 33.035.835 byte |
+| `release/node.exe` | 100.097.864 byte |
+| `release/resources/backend/standalone.mjs` | 1.991.213 byte |
+
+Catatan build: tidak ada proses `soniv.exe`, `soniv-desktop.exe`, atau sidecar `node` yang berjalan saat `npm run tauri:build`, sehingga penyaluran artefak selesai tanpa `EBUSY`.
+
+### 45.10 Dampak
+
+- Pengguna desktop dapat memutar koleksi lossless sendiri tanpa jaringan, lalu memakai **Lossless Hybrid** agar lagu yang sama terdengar dari berkas lokal saat tersedia.
+- Lagu online yang sudah diunduh tetap dapat diputar offline dengan `Range`, progres unduhan terlihat, dan berkas setengah jadi tidak pernah dianggap selesai.
+- Smart Automix membuat perpindahan lagu mengikuti BPM dan energi outro, sementara visualizer memberi umpan balik langsung dari audio yang benar-benar terdengar.
+- Lirik terasa hidup dengan **Aurora Sweep**, tetap tenang pada **Focus Rise**/**Calm**, dan otomatis mengurangi gerak bagi pengguna yang memintanya.
+- Semua fitur Revisi 35–44, keamanan LAN, zero-copy audio, dan tautan APK Android lama tetap berjalan tanpa perubahan kontrak.

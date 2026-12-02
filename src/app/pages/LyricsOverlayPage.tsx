@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { invoke } from '@tauri-apps/api/core'
 import { emitTo, listen } from '@tauri-apps/api/event'
 import {
@@ -8,6 +8,7 @@ import {
   type LyricsOverlayCommand,
   type LyricsOverlayState,
 } from '../lib/lyricsOverlay'
+import { lyricLineClass } from '../lib/lyricMotion'
 import {
   CloseIcon,
   LockIcon,
@@ -54,6 +55,7 @@ export default function LyricsOverlayPage() {
   const [state, setState] = useState<LyricsOverlayState>(() => ({
     hasTrack: false,
     hasLyrics: false,
+    hasTiming: false,
     title: '',
     artist: '',
     coverUrl: '',
@@ -62,8 +64,45 @@ export default function LyricsOverlayPage() {
     isLoading: false,
     activeText: '',
     nextText: '',
+    motion: 'aurora',
+    progress: 0,
+    lineDuration: 0,
     ...loadLyricsOverlaySettings(),
   }))
+
+  const activeLineRef = useRef<HTMLParagraphElement>(null)
+  const anchorRef = useRef({
+    progress: 0,
+    at: 0,
+    duration: 0,
+    playing: false,
+  })
+
+  useEffect(() => {
+    anchorRef.current = {
+      progress: state.progress,
+      at: performance.now(),
+      duration: state.lineDuration,
+      playing: state.isPlaying,
+    }
+  }, [state.activeText, state.progress, state.lineDuration, state.isPlaying])
+
+  useEffect(() => {
+    if (state.motion !== 'aurora' || !state.hasTiming) return
+    let frame = 0
+    const tick = (now: number) => {
+      const anchor = anchorRef.current
+      const node = activeLineRef.current
+      if (node && anchor.duration > 0) {
+        const elapsed = anchor.playing ? (now - anchor.at) / 1000 : 0
+        const progress = Math.min(1, Math.max(0, anchor.progress + elapsed / anchor.duration))
+        node.style.setProperty('--lyric-progress', progress.toFixed(4))
+      }
+      frame = window.requestAnimationFrame(tick)
+    }
+    frame = window.requestAnimationFrame(tick)
+    return () => window.cancelAnimationFrame(frame)
+  }, [state.motion, state.hasTiming, state.activeText])
 
   useEffect(() => {
     if (window.location.pathname !== '/lyrics-overlay') {
@@ -178,14 +217,16 @@ export default function LyricsOverlayPage() {
       >
         <p
           key={activeText}
-          className="soniv-lyric-bloom line-clamp-2 text-center font-extrabold leading-tight"
+          ref={activeLineRef}
+          className={`${lyricLineClass(state.motion, true, false)} soniv-lyric-bloom line-clamp-2 text-center font-extrabold leading-tight`}
           style={{
             color: state.color,
             fontSize: activePx,
             textShadow: `0 0 26px ${bloomGlow}, 0 2px 18px rgba(0,0,0,0.62), 0 1px 2px rgba(0,0,0,0.55)`,
-          }}
+            '--lyric-color': state.color,
+          } as CSSProperties}
         >
-          {activeText}
+          <span className="soniv-lyric-text">{activeText}</span>
         </p>
         {nextText && (
           <p

@@ -2918,3 +2918,33 @@ export function createApiMiddleware() {
     void handleApiRequest(req, res)
   }
 }
+
+/** Metadata sumber audio online untuk pengunduh cache offline desktop. */
+export interface OnlineAudioSource {
+  url: string
+  contentType: string
+  totalSize: number
+  bitrateKbps: number
+  codec: 'AAC' | 'Opus'
+  upstreamHeaders?: Record<string, string>
+  source?: 'googlevideo' | 'relay'
+}
+
+/**
+ * Hanya dipakai backend desktop (cache offline). Byte audio tetap dialirkan
+ * lewat HTTP Range dan tidak pernah ditampung seluruhnya di memori proses.
+ */
+export async function resolveOnlineAudio(id: string, quality: AudioQuality): Promise<OnlineAudioSource> {
+  if (!VIDEO_ID.test(id)) throw new Error('ID audio tidak valid')
+  const effective: AudioQuality = quality === 'saver' ? 'saver' : 'standard'
+  const metadata = await getStreamMetadata(id, effective)
+  return {
+    url: metadata.url,
+    contentType: metadata.contentType,
+    totalSize: metadata.totalSize,
+    bitrateKbps: metadata.bitrateKbps,
+    codec: metadata.codec,
+    upstreamHeaders: metadata.upstreamHeaders,
+    source: metadata.source,
+  }
+}
