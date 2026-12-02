@@ -3493,3 +3493,81 @@ Pemeriksaan statis:
 - Pemutaran bisa dikendalikan lewat pintasan global tanpa membuka jendela soniv.
 - Discord kembali idle otomatis setelah 2 menit jeda, sementara sleep timer memudar halus 2 detik sebelum berhenti.
 - Jalur audio zero-copy, sidecar Node, `backend.log`, keamanan LAN, dan kanal APK Android tidak berubah.
+
+## 38. Revisi 38 - Perbaikan Visibilitas Floating Lyrics & Keluar Bersih (2 Desember 2026)
+
+Revisi ini memperbaiki dua masalah yang tersisa dari Revisi 37: jendela **Lirik soniv** sudah dibuat tetapi isinya tidak pernah tampil di Windows, dan tombol tutup hanya menyembunyikan jendela ke tray sehingga audio, overlay, Discord RPC, dan sidecar Node tetap hidup.
+
+### 38.1 Akar masalah overlay tidak terlihat
+
+Jendela `Lirik soniv` muncul di level OS dengan ukuran benar, tetapi target WebView2-nya tetap `about:blank` dan koneksi DevTools ke halaman tersebut menggantung. Penyebabnya adalah `toggle_lyrics_overlay` berupa command sinkron. Pembuatan WebView2 dari command sinkron berjalan di main thread dan deadlock di Windows, sehingga wrapper window selesai dibuat tetapi renderer web tidak pernah melakukan navigasi.
+
+Perbaikan:
+
+- `toggle_lyrics_overlay` diubah menjadi `async fn` sehingga pembuatan jendela berjalan di luar main thread.
+- `WebviewUrl::App("lyrics-overlay")` dipakai langsung dan cocok dengan route `/lyrics-overlay`, sehingga tidak ada lagi `about:blank` maupun ketergantungan pada query string.
+- Overlay memakai `inner_size(520.0, 140.0)`, `decorations(false)`, `transparent(true)`, `always_on_top(true)`, `visible(true)`, `shadow(false)`, lalu `show()`, `unminimize()`, dan `set_always_on_top(true)`.
+- Posisi dihitung eksplisit dari `primary_monitor()` setelah jendela tampil: bottom-center dengan margin 64 px, agar WebView2 tidak mengembalikan jendela ke posisi cascade Windows.
+- `src/app/lib/lyricsOverlay.ts` menambah `isLyricsOverlayWindow()` yang membaca label `lyrics-overlay` dari `__TAURI_INTERNALS__.metadata`, dan `App.tsx` merender `LyricsOverlayPage` di luar `DesktopOnlyGuard` serta layout utama.
+- `LyricsOverlayPage.tsx` memaksa `documentElement` dan `body` transparan, tidak pernah merender `null`, dan memakai latar minimal `rgba(14, 15, 14, 0.55)` beserta fallback `soniv • Putar lagu untuk menampilkan lirik` / `Menunggu lirik...`.
+
+### 38.2 Sinkronisasi state tanpa race
+
+Rust menyimpan snapshot `LyricsOverlayState` terakhir di `LyricsOverlaySnapshot(Mutex<Option<serde_json::Value>>)`. Command `update_lyrics_overlay_state` selalu memperbarui snapshot, lalu memancarkan event hanya bila jendela overlay ada. Saat mount, `LyricsOverlayPage` mendaftarkan listener `lyrics-overlay-state`, memanggil `get_lyrics_overlay_state()`, lalu mengirim `soniv:lyrics-overlay:ready` ke jendela utama. Dengan begitu overlay yang baru dibuka langsung menampilkan lagu dan lirik aktif, bukan menunggu event berikutnya.
+
+### 38.3 Keluar bersih
+
+- Handler `CloseRequested` jendela utama tidak lagi memanggil `prevent_close()` + `hide()`. Sekarang `shutdown_app()` menghancurkan `lyrics-overlay`, membersihkan presence Discord, menghentikan sidecar Node, lalu `app.exit(0)`.
+- Menu tray `Keluar`, command `quit_app`, dan `RunEvent::ExitRequested` memakai jalur pembersihan yang sama dan idempoten.
+- `DesktopTitleBar.tsx` mengganti aksi `hide()` pada tombol X menjadi `getCurrentWindow().close()`, sehingga X benar-benar menutup aplikasi.
+- `capabilities/default.json` mencakup jendela `main` dan `lyrics-overlay` serta izin `core:window:default`, `core:event:default`, `core:window:allow-start-dragging`, dan `core:window:allow-set-ignore-cursor-events`.
+
+### 38.4 Verifikasi
+
+```text
+npm run build
+577 modules transformed.
+built in 2.29s
+0 error TypeScript, 0 warning Vite.
+
+cargo check (src-tauri)
+Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.84s
+
+npm run tauri:build
+Finished `release` profile [optimized] target(s) in 28.41s
+Finished 1 bundle at: ...\bundle\nsis\soniv_1.0.0_x64-setup.exe (31.33 MiB)
+[release] disalin: release\soniv.exe, release\soniv-setup.exe,
+release\node-x86_64-pc-windows-msvc.exe, release\node.exe,
+release\resources\backend\standalone.mjs,
+release\resources\backend\build-info.json,
+release\resources\backend\dist
+```
+
+Artefak rilis:
+
+| Berkas | Ukuran |
+| --- | --- |
+| `release/soniv.exe` | 11.965.440 byte |
+| `release/soniv-setup.exe` | 32.844.800 byte |
+| `release/node-x86_64-pc-windows-msvc.exe` | 100.097.864 byte |
+| `release/node.exe` | 100.097.864 byte (salinan sidecar) |
+
+Uji nyata `release/soniv.exe` dengan WebView2 remote debugging:
+
+- Setelah tombol **Lirik mengambang** diklik, target overlay muncul sebagai `http://tauri.localhost/lyrics-overlay`, bukan `about:blank`.
+- Pemeriksaan DOM overlay: label jendela `lyrics-overlay`, latar `document.body` dan `documentElement` `rgba(0, 0, 0, 0)`, teks lirik aktif dan baris berikutnya terisi.
+- Posisi jendela pada layar 1536x960: `rect=508,756,1028,896` (520x140, bottom-center dengan margin 64 px).
+- Tangkapan layar area overlay mendeteksi 560 piksel teks terang, sehingga konten benar-benar terlihat, bukan kotak transparan kosong.
+- Klik X pada title bar menutup overlay dan aplikasi; setelah 8 detik tidak ada proses `soniv.exe` maupun sidecar `node-*`, dan port DevTools 9222 tertutup.
+
+Pemeriksaan statis:
+
+- `0` kecocokan properti `border` di `src/`.
+- `0` istilah terlarang (`premium`, `upgrade`, `subscription`, `berlangganan`, `pro plan`).
+- `git diff --name-only -- src/config/release.ts src/hooks/useRelease.ts` kosong.
+
+### 38.5 Dampak
+
+- Floating lyrics kini langsung tampil di Windows, transparan, selalu di atas, berada di bottom-center, dan tetap sinkron lewat snapshot + event.
+- Tombol X, menu tray Keluar, dan command quit menutup seluruh aplikasi: audio berhenti, overlay hilang, Discord RPC dibersihkan, sidecar Node berhenti, dan tidak ada proses tersisa.
+- Jalur audio zero-copy, sidecar Node, `backend.log`, keamanan LAN, serta tautan APK Android tidak berubah.

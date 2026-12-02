@@ -47,6 +47,20 @@ export const DEFAULT_LYRICS_OVERLAY_SETTINGS: LyricsOverlaySettings = {
 
 const HEX_COLOR = /^#[0-9a-f]{6}$/i
 
+type TauriWindowInternals = {
+  __TAURI_INTERNALS__?: {
+    metadata?: { currentWindow?: { label?: string } }
+  }
+}
+
+/** Deteksi jendela overlay dari label Tauri, bukan hanya dari URL. */
+export function isLyricsOverlayWindow(): boolean {
+  if (typeof window === 'undefined') return false
+  const label = (window as unknown as TauriWindowInternals).__TAURI_INTERNALS__?.metadata
+    ?.currentWindow?.label
+  return label === 'lyrics-overlay'
+}
+
 function normalizeColor(value: unknown, fallback: string): string {
   return typeof value === 'string' && HEX_COLOR.test(value) ? value : fallback
 }

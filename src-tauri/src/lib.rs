@@ -15,7 +15,8 @@ use url::Url;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{
-    AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+    AppHandle, Emitter, Manager, PhysicalPosition, RunEvent, State, WebviewUrl,
+    WebviewWindowBuilder, WindowEvent,
 };
 
 mod discord_rpc;
@@ -47,6 +48,10 @@ const NODE_SIDECAR: &str = "node-x86_64-apple-darwin";
 const NODE_SIDECAR: &str = "node";
 
 struct BackendProcess(Arc<Mutex<Option<Child>>>);
+
+/// Snapshot terakhir untuk jendela lirik, dipakai agar overlay langsung
+/// menampilkan data terbaru begitu selesai mount tanpa menunggu event berikutnya.
+struct LyricsOverlaySnapshot(Mutex<Option<serde_json::Value>>);
 
 #[derive(Clone, Serialize)]
 struct BackendStatus {
@@ -497,22 +502,38 @@ fn open_backend_log(app: AppHandle) -> Result<(), String> {
     spawned.map(|_| ()).map_err(|error| error.to_string())
 }
 
-#[tauri::command]
-fn quit_app(app: AppHandle) {
+fn destroy_lyrics_overlay(app: &AppHandle) {
+    if let Some(overlay) = app.get_webview_window(LYRICS_OVERLAY) {
+        let _ = overlay.destroy();
+    }
+}
+
+/// Hentikan seluruh bagian soniv: jendela overlay, presence Discord, sidecar
+/// Node, lalu proses aplikasi. Dipakai oleh tombol X, menu tray, dan command quit.
+fn shutdown_app(app: &AppHandle) {
+    destroy_lyrics_overlay(app);
+    if let Some(state) = app.try_state::<discord_rpc::DiscordPresenceState>() {
+        discord_rpc::clear_presence(state.inner());
+    }
     if let Some(state) = app.try_state::<BackendProcess>() {
         terminate_backend(&state);
     }
     app.exit(0);
 }
 
+#[tauri::command]
+fn quit_app(app: AppHandle) {
+    shutdown_app(&app);
+}
+
 fn open_lyrics_overlay(app: &AppHandle) -> Result<(), String> {
     let window = WebviewWindowBuilder::new(
         app,
         LYRICS_OVERLAY,
-        WebviewUrl::App("index.html?overlay=lyrics".into()),
+        WebviewUrl::App("lyrics-overlay".into()),
     )
     .title("Lirik soniv")
-    .inner_size(520.0, 150.0)
+    .inner_size(520.0, 140.0)
     .min_inner_size(320.0, 90.0)
     .decorations(false)
     .transparent(true)
@@ -520,10 +541,31 @@ fn open_lyrics_overlay(app: &AppHandle) -> Result<(), String> {
     .skip_taskbar(true)
     .resizable(true)
     .shadow(false)
+    .visible(true)
     .focused(false)
-    .center()
     .build()
     .map_err(|error| error.to_string())?;
+
+    let _ = window.show();
+    let _ = window.unminimize();
+
+    // Posisi dihitung eksplisit setelah jendela tampil agar WebView2 tidak
+    // mengembalikan jendela ke posisi cascade bawaan Windows.
+    if let Ok(Some(monitor)) = window.primary_monitor() {
+        let scale = monitor.scale_factor();
+        let monitor_size = monitor.size();
+        let monitor_position = monitor.position();
+        let width = (520.0 * scale) as i32;
+        let height = (140.0 * scale) as i32;
+        let margin = (64.0 * scale) as i32;
+        let x = monitor_position.x + (monitor_size.width as i32 - width) / 2;
+        let y = monitor_position.y + monitor_size.height as i32 - height - margin;
+        let _ = window.set_position(PhysicalPosition::new(x, y));
+    } else {
+        let _ = window.center();
+    }
+
+    let _ = window.set_always_on_top(true);
 
     let handle = app.clone();
     window.on_window_event(move |event| {
@@ -536,8 +578,12 @@ fn open_lyrics_overlay(app: &AppHandle) -> Result<(), String> {
 }
 
 /// Tampilkan atau tutup jendela lirik transparan yang selalu di atas.
+///
+/// Command ini harus async agar pembuatan WebView2 berjalan di luar main
+/// thread. Command sinkron dapat deadlock di Windows sehingga jendela tampil
+/// sebagai `about:blank` transparan tanpa isi.
 #[tauri::command]
-fn toggle_lyrics_overlay(app: AppHandle) -> Result<bool, String> {
+async fn toggle_lyrics_overlay(app: AppHandle) -> Result<bool, String> {
     if let Some(window) = app.get_webview_window(LYRICS_OVERLAY) {
         window.close().map_err(|error| error.to_string())?;
         return Ok(false);
@@ -560,8 +606,22 @@ fn set_lyrics_overlay_clickthrough(app: AppHandle, ignore: bool) -> Result<(), S
 /// Teruskan snapshot lagu dan preferensi tampilan ke jendela overlay.
 #[tauri::command]
 fn update_lyrics_overlay_state(app: AppHandle, payload: serde_json::Value) -> Result<(), String> {
-    app.emit_to(LYRICS_OVERLAY, "lyrics-overlay-state", payload)
-        .map_err(|error| error.to_string())
+    if let Some(state) = app.try_state::<LyricsOverlaySnapshot>() {
+        if let Ok(mut guard) = state.0.lock() {
+            *guard = Some(payload.clone());
+        }
+    }
+    if app.get_webview_window(LYRICS_OVERLAY).is_some() {
+        app.emit_to(LYRICS_OVERLAY, "lyrics-overlay-state", payload)
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+/// Ambil snapshot terakhir saat overlay baru selesai dimuat.
+#[tauri::command]
+fn get_lyrics_overlay_state(state: State<'_, LyricsOverlaySnapshot>) -> Option<serde_json::Value> {
+    state.0.lock().ok().and_then(|guard| guard.clone())
 }
 
 pub fn run() {
@@ -578,11 +638,13 @@ pub fn run() {
             toggle_lyrics_overlay,
             set_lyrics_overlay_clickthrough,
             update_lyrics_overlay_state,
+            get_lyrics_overlay_state,
             discord_rpc::update_discord_presence,
             discord_rpc::clear_discord_presence,
         ])
         .setup(|app| {
             app.manage(BackendProcess(Arc::new(Mutex::new(None))));
+            app.manage(LyricsOverlaySnapshot(Mutex::new(None)));
             app.manage(discord_rpc::DiscordPresenceState::default());
             app.manage(BackendStatusState(Arc::new(Mutex::new(BackendStatus::new(
                 "starting",
@@ -615,12 +677,7 @@ pub fn run() {
                 })
                 .on_menu_event(|app, event| match event.id().as_ref() {
                     "open" => focus_main_window(app),
-                    "quit" => {
-                        if let Some(state) = app.try_state::<BackendProcess>() {
-                            terminate_backend(&state);
-                        }
-                        app.exit(0);
-                    }
+                    "quit" => shutdown_app(app),
                     _ => {}
                 })
                 .build(app)?;
@@ -661,11 +718,10 @@ pub fn run() {
             }
 
             if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
-                let hidden = window.clone();
+                let handle = app.handle().clone();
                 window.on_window_event(move |event| {
-                    if let WindowEvent::CloseRequested { api, .. } = event {
-                        api.prevent_close();
-                        let _ = hidden.hide();
+                    if let WindowEvent::CloseRequested { .. } = event {
+                        shutdown_app(&handle);
                     }
                 });
             }
@@ -677,6 +733,7 @@ pub fn run() {
         .expect("gagal membangun aplikasi soniv")
         .run(|app, event| {
             if let RunEvent::ExitRequested { .. } = event {
+                destroy_lyrics_overlay(app);
                 if let Some(state) = app.try_state::<BackendProcess>() {
                     terminate_backend(&state);
                 }

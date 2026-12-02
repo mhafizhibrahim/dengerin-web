@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import DesktopOnlyGuard from './app/DesktopOnlyGuard'
+import { isLyricsOverlayWindow } from './app/lib/lyricsOverlay'
 import LyricsOverlayPage from './app/pages/LyricsOverlayPage'
 import WebComingSoonPage from './app/pages/WebComingSoonPage'
 import Layout from './components/Layout'
@@ -14,13 +15,16 @@ export default function App() {
   const isWebPlayerEnabled = import.meta.env.VITE_ENABLE_WEB_PLAYER === 'true'
   const redirectToPlayer = <Navigate to="/app" replace />
   const isLyricsOverlay =
-    typeof window !== 'undefined' &&
-    new URLSearchParams(window.location.search).get('overlay') === 'lyrics'
+    isLyricsOverlayWindow() ||
+    (typeof window !== 'undefined' &&
+      (window.location.pathname === '/lyrics-overlay' ||
+        new URLSearchParams(window.location.search).get('overlay') === 'lyrics'))
 
   if (isLyricsOverlay) return <LyricsOverlayPage />
 
   return (
     <Routes>
+      <Route path="/lyrics-overlay" element={<LyricsOverlayPage />} />
       <Route element={<Layout />}>
         <Route path="/" element={isDesktopApp ? redirectToPlayer : <LandingPage />} />
         <Route path="/pembaruan" element={isDesktopApp ? redirectToPlayer : <ChangelogPage />} />

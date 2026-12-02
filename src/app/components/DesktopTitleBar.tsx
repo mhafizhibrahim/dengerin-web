@@ -59,9 +59,9 @@ export default function DesktopTitleBar() {
     setMaximized(await window.isMaximized())
   }
 
-  const hideToTray = async () => {
+  const closeApp = async () => {
     const { getCurrentWindow } = await loadWindowApi()
-    await getCurrentWindow().hide()
+    await getCurrentWindow().close()
   }
 
   const stopDrag = (event: ReactPointerEvent) => event.stopPropagation()
@@ -107,8 +107,8 @@ export default function DesktopTitleBar() {
 
         <motion.button
           type="button"
-          aria-label="Sembunyikan ke tray"
-          onClick={() => void hideToTray()}
+          aria-label="Tutup soniv"
+          onClick={() => void closeApp()}
           onPointerDown={stopDrag}
           data-tauri-drag-region="false"
           className={`${controlClass} group hover:text-[#FF9A9A]`}

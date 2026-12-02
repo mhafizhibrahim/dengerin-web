@@ -3,6 +3,7 @@
   "description": "Kontrol jendela soniv Desktop",
   "windows": ["main", "lyrics-overlay"],
   "permissions": [
+    "core:window:default",
     "core:window:allow-minimize",
     "core:window:allow-toggle-maximize",
     "core:window:allow-close",

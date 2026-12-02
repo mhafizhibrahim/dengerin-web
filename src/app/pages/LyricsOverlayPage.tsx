@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
+import { invoke } from '@tauri-apps/api/core'
 import { emitTo, listen } from '@tauri-apps/api/event'
 import {
   loadLyricsOverlaySettings,
@@ -65,6 +66,9 @@ export default function LyricsOverlayPage() {
   }))
 
   useEffect(() => {
+    if (window.location.pathname !== '/lyrics-overlay') {
+      window.history.replaceState(null, '', '/lyrics-overlay')
+    }
     const html = document.documentElement
     const body = document.body
     const previous = {
@@ -86,17 +90,27 @@ export default function LyricsOverlayPage() {
     let active = true
     let unlisten: (() => void) | undefined
 
-    void listen<LyricsOverlayState>('lyrics-overlay-state', (event) => {
-      if (!active) return
-      setState((previous) => ({ ...previous, ...event.payload }))
-    }).then((stop) => {
-      unlisten = stop
+    const setup = async () => {
+      unlisten = await listen<LyricsOverlayState>('lyrics-overlay-state', (event) => {
+        if (!active) return
+        setState((previous) => ({ ...previous, ...event.payload }))
+      })
       if (!active) {
-        stop()
+        unlisten()
         return
       }
-      void emitTo('main', 'soniv:lyrics-overlay:ready').catch(() => {})
-    })
+      try {
+        const snapshot = await invoke<LyricsOverlayState | null>('get_lyrics_overlay_state')
+        if (active && snapshot) {
+          setState((previous) => ({ ...previous, ...snapshot }))
+        }
+      } catch {
+        // Snapshot belum tersedia; event berikutnya tetap mengisi state.
+      }
+      if (active) void emitTo('main', 'soniv:lyrics-overlay:ready').catch(() => {})
+    }
+
+    void setup().catch(() => {})
 
     return () => {
       active = false
@@ -113,21 +127,27 @@ export default function LyricsOverlayPage() {
   }
 
   const font = LYRICS_OVERLAY_FONT_SIZES[state.fontSize] ?? LYRICS_OVERLAY_FONT_SIZES.md
-  const placeholder = !state.hasTrack || !state.hasLyrics
-  const activePx = placeholder ? 15 : font.px
+  const hasFallback = !state.hasTrack || !state.hasLyrics
+  const activePx = hasFallback ? 15 : font.px
   const nextPx = Math.max(13, Math.round(activePx * 0.6))
-  const bgAlpha = state.bgOpacity / 100
+  const bgAlpha = Math.max(state.bgOpacity / 100, hasFallback ? 0.55 : 0)
   const activeText = !state.hasTrack
-    ? 'Putar lagu untuk melihat lirik'
+    ? 'soniv • Putar lagu untuk menampilkan lirik'
     : state.hasLyrics
       ? state.activeText || '...'
-      : 'Lirik belum tersedia untuk lagu ini'
-  const nextText = state.hasTrack && state.hasLyrics ? state.nextText : ''
+      : state.title || 'Menunggu lirik...'
+  const nextText = !state.hasTrack
+    ? ''
+    : state.hasLyrics
+      ? state.nextText
+      : state.title
+        ? 'Menunggu lirik...'
+        : ''
 
   return (
     <div
       className="group relative flex h-screen w-screen select-none flex-col overflow-hidden"
-      style={{ backgroundColor: `rgba(8, 10, 12, ${bgAlpha})` }}
+      style={{ backgroundColor: `rgba(14, 15, 14, ${bgAlpha})` }}
       onContextMenu={(event) => event.preventDefault()}
     >
       {state.showTrackInfo && state.hasTrack && (
