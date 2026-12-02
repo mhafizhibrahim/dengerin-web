@@ -14,7 +14,6 @@ const DOWNLOAD_URL: &str = "https://soniv.my.id";
 const FALLBACK_ARTWORK: &str = "soniv_logo";
 const ARTWORK_MAX_LENGTH: usize = 256;
 const TEXT_MAX_LENGTH: usize = 128;
-const DETAILS_SUFFIX: &str = " | soniv";
 
 fn discord_client_id() -> &'static str {
     option_env!("SONIV_DISCORD_CLIENT_ID")
@@ -40,15 +39,6 @@ fn now_ms() -> i64 {
 
 fn discord_text(value: &str) -> String {
     value.trim().chars().take(TEXT_MAX_LENGTH).collect()
-}
-
-/// `details` tampil di daftar member saat `status_display_type` = Details.
-/// Suffix ` | soniv` selalu dipertahankan; judul dipotong per karakter agar
-/// payload tetap <= 128 karakter, termasuk untuk judul dengan emoji.
-fn details_with_brand(value: &str) -> String {
-    let max_title = TEXT_MAX_LENGTH.saturating_sub(DETAILS_SUFFIX.chars().count());
-    let title: String = value.trim().chars().take(max_title).collect();
-    format!("{title}{DETAILS_SUFFIX}")
 }
 
 /// Discord hanya menerima URL `https://` publik yang pendek sebagai `large_image`.
@@ -135,7 +125,7 @@ pub fn update_discord_presence(
         .name("soniv")
         .activity_type(ActivityType::Listening)
         .status_display_type(StatusDisplayType::Details)
-        .details(details_with_brand(&title))
+        .details(title)
         .assets(assets)
         .buttons(vec![Button::new("Download soniv", DOWNLOAD_URL)]);
 
@@ -172,18 +162,16 @@ pub fn clear_discord_presence(state: State<'_, DiscordPresenceState>) -> Result<
 
 #[cfg(test)]
 mod tests {
-    use super::{details_with_brand, TEXT_MAX_LENGTH};
+    use super::{discord_text, TEXT_MAX_LENGTH};
 
     #[test]
-    fn details_keep_suffix_and_fit_discord_limit() {
-        assert_eq!(details_with_brand("Lagu Pendek"), "Lagu Pendek | soniv");
+    fn details_are_plain_and_fit_discord_limit() {
+        assert_eq!(discord_text("Lagu Pendek"), "Lagu Pendek");
 
-        let long = details_with_brand(&"a".repeat(400));
+        let long = discord_text(&"a".repeat(400));
         assert_eq!(long.chars().count(), TEXT_MAX_LENGTH);
-        assert!(long.ends_with(" | soniv"));
 
-        let unicode = details_with_brand(&"🎵".repeat(400));
+        let unicode = discord_text(&"🎵".repeat(400));
         assert!(unicode.chars().count() <= TEXT_MAX_LENGTH);
-        assert!(unicode.ends_with(" | soniv"));
     }
 }

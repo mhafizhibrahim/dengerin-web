@@ -3304,7 +3304,7 @@ Command `update_discord_presence` sekarang menerima `title`, `artist`, `album: O
 
 | Field | Aturan |
 | --- | --- |
-| `details` | `<judul> \| soniv`; suffix selalu dipertahankan dan judul dipotong per karakter agar total <= 128 karakter. |
+| `details` | Judul lagu murni, tanpa suffix tambahan; judul dipotong per karakter agar <= 128 karakter. |
 | `state` | Nama artis langsung, tanpa awalan `"oleh "`. |
 | `assets.large_image` | `artwork_url` bila `https://`, publik, dan `<= 256` karakter; selain itu `soniv_logo`. |
 | `assets.large_text` | `album` bila ada, selain itu `soniv`. |
@@ -3313,7 +3313,7 @@ Command `update_discord_presence` sekarang menerima `title`, `artist`, `album: O
 | `timestamps` | Saat diputar dan `duration > 0`: `start = now - elapsed` **dan** `end = start + duration` agar Discord menampilkan progress bar `00:14 —— 04:26`. Saat dijeda tidak ada timestamp sehingga waktu berhenti. |
 | `buttons` | Satu tombol: label `Download soniv`, URL `https://soniv.my.id`. |
 
-Validasi `artwork_url` memakai parser `url` crate: skema wajib `https`, panjang maksimal 256, dan host loopback (`localhost`, `*.localhost`, `127.*`, `::1`) ditolak. Bila tidak valid, cover jatuh ke aset `soniv_logo` milik aplikasi Discord. `status_display_type` diset ke `Details` agar daftar member menampilkan `details`, yaitu `<judul lagu> | soniv`, bukan nama aplikasi default.
+Validasi `artwork_url` memakai parser `url` crate: skema wajib `https`, panjang maksimal 256, dan host loopback (`localhost`, `*.localhost`, `127.*`, `::1`) ditolak. Bila tidak valid, cover jatuh ke aset `soniv_logo` milik aplikasi Discord. `status_display_type` diset ke `Details` agar daftar member menampilkan `details`, yaitu judul lagu murni tanpa suffix, bukan nama aplikasi default.
 
 ### 36.4 Sinkronisasi cover dan seek di frontend
 
@@ -3327,21 +3327,21 @@ Validasi `artwork_url` memakai parser `url` crate: skema wajib `https`, panjang 
 ```text
 npm run build
 ✓ 573 modules transformed.
-✓ built in 1.87s
+✓ built in 2.13s
 0 error TypeScript, 0 warning Vite.
 
 cargo check
-Finished `dev` profile [unoptimized + debuginfo] target(s) in 3.29s
+Finished `dev` profile [unoptimized + debuginfo] target(s) in 4.26s
 
 cargo test --lib
 running 3 tests
-test discord_rpc::tests::details_keep_suffix_and_fit_discord_limit ... ok
+test discord_rpc::tests::details_are_plain_and_fit_discord_limit ... ok
 test result: ok. 3 passed; 0 failed
 
 npm run tauri:build
 Compiling soniv-desktop v1.0.0
-Finished `release` profile [optimized] target(s) in 24.94s
-Finished 1 bundle at: ...\bundle\nsis\soniv_1.0.0_x64-setup.exe (31.27 MiB)
+Finished `release` profile [optimized] target(s) in 27.59s
+Finished 1 bundle at: ...\bundle\nsis\soniv_1.0.0_x64-setup.exe (31.28 MiB)
 [release] disalin: release\soniv.exe, release\soniv-setup.exe,
 release\node-x86_64-pc-windows-msvc.exe, release\node.exe,
 release\resources\backend\standalone.mjs,
@@ -3353,12 +3353,12 @@ Artefak rilis:
 
 | Berkas | Ukuran |
 | --- | --- |
-| `release/soniv.exe` | 11.629.568 byte |
-| `release/soniv-setup.exe` | 32.788.243 byte |
+| `release/soniv.exe` | 11.642.368 byte |
+| `release/soniv-setup.exe` | 32.798.060 byte |
 | `release/node-x86_64-pc-windows-msvc.exe` | 100.097.864 byte |
 | `release/node.exe` | 100.097.864 byte (salinan sidecar) |
 
-Pemeriksaan string di `release/soniv.exe` mengonfirmasi payload tertanam: `| soniv` = true, `status_display_type` = true, `1577622359832002571` = true, `Download soniv` = true, `https://soniv.my.id` = true, `soniv_logo` = true, dan `Dijeda` = true. Uji jalan `release/soniv.exe` menghasilkan `GET /health` **200** `{"ok":true,"service":"soniv-backend","version":"1.0.0","buildId":"1e7fb9c"}` dengan satu proses aplikasi dan satu sidecar aktif; keduanya dimatikan setelah uji.
+Pemeriksaan string di `release/soniv.exe` mengonfirmasi payload tertanam: `status_display_type` = true, `1577622359832002571` = true, `Download soniv` = true, `https://soniv.my.id` = true, `soniv_logo` = true, dan `Dijeda` = true; suffix `| soniv` sudah tidak ada pada payload. Uji jalan `release/soniv.exe` menghasilkan `GET /health` **200** `{"ok":true,"service":"soniv-backend","version":"1.0.0","buildId":"15ac774"}` dengan satu proses aplikasi dan satu sidecar aktif; keduanya dimatikan setelah uji.
 
 Pemeriksaan statis:
 
@@ -3371,7 +3371,7 @@ Pemeriksaan statis:
 ### 36.6 Dampak
 
 - Profil Discord menampilkan **Listening to soniv** lengkap dengan judul, artis, album, cover asli, progress bar berjalan, dan tombol **Download soniv**.
-- Daftar member menampilkan status ringkas `<judul lagu> | soniv` karena `status_display_type` diarahkan ke field `details`.
+- Daftar member menampilkan status ringkas berupa judul lagu murni karena `status_display_type` diarahkan ke field `details`.
 - Saat lagu dijeda, progress bar berhenti karena timestamp tidak dikirim; saat seek, posisi Discord menyesuaikan setelah debounce 800 ms.
 - Application ID bawaan membuat build rilis langsung berfungsi tanpa konfigurasi manual, sementara `SONIV_DISCORD_CLIENT_ID` tetap tersedia untuk aplikasi Discord lain.
 - Jalur audio zero-copy, sidecar Node, `backend.log`, keamanan LAN, dan kanal APK Android tidak berubah.
