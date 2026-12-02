@@ -29,7 +29,7 @@ export default function Hero() {
           </span>
 
           <h1 className="mt-8 text-[clamp(2.35rem,5.2vw,4.25rem)] font-extrabold leading-[1.05] tracking-[-0.045em] text-ink">
-            Dengerin musik tanpa ribet, tetap hemat kuota.
+            Dengar musik tanpa ribet, tetap hemat kuota.
           </h1>
 
           <p className="mt-6 max-w-xl text-base leading-relaxed text-secondary sm:text-[17px]">

@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import DengerinLogo from '../components/DengerinLogo'
+import SonivLogo from '../components/SonivLogo'
 import { APP_VERSION } from '../config/release'
 
 export default function MobileGate() {
@@ -11,20 +11,20 @@ export default function MobileGate() {
       />
       <div className="relative w-full max-w-md text-center">
         <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-elevated text-accent">
-          <DengerinLogo size={38} />
+          <SonivLogo size={38} />
         </div>
-        <p className="mt-7 text-[11px] font-bold uppercase tracking-[0.18em] text-muted">Dengerin untuk Desktop</p>
+        <p className="mt-7 text-[11px] font-bold uppercase tracking-[0.18em] text-muted">soniv untuk Desktop</p>
         <h1 className="mt-3 text-3xl font-extrabold tracking-[-0.045em] leading-[1.1]">
           Web player ini hanya untuk laptop dan PC.
         </h1>
         <p className="mt-4 text-sm leading-relaxed text-secondary">
-          Di ponsel, pakai aplikasi Dengerin agar lirik, kontrol layar kunci, dan hemat kuota tetap terasa ringan.
+          Di ponsel, pakai aplikasi soniv agar lirik, kontrol layar kunci, dan hemat kuota tetap terasa ringan.
         </p>
         <Link
           to="/pembaruan"
           className="mt-8 inline-flex w-full items-center justify-center rounded-full bg-accent px-6 py-4 text-sm font-extrabold text-canvas transition-[transform,filter] duration-200 ease-soft hover:brightness-105 active:scale-[0.98]"
         >
-          Unduh Dengerin {APP_VERSION} (APK)
+          Unduh soniv {APP_VERSION} (APK)
         </Link>
         <Link
           to="/"

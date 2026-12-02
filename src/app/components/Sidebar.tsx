@@ -107,7 +107,7 @@ function PlaylistRow({ playlist }: { playlist: LocalPlaylist }) {
   }
 
   return (
-    <div {...handlers} className={`group relative rounded-lg transition-colors duration-200 ${active ? 'bg-accent/[0.12] shadow-[inset_0_0_0_1px_rgba(36,208,101,0.35)]' : ''}`}>
+    <div {...handlers} className={`group relative rounded-lg transition-colors duration-200 ${active ? 'bg-accent/[0.12] shadow-[inset_0_0_0_1px_rgba(37,241,107,0.35)]' : ''}`}>
       <div
         className="flex items-center gap-1 rounded-lg transition-colors duration-200 hover:bg-white/[0.07]"
         onContextMenu={(event) => {
@@ -238,8 +238,8 @@ export default function Sidebar({ compact = false }: { compact?: boolean }) {
       setImportStatus('')
       setImportError('')
     }
-    window.addEventListener('dengerin:open-spotify-import', openImport)
-    return () => window.removeEventListener('dengerin:open-spotify-import', openImport)
+    window.addEventListener('soniv:open-spotify-import', openImport)
+    return () => window.removeEventListener('soniv:open-spotify-import', openImport)
   }, [setCollapsed])
 
   const artists = useMemo(() => {
@@ -352,7 +352,7 @@ export default function Sidebar({ compact = false }: { compact?: boolean }) {
             <ImportIcon className="h-4 w-4" />
           </button>
         </Tooltip>
-        <div className="mt-1 flex w-full flex-1 flex-col items-center gap-1 overflow-y-auto dengerin-no-scroll">
+        <div className="mt-1 flex w-full flex-1 flex-col items-center gap-1 overflow-y-auto soniv-no-scroll">
           {orderedPlaylists.slice(0, 8).map((playlist) => (
             <CollapsedPlaylistLink key={playlist.id} playlist={playlist} />
           ))}
@@ -447,11 +447,11 @@ export default function Sidebar({ compact = false }: { compact?: boolean }) {
             className="mt-2 flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11px] font-semibold text-secondary transition-colors duration-200 hover:bg-white/[0.06] hover:text-ink"
           >
             <ImportIcon className="h-3.5 w-3.5 shrink-0" />
-            Impor Playlist Dengerin
+            Impor Playlist soniv
           </button>
         </div>
 
-        <nav className="dengerin-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+        <nav className="soniv-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-4">
           <Link
             to="/app/liked"
             className="mb-1 flex items-center gap-3 rounded-lg p-2 transition-colors duration-200 hover:bg-white/[0.07]"
@@ -535,7 +535,7 @@ export default function Sidebar({ compact = false }: { compact?: boolean }) {
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-muted">Koleksi</p>
                 <h2 className="mt-1 text-xl font-extrabold tracking-[-0.03em]">
-                  {importMode ? 'Impor Playlist Dengerin' : 'Buat Playlist'}
+                  {importMode ? 'Impor Playlist soniv' : 'Buat Playlist'}
                 </h2>
               </div>
               <button
@@ -551,7 +551,7 @@ export default function Sidebar({ compact = false }: { compact?: boolean }) {
             {importMode ? (
               <>
                 <p className="mt-3 text-sm leading-relaxed text-secondary">
-                  Tempel tautan playlist dari layanan musik yang didukung atau kode playlist Dengerin.
+                  Tempel tautan playlist dari layanan musik yang didukung atau kode Playlist soniv.
                 </p>
                 <input
                   autoFocus
@@ -561,7 +561,7 @@ export default function Sidebar({ compact = false }: { compact?: boolean }) {
                     if (event.key === 'Enter') void submitImport()
                   }}
                   placeholder="https://.../playlist/..."
-                  aria-label="Tautan playlist Dengerin"
+                  aria-label="Tautan Playlist soniv"
                   className="mt-4 h-11 w-full rounded-full bg-elevated px-4 text-sm text-ink placeholder:text-secondary focus:outline-none"
                 />
                 {importStatus && <p className="mt-3 text-xs font-semibold text-accent">{importStatus}</p>}
@@ -605,7 +605,7 @@ export default function Sidebar({ compact = false }: { compact?: boolean }) {
                     className="flex items-center gap-2 rounded-full bg-elevated px-4 py-2.5 text-xs font-bold text-secondary hover:bg-hover hover:text-ink"
                   >
                     <ImportIcon className="h-4 w-4" />
-                    Impor Playlist Dengerin
+                    Impor Playlist soniv
                   </button>
                   <button
                     type="button"

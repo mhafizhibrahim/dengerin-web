@@ -9,7 +9,7 @@ export default function LockscreenPreview() {
     <div className="mt-7 max-w-sm rounded-2xl bg-elevated p-4">
       <div className="flex items-center justify-between text-[9px] font-bold uppercase tracking-[0.14em] text-muted">
         <span>09:41</span>
-        <span>Dengerin</span>
+        <span>soniv</span>
       </div>
 
       <div className="mt-4 flex items-center gap-3.5">

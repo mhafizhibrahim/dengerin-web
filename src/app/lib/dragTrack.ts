@@ -1,7 +1,7 @@
 import type { DragEvent } from 'react'
 import type { ApiTrack as Track } from '../../../shared/types'
 
-export const TRACK_DRAG_TYPE = 'application/x-dengerin-track'
+export const TRACK_DRAG_TYPE = 'application/x-soniv-track'
 
 /** Payload drag lintas komponen: baris tabel → item playlist di sidebar. */
 export function setDraggedTrack(event: DragEvent, track: Track): void {

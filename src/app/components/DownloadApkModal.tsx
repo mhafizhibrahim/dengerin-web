@@ -37,14 +37,14 @@ export default function DownloadApkModal({ open, onClose }: DownloadApkModalProp
       tabs={TABS}
       activeTab={tab}
       onTabChange={setTab}
-      layoutId="dengerin-download-modal"
+      layoutId="soniv-download-modal"
     >
       {tab === 'apk' ? (
         <div className="space-y-5">
           <div>
             <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted">Berkas rilis</p>
             <h3 className="mt-2 text-2xl font-extrabold tracking-[-0.04em] text-ink">
-              Dengerin {release.version}
+              soniv {release.version}
             </h3>
             <p className="mt-2 text-sm leading-relaxed text-secondary">
               {loading

@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import type { AudioQuality } from '../../../shared/types'
+import { useDesktopUpdate } from '../hooks/useDesktopUpdate'
+import { isDesktopApp } from '../lib/api'
+import { openExternalUrl } from '../lib/external'
 import { qualityDetails } from '../lib/format'
 import { usePlayerStore, type CollectionBackup } from '../store/playerStore'
-import { CheckIcon, DownloadIcon, ImportIcon, TrashIcon } from '../components/AppIcons'
+import { CheckIcon, DownloadIcon, ImportIcon, InfoIcon, TrashIcon } from '../components/AppIcons'
 import AudioControls from '../components/AudioControls'
 
 const OPTIONS: Array<{ id: AudioQuality; title: string; extra: string }> = [
@@ -16,11 +19,14 @@ export default function SettingsPage() {
   const setQuality = usePlayerStore((state) => state.setQuality)
   const preResolve = usePlayerStore((state) => state.preResolve)
   const setPreResolve = usePlayerStore((state) => state.setPreResolve)
+  const discordRpcEnabled = usePlayerStore((state) => state.discordRpcEnabled)
+  const setDiscordRpcEnabled = usePlayerStore((state) => state.setDiscordRpcEnabled)
   const historyCount = usePlayerStore((state) => state.history.length)
   const clearHistory = usePlayerStore((state) => state.clearHistory)
   const fileRef = useRef<HTMLInputElement>(null)
   const [message, setMessage] = useState('')
   const location = useLocation()
+  const update = useDesktopUpdate()
 
   useEffect(() => {
     const id = location.hash.slice(1)
@@ -46,7 +52,7 @@ export default function SettingsPage() {
     const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }))
     const link = document.createElement('a')
     link.href = url
-    link.download = `dengerin-backup-${new Date().toISOString().slice(0, 10)}.json`
+    link.download = `soniv-backup-${new Date().toISOString().slice(0, 10)}.json`
     link.click()
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     setMessage('Backup koleksi berhasil disimpan.')
@@ -62,14 +68,14 @@ export default function SettingsPage() {
       usePlayerStore.getState().importBackup(parsed as CollectionBackup)
       setMessage('Koleksi dari backup berhasil dipulihkan.')
     } catch {
-      setMessage('Backup tidak dapat dibaca. Gunakan berkas JSON dari Dengerin.')
+      setMessage('Backup tidak dapat dibaca. Gunakan berkas JSON dari soniv.')
     }
   }
 
   return (
     <div className="mx-auto max-w-3xl px-6 pb-12 pt-8">
-      <p className="dengerin-text-eyebrow text-muted">Player</p>
-      <h1 className="dengerin-text-display mt-1">Pengaturan</h1>
+      <p className="soniv-text-eyebrow text-muted">Player</p>
+      <h1 className="soniv-text-display mt-1">Pengaturan</h1>
 
       <section className="mt-7">
         <h2 className="text-xl font-bold tracking-[-0.03em]">Kualitas Audio Desktop</h2>
@@ -107,10 +113,67 @@ export default function SettingsPage() {
       </section>
 
       <section id="audio" className="mt-7 scroll-mt-24">
-        <h2 className="dengerin-text-section">Audio Lanjutan</h2>
+        <h2 className="soniv-text-section">Audio Lanjutan</h2>
         <p className="mt-1 text-sm text-secondary">Crossfade, equalizer, dan timer tidur mengikuti pemutar desktop.</p>
         <div className="mt-4">
           <AudioControls />
+        </div>
+      </section>
+
+      <section id="tentang" className="mt-7 scroll-mt-24 rounded-2xl bg-panel p-5">
+        <div className="flex items-start gap-3">
+          <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-accent-dim text-accent">
+            <InfoIcon className="h-4 w-4" />
+          </span>
+          <div>
+            <h2 className="text-base font-extrabold">Pembaruan &amp; Tentang</h2>
+            <p className="mt-2 text-sm leading-relaxed text-secondary">
+              {!isDesktopApp
+                ? 'Pemeriksaan pembaruan desktop hanya tersedia di aplikasi desktop.'
+                : update.status === 'checking'
+                  ? 'Memeriksa rilis terbaru…'
+                  : update.status === 'available'
+                    ? `Versi v${update.latestVersion} tersedia. Versi terpasang ${update.currentVersion}.`
+                    : update.status === 'current'
+                      ? `Versi ${update.currentVersion} sudah terbaru.`
+                      : update.status === 'error'
+                        ? 'Tidak dapat memeriksa GitHub saat ini. Buka halaman rilis untuk memeriksa manual.'
+                        : 'Pemeriksaan belum berjalan.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => void openExternalUrl(update.url)}
+              className="mt-4 inline-flex items-center gap-2 rounded-full bg-elevated px-4 py-2.5 text-xs font-bold text-secondary transition-colors duration-200 hover:bg-hover hover:text-ink"
+            >
+              <DownloadIcon className="h-4 w-4" />
+              Buka halaman rilis
+            </button>
+          </div>
+        </div>
+
+        <div className="mt-4 flex items-start justify-between gap-5 rounded-xl bg-white/[0.04] p-4">
+          <div>
+            <h3 className="text-sm font-bold">Discord Rich Presence</h3>
+            <p className="mt-1 text-[11px] leading-relaxed text-secondary">
+              Tampilkan lagu yang sedang diputar di profil Discord. Hanya aktif di aplikasi desktop.
+            </p>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={discordRpcEnabled}
+            aria-label="Discord Rich Presence"
+            onClick={() => setDiscordRpcEnabled(!discordRpcEnabled)}
+            className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 ${
+              discordRpcEnabled ? 'bg-accent' : 'bg-elevated-2'
+            }`}
+          >
+            <span
+              className={`h-5 w-5 rounded-full bg-white transition-transform duration-200 ease-soft ${
+                discordRpcEnabled ? 'translate-x-5' : 'translate-x-0'
+              }`}
+            />
+          </button>
         </div>
       </section>
 

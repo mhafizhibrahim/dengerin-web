@@ -9,18 +9,18 @@
   --color-ink: #ffffff;
   --color-secondary: #a7a7a7;
   --color-muted: #727272;
-  --color-accent: #24d065;
-  --color-accent-dim: rgba(36, 208, 101, 0.14);
+  --color-accent: #25f16b;
+  --color-accent-dim: rgba(37, 241, 107, 0.14);
 
   --font-sans: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
 
-  --dengerin-size-eyebrow: 11px;
-  --dengerin-size-caption: 13px;
-  --dengerin-size-body: 14px;
-  --dengerin-size-body-wide: 16px;
-  --dengerin-size-section: 22px;
-  --dengerin-size-section-wide: 24px;
-  --dengerin-size-display: clamp(40px, 5.2vw, 64px);
+  --soniv-size-eyebrow: 11px;
+  --soniv-size-caption: 13px;
+  --soniv-size-body: 14px;
+  --soniv-size-body-wide: 16px;
+  --soniv-size-section: 22px;
+  --soniv-size-section-wide: 24px;
+  --soniv-size-display: clamp(40px, 5.2vw, 64px);
 
   --ease-soft: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -129,7 +129,7 @@
     background-color: var(--color-canvas);
     color: var(--color-ink);
     font-family: var(--font-sans);
-    font-size: var(--dengerin-size-body);
+    font-size: var(--soniv-size-body);
     line-height: 1.5;
     font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
@@ -143,7 +143,7 @@
   }
 
   ::selection {
-    background-color: rgba(36, 208, 101, 0.28);
+    background-color: rgba(37, 241, 107, 0.28);
     color: #ffffff;
   }
 
@@ -154,33 +154,33 @@
 }
 
 @layer utilities {
-  .dengerin-text-eyebrow {
-    font-size: var(--dengerin-size-eyebrow);
+  .soniv-text-eyebrow {
+    font-size: var(--soniv-size-eyebrow);
     font-weight: 700;
     line-height: 1.2;
     letter-spacing: 0.18em;
     text-transform: uppercase;
   }
 
-  .dengerin-text-caption {
-    font-size: var(--dengerin-size-caption);
+  .soniv-text-caption {
+    font-size: var(--soniv-size-caption);
     line-height: 1.45;
   }
 
-  .dengerin-text-body {
-    font-size: var(--dengerin-size-body);
+  .soniv-text-body {
+    font-size: var(--soniv-size-body);
     line-height: 1.6;
   }
 
-  .dengerin-text-section {
-    font-size: var(--dengerin-size-section);
+  .soniv-text-section {
+    font-size: var(--soniv-size-section);
     font-weight: 700;
     line-height: 1.25;
     letter-spacing: -0.03em;
   }
 
-  .dengerin-text-display {
-    font-size: var(--dengerin-size-display);
+  .soniv-text-display {
+    font-size: var(--soniv-size-display);
     font-weight: 800;
     line-height: 1.05;
     letter-spacing: -0.045em;
@@ -241,7 +241,7 @@
     pointer-events: none;
     background: radial-gradient(
       420px circle at var(--mx, 50%) var(--my, 50%),
-      rgba(36, 208, 101, 0.08),
+      rgba(37, 241, 107, 0.08),
       transparent 65%
     );
     transition: opacity 200ms var(--ease-soft);
@@ -262,12 +262,12 @@
 }
 
 @media (min-width: 768px) {
-  .dengerin-text-body {
-    font-size: var(--dengerin-size-body-wide);
+  .soniv-text-body {
+    font-size: var(--soniv-size-body-wide);
   }
 
-  .dengerin-text-section {
-    font-size: var(--dengerin-size-section-wide);
+  .soniv-text-section {
+    font-size: var(--soniv-size-section-wide);
   }
 }
 

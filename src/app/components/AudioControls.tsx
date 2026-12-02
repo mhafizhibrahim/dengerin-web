@@ -108,8 +108,8 @@ export function CrossfadeControl() {
           disabled={!enabled}
           aria-label="Durasi crossfade dalam detik"
           onChange={(event) => setSeconds(Number(event.target.value))}
-          style={{ '--dengerin-fill': `${(seconds / 12) * 100}%` } as CSSProperties}
-          className="dengerin-range min-w-0 flex-1 disabled:opacity-40"
+          style={{ '--soniv-fill': `${(seconds / 12) * 100}%` } as CSSProperties}
+          className="soniv-range min-w-0 flex-1 disabled:opacity-40"
         />
         <span className="w-12 shrink-0 text-right text-[11px] tabular-nums text-secondary">{seconds} dtk</span>
       </div>
@@ -166,8 +166,8 @@ export function EqualizerControl() {
                 disabled={!enabled}
                 aria-label={`Equalizer ${BAND_LABELS[index]}`}
                 onChange={(event) => setBand(index, Number(event.target.value))}
-                style={{ '--dengerin-fill': `${((db + 12) / 24) * 100}%` } as CSSProperties}
-                className="dengerin-range dengerin-vertical disabled:opacity-40"
+                style={{ '--soniv-fill': `${((db + 12) / 24) * 100}%` } as CSSProperties}
+                className="soniv-range soniv-vertical disabled:opacity-40"
               />
               <span className="text-[9px] font-semibold text-muted">{BAND_LABELS[index]}</span>
             </label>

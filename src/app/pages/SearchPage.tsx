@@ -584,7 +584,7 @@ export default function SearchPage() {
               {result.artists.length > 0 && (
                 <section className="mt-8">
                   <h2 className="mb-3 px-1 text-xl font-bold tracking-[-0.03em]">Artis</h2>
-                  <motion.div variants={staggerContainer} initial="hidden" animate="show" className="dengerin-scroll flex gap-3 overflow-x-auto px-1 pb-2">
+                  <motion.div variants={staggerContainer} initial="hidden" animate="show" className="soniv-scroll flex gap-3 overflow-x-auto px-1 pb-2">
                     {result.artists.map((artist) => (
                       <motion.button
                         key={artist.id}
@@ -606,7 +606,7 @@ export default function SearchPage() {
               {result.collections.length > 0 && (
                 <section className="mt-8">
                   <h2 className="mb-3 px-1 text-xl font-bold tracking-[-0.03em]">Playlist YouTube Music</h2>
-                  <motion.div variants={staggerContainer} initial="hidden" animate="show" className="dengerin-scroll flex gap-3 overflow-x-auto px-1 pb-2">
+                  <motion.div variants={staggerContainer} initial="hidden" animate="show" className="soniv-scroll flex gap-3 overflow-x-auto px-1 pb-2">
                     {result.collections.map((collection) => (
                       <PlaylistCard key={collection.id} playlist={collection} />
                     ))}

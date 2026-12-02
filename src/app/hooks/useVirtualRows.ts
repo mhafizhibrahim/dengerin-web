@@ -7,7 +7,7 @@ export interface VirtualRange {
 
 /**
  * Windowing presisi untuk daftar baris dengan tinggi tetap. Container yang
- * diukur adalah induk `.dengerin-scroll` tempat halaman /app digulir, sehingga
+ * diukur adalah induk `.soniv-scroll` tempat halaman /app digulir, sehingga
  * hanya baris di dalam viewport ditambah overscan yang pernah dirender.
  */
 export function useVirtualRows(count: number, rowHeight: number, overscan = 10) {
@@ -18,7 +18,7 @@ export function useVirtualRows(count: number, rowHeight: number, overscan = 10) 
   const measure = useCallback(() => {
     const node = anchorRef.current
     if (!node) return
-    const scroller = node.closest('.dengerin-scroll') as HTMLElement | null
+    const scroller = node.closest('.soniv-scroll') as HTMLElement | null
     const nodeTop = node.getBoundingClientRect().top
     const scrollTop = scroller ? scroller.scrollTop : window.scrollY
     const viewportHeight = scroller ? scroller.clientHeight : window.innerHeight
@@ -33,7 +33,7 @@ export function useVirtualRows(count: number, rowHeight: number, overscan = 10) 
   useEffect(() => {
     const node = anchorRef.current
     if (!node) return
-    const scroller = node.closest('.dengerin-scroll') as HTMLElement | null
+    const scroller = node.closest('.soniv-scroll') as HTMLElement | null
 
     const schedule = () => {
       if (frame.current) return

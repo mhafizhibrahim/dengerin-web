@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import type { AudioQuality } from '../../../shared/types'
+import { useDesktopUpdate } from '../hooks/useDesktopUpdate'
+import { isDesktopApp } from '../lib/api'
+import { openExternalUrl } from '../lib/external'
 import { qualityDetails } from '../lib/format'
 import type { SettingsModalTab } from '../lib/modalEvents'
 import { usePlayerStore, type CollectionBackup } from '../store/playerStore'
@@ -7,6 +10,7 @@ import {
   CheckIcon,
   DownloadIcon,
   ImportIcon,
+  InfoIcon,
   LibraryIcon,
   MoonIcon,
   MusicNoteIcon,
@@ -21,6 +25,7 @@ const TABS: ReadonlyArray<DiscordModalTab<SettingsModalTab>> = [
   { id: 'equalizer', label: 'Equalizer', icon: <MusicNoteIcon className="h-4 w-4" /> },
   { id: 'timer', label: 'Timer Tidur', icon: <MoonIcon className="h-4 w-4" /> },
   { id: 'collection', label: 'Koleksi & Data', icon: <LibraryIcon className="h-4 w-4" /> },
+  { id: 'about', label: 'Pembaruan & Tentang', icon: <InfoIcon className="h-4 w-4" /> },
 ]
 
 const QUALITY_OPTIONS: Array<{ id: AudioQuality; title: string; extra: string }> = [
@@ -38,11 +43,14 @@ export default function SettingsModal({ open, onClose, initialTab = 'audio' }: S
   const [tab, setTab] = useState<SettingsModalTab>(initialTab)
   const [message, setMessage] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
+  const update = useDesktopUpdate()
 
   const quality = usePlayerStore((state) => state.quality)
   const setQuality = usePlayerStore((state) => state.setQuality)
   const preResolve = usePlayerStore((state) => state.preResolve)
   const setPreResolve = usePlayerStore((state) => state.setPreResolve)
+  const discordRpcEnabled = usePlayerStore((state) => state.discordRpcEnabled)
+  const setDiscordRpcEnabled = usePlayerStore((state) => state.setDiscordRpcEnabled)
   const historyCount = usePlayerStore((state) => state.history.length)
   const clearHistory = usePlayerStore((state) => state.clearHistory)
 
@@ -65,7 +73,7 @@ export default function SettingsModal({ open, onClose, initialTab = 'audio' }: S
     const url = URL.createObjectURL(new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json' }))
     const link = document.createElement('a')
     link.href = url
-    link.download = `dengerin-backup-${new Date().toISOString().slice(0, 10)}.json`
+    link.download = `soniv-backup-${new Date().toISOString().slice(0, 10)}.json`
     link.click()
     window.setTimeout(() => URL.revokeObjectURL(url), 1000)
     setMessage('Backup koleksi berhasil disimpan.')
@@ -81,7 +89,7 @@ export default function SettingsModal({ open, onClose, initialTab = 'audio' }: S
       usePlayerStore.getState().importBackup(parsed as CollectionBackup)
       setMessage('Koleksi dari backup berhasil dipulihkan.')
     } catch {
-      setMessage('Backup tidak dapat dibaca. Gunakan berkas JSON dari Dengerin.')
+      setMessage('Backup tidak dapat dibaca. Gunakan berkas JSON dari soniv.')
     }
   }
 
@@ -93,7 +101,7 @@ export default function SettingsModal({ open, onClose, initialTab = 'audio' }: S
       tabs={TABS}
       activeTab={tab}
       onTabChange={setTab}
-      layoutId="dengerin-settings-modal"
+      layoutId="soniv-settings-modal"
     >
       {tab === 'audio' && (
         <div className="space-y-5">
@@ -188,6 +196,81 @@ export default function SettingsModal({ open, onClose, initialTab = 'audio' }: S
             </p>
           </div>
           <SleepTimerControl />
+        </div>
+      )}
+
+      {tab === 'about' && (
+        <div className="space-y-5">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted">Aplikasi</p>
+            <h3 className="mt-2 text-2xl font-extrabold tracking-[-0.04em] text-ink">Pembaruan &amp; Tentang</h3>
+            <p className="mt-2 text-sm leading-relaxed text-secondary">
+              soniv memeriksa rilis desktop dari repo GitHub terpisah tanpa mengubah tautan APK Android.
+            </p>
+          </div>
+
+          <div className="rounded-xl bg-white/[0.04] p-4">
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div>
+                <h4 className="text-sm font-bold text-ink">Versi Desktop</h4>
+                <p className="mt-1 text-[11px] leading-relaxed text-secondary">
+                  {!isDesktopApp
+                    ? 'Pemeriksaan pembaruan hanya tersedia di aplikasi desktop.'
+                    : update.status === 'checking'
+                      ? 'Memeriksa rilis terbaru…'
+                      : update.status === 'available'
+                        ? `Versi v${update.latestVersion} tersedia. Versi terpasang ${update.currentVersion}.`
+                        : update.status === 'current'
+                          ? `Versi ${update.currentVersion} sudah terbaru.`
+                          : update.status === 'error'
+                            ? 'Tidak dapat memeriksa GitHub saat ini. Buka halaman rilis untuk memeriksa manual.'
+                            : 'Pemeriksaan belum berjalan.'}
+                </p>
+              </div>
+              {update.status === 'available' && (
+                <span className="rounded-full bg-accent-dim px-3 py-1 text-[10px] font-extrabold uppercase tracking-[0.12em] text-accent">
+                  Tersedia
+                </span>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => void openExternalUrl(update.url)}
+              className="mt-4 inline-flex items-center gap-2 rounded-full bg-elevated px-4 py-2.5 text-xs font-bold text-secondary transition-colors duration-200 hover:bg-hover hover:text-ink"
+            >
+              <DownloadIcon className="h-4 w-4" />
+              Buka halaman rilis
+            </button>
+          </div>
+
+          <div className="flex items-start justify-between gap-4 rounded-xl bg-white/[0.04] p-4">
+            <div>
+              <h4 className="text-sm font-bold text-ink">Discord Rich Presence</h4>
+              <p className="mt-1 text-[11px] leading-relaxed text-secondary">
+                Tampilkan lagu yang sedang diputar di profil Discord. Hanya aktif di aplikasi desktop dan tidak mengganggu pemutaran bila Discord tertutup.
+              </p>
+            </div>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={discordRpcEnabled}
+              aria-label="Discord Rich Presence"
+              onClick={() => setDiscordRpcEnabled(!discordRpcEnabled)}
+              className={`flex h-6 w-11 shrink-0 items-center rounded-full p-0.5 transition-colors duration-200 ${
+                discordRpcEnabled ? 'bg-accent' : 'bg-elevated-2'
+              }`}
+            >
+              <span
+                className={`h-5 w-5 rounded-full bg-white transition-transform duration-200 ease-soft ${
+                  discordRpcEnabled ? 'translate-x-5' : 'translate-x-0'
+                }`}
+              />
+            </button>
+          </div>
+
+          <p className="text-[10px] leading-relaxed text-muted">
+            soniv v1.0.0 • dibuat untuk desktop dan web. APK Android tetap memakai kanal rilis lama.
+          </p>
         </div>
       )}
 

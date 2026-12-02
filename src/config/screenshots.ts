@@ -17,7 +17,7 @@ export const screenshots: ScreenshotConfig[] = [
     src: '/screenshots/home.png',
     filename: 'public/screenshots/home.png',
     caption: 'Akses cepat lagu disukai, riwayat, dan mix pilihan.',
-    glow: 'radial-gradient(circle, rgba(36, 208, 101, 0.13) 0%, rgba(36, 208, 101, 0) 70%)',
+    glow: 'radial-gradient(circle, rgba(37, 241, 107, 0.13) 0%, rgba(37, 241, 107, 0) 70%)',
   },
   {
     id: 'search',
@@ -32,8 +32,8 @@ export const screenshots: ScreenshotConfig[] = [
     label: 'Koleksi',
     src: '/screenshots/library.png',
     filename: 'public/screenshots/library.png',
-    caption: 'Kelola playlist lokal, riwayat putar, dan impor playlist di Dengerin.',
-    glow: 'radial-gradient(circle, rgba(36, 208, 101, 0.11) 0%, rgba(36, 208, 101, 0) 70%)',
+    caption: 'Kelola playlist lokal, riwayat putar, dan impor playlist di soniv.',
+    glow: 'radial-gradient(circle, rgba(37, 241, 107, 0.11) 0%, rgba(37, 241, 107, 0) 70%)',
   },
   {
     id: 'player',

@@ -43,7 +43,7 @@ export default function LandingPage() {
         <div className="mx-auto flex max-w-md items-center gap-3 rounded-2xl bg-[#1E1E1E]/95 px-4 py-3 shadow-[0_-10px_30px_rgba(0,0,0,0.55)] backdrop-blur-xl">
           <div className="min-w-0 flex-1">
             <p className="truncate text-[11px] font-bold text-ink">
-              Dengerin {release.version} • {release.sizeLabel}
+              soniv {release.version} • {release.sizeLabel}
             </p>
             <p className="mt-0.5 text-[10px] font-medium text-muted">
               Android 8.0+ • siap dipasang

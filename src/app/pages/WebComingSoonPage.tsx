@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import DengerinLogo from '../../components/DengerinLogo'
+import SonivLogo from '../../components/SonivLogo'
 import { ArrowLeftIcon, DownloadIcon } from '../components/AppIcons'
 
 export default function WebComingSoonPage() {
@@ -10,7 +10,7 @@ export default function WebComingSoonPage() {
         className="pointer-events-none absolute inset-0 -z-20"
         style={{
           background:
-            'radial-gradient(circle at 50% 8%, rgba(36, 208, 101, 0.13) 0%, rgba(18, 18, 18, 0) 52%), linear-gradient(180deg, #1b1b1b 0%, #121212 68%)',
+            'radial-gradient(circle at 50% 8%, rgba(37, 241, 107, 0.13) 0%, rgba(18, 18, 18, 0) 52%), linear-gradient(180deg, #1b1b1b 0%, #121212 68%)',
         }}
       />
       <div
@@ -26,29 +26,29 @@ export default function WebComingSoonPage() {
         <div className="animate-reveal-soft">
           <div className="inline-flex items-center gap-3 rounded-full bg-elevated px-4 py-2 shadow-[0_12px_40px_rgba(0,0,0,0.45)]">
             <span className="animate-soft-pulse text-accent">
-              <DengerinLogo size={22} />
+              <SonivLogo size={22} />
             </span>
-            <span className="dengerin-text-eyebrow text-secondary">Dengerin</span>
+            <span className="soniv-text-eyebrow text-secondary">soniv</span>
           </div>
         </div>
 
         <p
-          className="dengerin-text-eyebrow animate-reveal-soft mt-10 text-muted"
+          className="soniv-text-eyebrow animate-reveal-soft mt-10 text-muted"
           style={{ animationDelay: '80ms' }}
         >
           Web Player
         </p>
         <h1
-          className="dengerin-text-display animate-reveal-soft mt-4 text-balance text-ink"
+          className="soniv-text-display animate-reveal-soft mt-4 text-balance text-ink"
           style={{ animationDelay: '140ms' }}
         >
           Sedang disiapkan.
         </h1>
         <p
-          className="dengerin-text-body animate-reveal-soft mt-5 max-w-xl text-secondary"
+          className="soniv-text-body animate-reveal-soft mt-5 max-w-xl text-secondary"
           style={{ animationDelay: '200ms' }}
         >
-          Dengerin Web Player akan hadir di browser. Sementara itu, dengarkan lewat Dengerin
+          soniv Web Player akan hadir di browser. Sementara itu, dengarkan lewat soniv
           Desktop (.exe) yang lebih cepat dan bebas buffer.
         </p>
 
@@ -62,7 +62,7 @@ export default function WebComingSoonPage() {
             </span>
             <div>
               <h2 className="text-lg font-bold tracking-[-0.03em] text-ink sm:text-xl">
-                Dengerin Desktop (.exe)
+                soniv Desktop (.exe)
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-secondary sm:text-base">
                 Buka lebih cepat, putar lagu tanpa tersendat, dan lanjutkan dengar kapan saja dari

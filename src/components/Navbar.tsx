@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
-import DengerinLogo from './DengerinLogo'
+import SonivLogo from './SonivLogo'
 
 const links = [
   { to: '/', label: 'Beranda' },
@@ -32,9 +32,9 @@ export default function Navbar() {
         aria-label="Navigasi utama"
         className="mx-auto flex h-[72px] max-w-7xl items-center justify-between gap-4 px-5 sm:px-8"
       >
-        <Link to="/" className="flex shrink-0 items-center gap-2.5" aria-label="Dengerin, ke beranda">
-          <DengerinLogo size={30} />
-          <span className="text-lg font-extrabold tracking-[-0.04em] text-ink">Dengerin</span>
+        <Link to="/" className="flex shrink-0 items-center gap-2.5" aria-label="soniv, ke beranda">
+          <SonivLogo size={30} />
+          <span className="text-lg font-extrabold tracking-[-0.04em] text-ink">soniv</span>
         </Link>
 
         <div className="hidden items-center gap-8 md:flex">

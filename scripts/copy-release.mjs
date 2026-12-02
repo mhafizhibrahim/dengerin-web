@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const releaseDir = path.join(root, 'release')
-const portableSource = path.join(root, 'src-tauri', 'target', 'release', 'dengerin-desktop.exe')
+const portableSource = path.join(root, 'src-tauri', 'target', 'release', 'soniv-desktop.exe')
 const nsisDir = path.join(root, 'src-tauri', 'target', 'release', 'bundle', 'nsis')
 const backendSource = path.join(root, 'src-tauri', 'resources', 'backend', 'standalone.mjs')
 
@@ -31,16 +31,16 @@ mkdirSync(releaseDir, { recursive: true })
 const copied = []
 
 if (existsSync(portableSource)) {
-  const target = path.join(releaseDir, 'Dengerin.exe')
+  const target = path.join(releaseDir, 'soniv.exe')
   copyFileSync(portableSource, target)
   copied.push(path.relative(root, target))
 } else {
-  console.warn('[release] biner portable tidak ditemukan; lewati Dengerin.exe')
+  console.warn('[release] biner portable tidak ditemukan; lewati soniv.exe')
 }
 
 const installerSource = newestExecutable(nsisDir)
 if (installerSource) {
-  const target = path.join(releaseDir, 'Dengerin-setup.exe')
+  const target = path.join(releaseDir, 'soniv-setup.exe')
   copyFileSync(installerSource, target)
   copied.push(path.relative(root, target))
 } else {

@@ -37,19 +37,19 @@ function readBuildInfo(): { version: string; buildId: string } {
       buildId?: string
     }
     return {
-      version: info.version || '0.1.0',
+      version: info.version || '1.0.0',
       buildId: info.buildId || 'dev',
     }
   } catch {
-    return { version: '0.1.0', buildId: 'dev' }
+    return { version: '1.0.0', buildId: 'dev' }
   }
 }
 
 const BUILD_INFO = readBuildInfo()
 const siblingDist = path.join(scriptDir, 'dist')
 const repoDist = path.resolve(scriptDir, '../../../dist')
-const DIST_DIR = process.env.DENGERIN_DIST_DIR
-  ? path.resolve(process.env.DENGERIN_DIST_DIR)
+const DIST_DIR = process.env.SONIV_DIST_DIR
+  ? path.resolve(process.env.SONIV_DIST_DIR)
   : [siblingDist, repoDist].find((directory) => existsSync(path.join(directory, 'index.html'))) ?? siblingDist
 
 const MIME: Record<string, string> = {
@@ -124,7 +124,7 @@ function isAllowedOrigin(origin: string): boolean {
 }
 
 function readLanToken(req: IncomingMessage, url: URL): string {
-  const header = req.headers['x-dengerin-token']
+  const header = req.headers['x-soniv-token']
   if (typeof header === 'string' && header.trim()) return header.trim()
   return url.searchParams.get('token')?.trim() ?? ''
 }
@@ -145,7 +145,7 @@ function isPublicStaticPath(pathname: string): boolean {
   return [
     '/favicon.ico',
     '/favicon.svg',
-    '/dengerin-logo.svg',
+    '/soniv-logo.svg',
     '/manifest.webmanifest',
     '/site.webmanifest',
     '/robots.txt',
@@ -166,8 +166,8 @@ function applyLocalHeaders(req: IncomingMessage, res: ServerResponse): boolean {
   if (allowed) {
     res.setHeader('Access-Control-Allow-Origin', origin)
     res.setHeader('Access-Control-Allow-Methods', 'GET, HEAD, POST, OPTIONS')
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Range, X-Dengerin-Token')
-    res.setHeader('Access-Control-Expose-Headers', 'Accept-Ranges, Content-Range, Content-Length, X-Dengerin-Audio, X-Dengerin-Source')
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Range, X-Soniv-Token')
+    res.setHeader('Access-Control-Expose-Headers', 'Accept-Ranges, Content-Range, Content-Length, X-Soniv-Audio, X-Soniv-Source')
   }
 
   if (req.method === 'OPTIONS') {
@@ -248,7 +248,7 @@ const server = createServer((req, res) => {
     res.setHeader('Cache-Control', 'no-store')
     res.end(req.method === 'HEAD' ? undefined : JSON.stringify({
       ok: true,
-      service: 'dengerin-backend',
+      service: 'soniv-backend',
       version: BUILD_INFO.version,
       buildId: BUILD_INFO.buildId,
     }))
@@ -314,5 +314,5 @@ server.headersTimeout = 70_000
 
 server.listen(PORT, HOST, () => {
   const lan = lanAddresses().map((address) => `http://${address}:${PORT}`).join(', ')
-  console.log(`[dengerin] backend lokal aktif di http://${LOOPBACK_HOST}:${PORT}${lan ? ` | LAN: ${lan}` : ''}`)
+  console.log(`[soniv] backend lokal aktif di http://${LOOPBACK_HOST}:${PORT}${lan ? ` | LAN: ${lan}` : ''}`)
 })

@@ -171,7 +171,7 @@ export default function TrackMenu({ track, label }: TrackMenuProps) {
                   Kembali
                 </button>
               </div>
-              <div className="dengerin-scroll max-h-52 space-y-0.5 overflow-y-auto">
+              <div className="soniv-scroll max-h-52 space-y-0.5 overflow-y-auto">
                 {playlists.map((playlist) => (
                   <button
                     key={playlist.id}

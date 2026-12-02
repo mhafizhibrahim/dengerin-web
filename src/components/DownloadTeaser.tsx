@@ -12,7 +12,7 @@ export default function DownloadTeaser() {
       <div className="rounded-3xl bg-panel p-7 sm:p-9">
         <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">Unduh</p>
         <h2 className="mt-4 text-3xl font-extrabold tracking-[-0.04em] sm:text-4xl">
-          Dengerin {release.version} untuk Android
+          soniv {release.version} untuk Android
         </h2>
         <p className="mt-4 max-w-xl text-sm leading-relaxed text-secondary sm:text-base">
           Satu APK, langsung pakai. Catatan rilis dan panduan pemasangannya ada di halaman tersendiri.

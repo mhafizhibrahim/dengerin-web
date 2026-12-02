@@ -1,12 +1,12 @@
 import { Link, useLocation } from 'react-router-dom'
-import DengerinLogo from '../components/DengerinLogo'
+import SonivLogo from '../components/SonivLogo'
 
 export default function NotFoundPage() {
   const location = useLocation()
 
   return (
     <div className="mx-auto flex min-h-[70vh] max-w-7xl flex-col items-center justify-center px-5 py-28 text-center sm:px-8">
-      <DengerinLogo size={48} className="text-secondary/70" />
+      <SonivLogo size={48} className="text-secondary/70" />
       <p className="mt-7 text-[11px] font-bold uppercase tracking-[0.18em] text-muted">
         404
       </p>

@@ -66,7 +66,7 @@ function PiPWindow({ onClose }: { onClose: () => void }) {
   return (
     <div className="animate-pop-in fixed bottom-[96px] right-4 z-50 w-64 rounded-xl bg-[#282828] p-3 shadow-[0_16px_40px_rgba(0,0,0,0.7)]">
       <div className="flex items-center justify-between gap-2">
-        <span className="dengerin-text-eyebrow text-[#B3B3B3]">Mini player</span>
+        <span className="soniv-text-eyebrow text-[#B3B3B3]">Mini player</span>
         <Tooltip label="Tutup mini player" side="top">
           <button
             type="button"
@@ -191,7 +191,7 @@ function SeekBar({ duration }: { duration: number }) {
             style={{ width: `${buffered}%` }}
           />
           <div
-            className={`absolute inset-y-0 left-0 rounded-full transition-colors duration-200 group-hover:bg-[#24D065] ${dragging ? 'bg-[#24D065]' : 'bg-white'}`}
+            className={`absolute inset-y-0 left-0 rounded-full transition-colors duration-200 group-hover:bg-[#25F16B] ${dragging ? 'bg-[#25F16B]' : 'bg-white'}`}
             style={{ width: `${progress}%` }}
           />
         </div>
@@ -478,14 +478,14 @@ export default function PlayerBar() {
                 aria-expanded={panelIs('connect')}
                 onClick={() => togglePanelMode('connect')}
                 className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors duration-200 hover:bg-white/[0.08] ${
-                  panelIs('connect') ? 'text-[#24D065]' : 'hover:text-white'
+                  panelIs('connect') ? 'text-[#25F16B]' : 'hover:text-white'
                 }`}
                 {...controlTap}
               >
                 <ConnectDeviceIcon className="h-[18px] w-[18px]" />
               </motion.button>
             </Tooltip>
-            {panelIs('connect') && <span className="absolute -bottom-0.5 w-1 h-1 rounded-full bg-[#24D065]" />}
+            {panelIs('connect') && <span className="absolute -bottom-0.5 w-1 h-1 rounded-full bg-[#25F16B]" />}
           </div>
 
           {timerActive && (
@@ -529,8 +529,8 @@ export default function PlayerBar() {
               value={muted ? 0 : volume}
               onChange={(event) => setVolume(Number(event.target.value))}
               aria-label="Volume"
-              style={{ '--dengerin-fill': `${muted ? 0 : volume * 100}%` } as CSSProperties}
-              className="dengerin-range w-14 shrink-0 2xl:w-24"
+              style={{ '--soniv-fill': `${muted ? 0 : volume * 100}%` } as CSSProperties}
+              className="soniv-range w-14 shrink-0 2xl:w-24"
             />
           </div>
           <Tooltip label={pipOpen ? 'Tutup mini player' : 'Mini player'} side="top" wrapperClassName="hidden xl:inline-flex">
@@ -562,7 +562,7 @@ export default function PlayerBar() {
             </Tooltip>
             {menuOpen && (
               <div data-overlay="true" className="animate-pop-in absolute bottom-11 right-0 z-50 w-60 rounded-xl bg-[#282828] p-2 shadow-[0_18px_44px_rgba(0,0,0,0.65)]">
-                <p className="dengerin-text-eyebrow px-3 py-2 text-muted">Timer Tidur</p>
+                <p className="soniv-text-eyebrow px-3 py-2 text-muted">Timer Tidur</p>
                 {SLEEP_MENU.map((option) => {
                   const active = sleepMode === option.id
                   return (

@@ -106,7 +106,7 @@ export default function LyricsPage() {
           </div>
         )}
 
-        <div ref={containerRef} className="dengerin-scroll mt-12 max-h-[56vh] space-y-5 overflow-y-auto pb-24 pr-2">
+        <div ref={containerRef} className="soniv-scroll mt-12 max-h-[56vh] space-y-5 overflow-y-auto pb-24 pr-2">
           {loading && <p className="py-10 text-center text-sm text-white/70">Mencari lirik…</p>}
           {!loading && error && <p className="py-10 text-center text-sm text-white/70">{error}</p>}
           {!loading && !error && !lines.length && (

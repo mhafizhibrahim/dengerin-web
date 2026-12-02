@@ -42,7 +42,7 @@ export function apiUrl(path: string): string {
 }
 
 function lanHeaders(base: Record<string, string> = {}): Record<string, string> {
-  return lanToken ? { ...base, 'X-Dengerin-Token': lanToken } : base
+  return lanToken ? { ...base, 'X-Soniv-Token': lanToken } : base
 }
 
 /** Audio desktop selalu memakai backend lokal, bukan origin Vercel/Wispbyte. */

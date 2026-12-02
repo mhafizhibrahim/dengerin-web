@@ -1,6 +1,6 @@
-# DESIGN_RULES — Dengerin Web
+# DESIGN_RULES - soniv Web
 
-Aturan ini mengikat seluruh komponen di `src/`. Targetnya: halaman terasa satu keluarga dengan aplikasi Android **Dengerin v1.3.0**, bukan template generik.
+Aturan ini mengikat seluruh komponen di `src/`. Targetnya: halaman terasa satu keluarga dengan aplikasi Android acuan v1.3.0, bukan template generik.
 
 ## 1. Palet warna
 
@@ -59,7 +59,7 @@ Aksen hijau **hanya** untuk: tombol aksi utama, indikator aktif, dan pendaran ha
 
 ## 7. Komponen kustom
 
-- Logo memakai mark vektor asli Dengerin: `pathData` dan viewport `108×108` disalin langsung dari `ic_dengerin_mark.xml` di proyek Android. Tidak boleh di-tracing, di-generate ulang, atau diganti ikon pihak ketiga. Salinan transparan ada di `public/dengerin-logo.svg` untuk favicon.
+- Logo memakai mark resmi soniv dari `soniv_brand_kit/02_APP_ICONS/soniv_icon.svg`. Tidak boleh di-tracing, di-generate ulang, atau diganti ikon pihak ketiga. Salinan transparan ada di `public/soniv-logo.svg` untuk favicon dan `public/soniv-full.svg` untuk wordmark.
 - Mockup HP menampilkan screenshot asli aplikasi. Ilustrasi mini lain (gradien sampul, lockscreen, meter data) dibangun dari elemen DOM + CSS, bukan aset stok.
 - Halaman dipisah per rute (`/`, `/pembaruan`, `/cara-pasang`) dengan `<Navbar />` dan `<Footer />` bersama. Rute `/app` disiapkan untuk tahap berikutnya.
 

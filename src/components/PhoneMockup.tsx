@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type TouchEvent } from 'react'
 import { screenshots as shots, type PhoneTab } from '../config/screenshots'
 import AmbientGlow from './AmbientGlow'
-import DengerinLogo from './DengerinLogo'
+import SonivLogo from './SonivLogo'
 import { NoteIcon } from './Icons'
 import PhoneTabs from './PhoneTabs'
 import ScreenshotLightbox from './ScreenshotLightbox'
@@ -102,7 +102,7 @@ export default function PhoneMockup({ onTabChange }: PhoneMockupProps) {
               >
                 {failed[shot.id] ? (
                   <div className="flex h-full w-full flex-col items-center justify-center bg-[#1E1E1E] px-6 text-center">
-                    <DengerinLogo size={54} className="text-muted/40" />
+                    <SonivLogo size={54} className="text-muted/40" />
                     <p className="mt-5 text-xs font-bold text-secondary">Screenshot belum tersedia</p>
                     <p className="mt-2 break-all text-[10px] leading-relaxed text-muted">
                       {shot.filename}
@@ -120,7 +120,7 @@ export default function PhoneMockup({ onTabChange }: PhoneMockupProps) {
                   >
                     <img
                       src={shot.src}
-                      alt={`Tampilan ${shot.label} aplikasi Dengerin`}
+                      alt={`Tampilan ${shot.label} aplikasi soniv`}
                       onLoad={() => setLoaded((prev) => ({ ...prev, [shot.id]: true }))}
                       onError={() => setFailed((prev) => ({ ...prev, [shot.id]: true }))}
                       className={`h-full w-full object-cover object-top transition-opacity duration-300 ease-soft ${

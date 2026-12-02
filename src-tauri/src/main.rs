@@ -1,5 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 fn main() {
-    dengerin_desktop_lib::run()
+    soniv_desktop_lib::run()
 }

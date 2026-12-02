@@ -1,12 +1,12 @@
 # Laporan Teknis — Spotify Desktop Parity Overhaul (Web Player)
 
-Tanggal: 30 November 2026
+Tanggal: 2 Desember 2026
 
-Versi: **Revisi 13** — Perbaikan resolusi ESM di Vercel dan penghapusan jeda/tersendat audio.
+Versi: **Revisi 35** — Rebranding total web & desktop ke **soniv** dan lima sentuhan native Windows.
 
-Lingkup: modul `/app/*`, rute `/connect`, API impor/resolve/stream/connect-session/img, konfigurasi `vercel.json`, dan aset visual pendukung.
+Lingkup: modul `/app/*`, rute `/connect`, API impor/resolve/stream/connect-session/img, backend lokal Node + Tauri v2, aset merek, dokumentasi open-source, dan artefak rilis Windows.
 
-Catatan: §1–§14 adalah riwayat Revisi 1–10. §15–§17 adalah catatan Revisi 11 dan perbaikan HTTP 500; §18 adalah catatan Revisi 12. **§19 adalah catatan Revisi 13 dan menggantikan bagian lama yang bertentangan, terutama lokasi `server/musicApi.ts`, TTL 10 menit, potongan lanjutan 512 KB, dan `UniversalCache(false)`.**
+Catatan: §1–§14 adalah riwayat Revisi 1–10. §15–§17 adalah catatan Revisi 11 dan perbaikan HTTP 500; §18 adalah catatan Revisi 12. **§19 adalah catatan Revisi 13 dan menggantikan bagian lama yang bertentangan, terutama lokasi `server/musicApi.ts`, TTL 10 menit, potongan lanjutan 512 KB, dan `UniversalCache(false)`.** Riwayat Revisi 14–34 tetap dipertahankan. **§35 adalah catatan terbaru: rebranding `soniv`, single-instance, MediaSession, cek pembaruan desktop, Discord RPC, dan dokumentasi MIT.** Referensi `Dengerin`/`X-Dengerin-Token` di §1–§34 bersifat historis; kode aktif memakai `soniv`/`X-Soniv-Token`, kecuali konfigurasi APK Android lama di `src/config/release.ts` dan `src/hooks/useRelease.ts` yang sengaja tidak diubah.
 
 ---
 
@@ -3100,4 +3100,176 @@ Uji Rust `open_external_url`:
 - Jalur audio desktop tetap tanpa token dan tanpa perubahan perilaku `streamLocal()`, `Range`, `crossOrigin`, `waiting`/`stalled`, retry startup, serta pemulihan `exclude`/`force`.
 
 **Diubah:** `api/_lib/musicApi.ts`, `server/standalone.ts`, `src/app/lib/api.ts`, `src/app/lib/artwork.ts`, `src/app/components/RightPanel.tsx`, `src/app/pages/ConnectReceiverPage.tsx`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/src/lib.rs`, `reports/WEB_PLAYER_REPORT.md`, `release/Dengerin.exe`, `release/Dengerin-setup.exe`, `release/node-x86_64-pc-windows-msvc.exe`, `release/resources/backend/standalone.mjs`, `release/resources/backend/build-info.json`, dan `release/resources/backend/dist`.
+
+---
+
+## 35. Revisi 35 - Rebranding soniv & 5 Sentuhan Native Windows (2 Desember 2026)
+
+### 35.1 Tujuan dan batas kontrak
+
+Rebranding penuh web dan desktop dari `Dengerin` ke **soniv** tanpa menyentuh kanal APK Android. Kontrak yang dipertahankan:
+
+- `src/config/release.ts` dan `src/hooks/useRelease.ts` **tidak diubah sama sekali** (`git diff` kosong). Repo `mhafizhibrahim/dengerin`, `LATEST_RELEASE_APK_URL`, `APK_FILENAME = Dengerin-v1.3.0.apk`, dan pencarian aset `.apk` tetap utuh.
+- `streamLocal()` zero-copy, normalisasi `Range`, rotasi sesi/tail probe, `crossOrigin='anonymous'`, pemulihan `waiting`/`stalled`, retry startup, `exclude`/`force`, modal Discord, UI windowed, shortcut desktop, sidecar Node + `backend.log`, CORS allowlist ketat, token LAN `timingSafeEqual`, `429`, dan URL guard Rust tetap dipertahankan.
+- Kunci `localStorage` lama dipertahankan agar playlist, lagu disukai, riwayat, warna sampul, kategori browse, nama profil, recent search, dan token LAN tidak hilang: `dengerin-web-player-v1`, `dengerin-artwork-colors-v1`, `dengerin-browse-categories-v2`, `dengerin-recent-searches`, `dengerin-profile-name`, `dengerin-lan-token`.
+- `<Route path="/app/*">` tetap membungkus `<DesktopOnlyGuard />` dengan saklar `VITE_ENABLE_WEB_PLAYER`; tidak ada properti `border` baru; animasi tetap `transform`/`opacity` via `framer-motion`.
+
+### 35.2 Aset merek dan identitas visual
+
+| Berkas | Perubahan |
+| --- | --- |
+| `public/soniv-logo.svg` **(baru)** | Mark resmi soniv dari `soniv_brand_kit/02_APP_ICONS/soniv_icon.svg`; dipakai favicon, navbar, titlebar, media fallback, dan halaman sambung. |
+| `public/soniv-full.svg` **(baru)** | Wordmark lengkap dari `soniv_brand_kit/01_PRIMARY_LOGO/soniv_full.svg`; dipakai header README. |
+| `public/soniv_512.png` **(baru)** | Ikon 512 px untuk `apple-touch-icon`, OpenGraph, dan Twitter card. |
+| `public/soniv_app.ico` **(baru)** | ICO Windows dari brand kit untuk favicon alternatif. |
+| `public/dengerin-logo.svg` | Dihapus setelah seluruh referensi pindah ke `soniv-logo.svg`. |
+| `src/components/SonivLogo.tsx` **(baru)** | Komponen `<img>` mark soniv dengan `size`, `label`, dan `aria-hidden`; pengganti `DengerinLogo`. |
+| `src/components/SonivFullLogo.tsx` **(baru)** | Komponen wordmark soniv untuk kebutuhan halaman/landing. |
+| `src/components/DengerinLogo.tsx` | Dihapus; seluruh impor dialihkan ke `SonivLogo`. |
+| `index.html` | `<title>soniv</title>`, deskripsi soniv, favicon SVG/ICO, Apple touch icon, OpenGraph/Twitter image, dan `theme-color` `#0B0B0B`. |
+| `src/index.css`, `src/app/app.css` | Aksen utama diselaraskan ke `#25F16B` (termasuk `--color-accent`, `--color-accent-dim`, range fill, dan glow). |
+| `src-tauri/icons/32x32.png`, `128x128.png`, `128x128@2x.png`, `icon.png`, `icon.ico` | Di-generate ulang dari `soniv_icon_transparent.png`; `icon.ico` ditimpa `soniv_app.ico` agar shortcut/taskbar Windows memakai tile gelap + emblem hijau. Varian Android/iOS/Store tidak disimpan karena target rilis hanya Windows. |
+| `soniv_brand_kit/` | Dihapus dari repo setelah aset disalin dan diverifikasi, sesuai instruksi agar tidak ikut Git. |
+
+Seluruh pergantian warna aksen lama ke `#25F16B` dilakukan di `src/app/app.css`, `src/index.css`, `Media.tsx`, `PlayerBar.tsx`, `RightPanel.tsx`, `Sidebar.tsx`, `CategoryPage.tsx`, `ConnectReceiverPage.tsx`, `WebComingSoonPage.tsx`, dan `src/config/screenshots.ts`.
+
+### 35.3 Rebranding teks UI, event, dan backend
+
+- **Landing & pemasaran:** `Hero`, `Navbar`, `Footer`, `DownloadTeaser`, `InstallSteps`, `PhoneMockup`, `QrDownload`, `ScreenshotLightbox`, `LandingPage`, `InstallGuidePage`, `NotFoundPage`, `WebComingSoonPage`, `DesktopOnlyGuard`, `MobileGate`, serta `src/config/screenshots.ts` memakai nama, deskripsi, dan label soniv.
+- **Pemutar `/app/*`:** `TopBar` (logo, `aria-label`, id pencarian `soniv-search`, menu `Keluar soniv`, inisial avatar `S`), `Sidebar` (impor playlist soniv), `RightPanel`, `PlayerBar`, `Media`, `ContextMenu`, `DiscordModal`, `DownloadApkModal`, `TrackMenu`, `SettingsPage`, `SettingsModal`, `ArtistPage`, `CategoryPage`, `HomePage`, `LyricsPage`, `SearchPage`, `AudioControls`, `DesktopTitleBar`, dan `useVirtualRows`.
+- **Event internal:** seluruh event `dengerin:*` diganti konsisten menjadi `soniv:*` (`soniv:context-menu`, `soniv:open-spotify-import`, `soniv:open-download-apk-modal`, `soniv:open-settings-modal`, `soniv:save-resume`, `soniv:open-lyrics`) di produsen dan konsumen. BroadcastChannel menjadi `soniv-playback-sync`.
+- **Halaman sambung `/connect`:** `ConnectReceiverPage` memakai judul/logo soniv, header token `X-Soniv-Token`, dan tetap membaca token dari query serta `sessionStorage` lama.
+- **Backend:** `api/_lib/musicApi.ts` memakai fallback artis soniv; `server/standalone.ts` memakai `service: "soniv-backend"`, header `X-Soniv-Token`, allowlist aset `/soniv-logo.svg`, dan fallback build `1.0.0`; `vite.config.ts` memakai nama plugin `soniv-api`.
+- **Manifes:** `package.json` menjadi `soniv-web` v1.0.0 dengan deskripsi soniv; `package-lock.json` disinkronkan; `src-tauri/Cargo.toml` menjadi `soniv-desktop` + `soniv_desktop_lib`; `main.rs` memanggil `soniv_desktop_lib::run()`; `tauri.conf.json` memakai `productName: "soniv"`, `identifier: "com.soniv.desktop"`, title `soniv`, versi `1.0.0`; `build.rs` memakai `SONIV_BUILD_ID`.
+- **Release script:** `scripts/copy-release.mjs` menyalin `soniv-desktop.exe` → `release/soniv.exe`, installer NSIS → `release/soniv-setup.exe`, sidecar Node, `standalone.mjs`, `build-info.json`, dan `dist`.
+
+### 35.4 Lima sentuhan native Windows
+
+#### 35.4.1 Single-instance lock
+
+- `tauri-plugin-single-instance = "2"` dipasang sebagai plugin **pertama** pada `tauri::Builder` di `src-tauri/src/lib.rs`.
+- Instance kedua tidak membuat jendela/backend baru; callback memanggil `focus_main_window()` yang melakukan `unminimize()`, `show()`, dan `set_focus()` pada window `main`.
+- Verifikasi runtime: dua kali menjalankan `release/soniv.exe` tetap menghasilkan **1 proses `soniv.exe`** dan **1 proses sidecar `standalone.mjs`**.
+
+#### 35.4.2 MediaSession Windows/headset
+
+- Modul baru `src/app/player/mediaSession.ts` memusatkan metadata, status putar, posisi, dan action handler.
+- Metadata memakai `title`, `artist`, `album: track.album || 'soniv'`, dan artwork dari `safeArtworkUrl(track.thumbnail, track.videoId)`.
+- `playbackState` disinkronkan `playing`/`paused`; `setPositionState()` dibungkus `try/catch`, dijaga `position <= duration`, dan tidak mengirim `NaN`/`Infinity`.
+- Handler terdaftar: `play`, `pause`, `previoustrack`, `nexttrack`, `seekto`, `seekbackward`, `seekforward`; handler dilepas saat engine di-detach.
+- `audioEngine.ts` memanggil modul ini pada attach, load track, play/pause, offline hold, dan `timeupdate`, tanpa mengubah alur streaming.
+
+#### 35.4.3 Cek pembaruan desktop dari GitHub Releases
+
+- `src/config/desktopRelease.ts` memisahkan repo desktop (`mhafizhibrahim/dengerin-web`) dari repo APK Android, dengan komentar agar mudah diganti ke `mhafizhibrahim/soniv-web` setelah repo di-rename.
+- `src/app/hooks/useDesktopUpdate.ts` berjalan sekali per proses desktop, timeout 6 detik, gagal diam-diam saat offline/rate-limit, membaca versi lokal via `getVersion()` dengan fallback `1.0.0`, lalu membandingkan semver tag rilis.
+- `TopBar` menampilkan titik hijau `h-2 w-2 rounded-full bg-accent` pada ikon Pengaturan dan entri **Pembaruan & Tentang** di menu profil.
+- `SettingsModal` mendapat tab **Pembaruan & Tentang** dengan versi terpasang, status, dan tombol **Buka halaman rilis** via `openExternalUrl()`; `SettingsPage` web juga menampilkan kartu yang sama.
+- `src-tauri/capabilities/default.json` menambah izin `core:app:allow-version` dan `core:app:allow-name`; CSP Tauri mengizinkan `api.github.com`/`github.com`/`objects.githubusercontent.com`.
+
+#### 35.4.4 Discord Rich Presence opsional
+
+- Crate `discord-rich-presence = "1.1.0"` ditambahkan; modul `src-tauri/src/discord_rpc.rs` menyimpan `DiscordIpcClient` dalam `Mutex<Option<...>>`.
+- `SONIV_DISCORD_CLIENT_ID` dibaca compile-time lewat `option_env!`; bila kosong seluruh command menjadi no-op yang aman (tanpa panic).
+- Command `update_discord_presence(title, artist, is_playing, elapsed_sec, duration_sec)` dan `clear_discord_presence()` terdaftar di `invoke_handler`; koneksi dibuat lazy dan ditutup bersih saat toggle mati atau `ExitRequested`.
+- Activity memakai `details: title`, `state: "oleh <artist>"`, `assets.large_text: "soniv"`, dan timestamp mulai/berakhir saat sedang diputar.
+- Frontend: `playerStore` menambah `discordRpcEnabled` (default `false`, dinormalisasi dan dipersistenkan), `src/app/lib/discord.ts` membungkus `invoke`, `AudioBridge` memanggil update saat track/play-pause/toggle berubah, dan `SettingsModal`/`SettingsPage` menyediakan toggle **Tampilkan di status Discord**.
+
+#### 35.4.5 Dokumentasi open-source
+
+- `LICENSE` **(baru)**: MIT, `Copyright (c) 2026 Muhammad Hafizh Ibrahim`.
+- `README.md` **(baru)**: logo soniv, badge React/TypeScript/Vite/Node.js/Tauri/Rust, fitur unggulan, tautan GitHub Releases, panduan `npm install`/`npm run tauri:dev`/`npm run tauri:build`, cara mengisi `SONIV_DISCORD_CLIENT_ID`, struktur proyek, dan lisensi.
+- `README.txt` lama dihapus agar tidak menduplikasi dokumentasi.
+
+### 35.5 Sinkronisasi P0/P1 dan keamanan LAN
+
+- Tray tooltip `soniv`, menu **Buka soniv** dan **Keluar**; close-to-tray tetap mencegah jendela tertutup saat musik berjalan.
+- `GET /health` mengembalikan `{ ok: true, service: "soniv-backend", version: "1.0.0", buildId }`; Rust hanya memakai ulang port 3001 bila `service` dan `version` cocok dengan `BACKEND_SERVICE` + `env!("CARGO_PKG_VERSION")`.
+- `backend.log` tetap di `app_data_dir()/backend.log`; dengan identifier `com.soniv.desktop`, folder baru berada di `%APPDATA%/soniv/`. Tidak ada migrasi WebView lama karena aplikasi belum rilis publik.
+- Token LAN kini bernama `X-Soniv-Token` di `server/standalone.ts`, `src/app/lib/api.ts`, dan `ConnectReceiverPage`; kunci penyimpanan `dengerin-lan-token` sengaja dipertahankan.
+- Allowlist Rust mempertahankan `github.com`, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`, dan `dengerin-web.vercel.app`, serta menambah `soniv.my.id`, `www.soniv.my.id`, dan `soniv-web.vercel.app`.
+- CORS tetap allowlist ketat tanpa `*`; non-loopback tanpa token tetap `401`, `/health` non-loopback tetap `403`, dan rate-limit kode sambung tetap `429`.
+
+### 35.6 Daftar berkas yang berubah
+
+**Baru:** `LICENSE`, `README.md`, `public/soniv-logo.svg`, `public/soniv-full.svg`, `public/soniv_512.png`, `public/soniv_app.ico`, `src/components/SonivLogo.tsx`, `src/components/SonivFullLogo.tsx`, `src/app/player/mediaSession.ts`, `src/app/hooks/useDesktopUpdate.ts`, `src/app/lib/discord.ts`, `src/config/desktopRelease.ts`, `src-tauri/src/discord_rpc.rs`.
+
+**Diubah:** `DESIGN_RULES.md`, `api/_lib/musicApi.ts`, `index.html`, `package.json`, `package-lock.json`, `scripts/copy-release.mjs`, `server/standalone.ts`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/build.rs`, `src-tauri/capabilities/default.json`, `src-tauri/src/lib.rs`, `src-tauri/src/main.rs`, `src-tauri/tauri.conf.json`, `src-tauri/icons/32x32.png`, `src-tauri/icons/128x128.png`, `src-tauri/icons/128x128@2x.png`, `src-tauri/icons/icon.png`, `src-tauri/icons/icon.ico`, `vite.config.ts`, `src/index.css`, `src/app/app.css`, dan seluruh berkas UI yang tercantum di §35.2–§35.4: `src/app/AppPlayer.tsx`, `src/app/DesktopOnlyGuard.tsx`, `src/app/MobileGate.tsx`, `src/app/components/AudioControls.tsx`, `src/app/components/ContextMenu.tsx`, `src/app/components/DesktopTitleBar.tsx`, `src/app/components/DiscordModal.tsx`, `src/app/components/DownloadApkModal.tsx`, `src/app/components/Media.tsx`, `src/app/components/PlayerBar.tsx`, `src/app/components/RightPanel.tsx`, `src/app/components/SettingsModal.tsx`, `src/app/components/Sidebar.tsx`, `src/app/components/TopBar.tsx`, `src/app/components/TrackMenu.tsx`, `src/app/hooks/useDesktopShortcuts.ts`, `src/app/hooks/useVirtualRows.ts`, `src/app/lib/api.ts`, `src/app/lib/desktop.ts`, `src/app/lib/dragTrack.ts`, `src/app/lib/modalEvents.ts`, `src/app/pages/ArtistPage.tsx`, `src/app/pages/CategoryPage.tsx`, `src/app/pages/ConnectReceiverPage.tsx`, `src/app/pages/HomePage.tsx`, `src/app/pages/LyricsPage.tsx`, `src/app/pages/SearchPage.tsx`, `src/app/pages/SettingsPage.tsx`, `src/app/pages/WebComingSoonPage.tsx`, `src/app/player/AudioBridge.tsx`, `src/app/player/audioEngine.ts`, `src/app/store/playerStore.ts`, `src/components/DownloadTeaser.tsx`, `src/components/Footer.tsx`, `src/components/Hero.tsx`, `src/components/InstallSteps.tsx`, `src/components/Navbar.tsx`, `src/components/PhoneMockup.tsx`, `src/components/QrDownload.tsx`, `src/components/ScreenshotLightbox.tsx`, `src/components/visuals/DataMeter.tsx`, `src/components/visuals/LockscreenPreview.tsx`, `src/components/visuals/SearchSyncPreview.tsx`, `src/config/screenshots.ts`, `src/pages/InstallGuidePage.tsx`, `src/pages/LandingPage.tsx`, `src/pages/NotFoundPage.tsx`, dan `reports/WEB_PLAYER_REPORT.md`.
+
+**Dihapus:** `README.txt`, `public/dengerin-logo.svg`, `src/components/DengerinLogo.tsx`, dan seluruh folder `soniv_brand_kit/` setelah aset disalin.
+
+**Tidak diubah (sengaja):** `src/config/release.ts`, `src/hooks/useRelease.ts`, `api/*.ts` endpoint APK, serta kunci `localStorage` lama.
+
+### 35.7 Hasil verifikasi nyata
+
+Build web:
+
+```text
+npm run build
+> tsc --noEmit && vite build
+✓ 573 modules transformed.
+✓ built in 2.20s
+```
+
+0 error TypeScript, 0 warning Vite. Hasil `dist`: `index.html 1.80 kB`, `index-*.css 76.61 kB`, `index-*.js 402.41 kB`, `AppPlayer-*.js 194.88 kB`, `motion-*.js 154.41 kB`.
+
+Pemeriksaan Rust:
+
+```text
+cargo check
+Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.54s
+
+cargo test --lib
+running 2 tests
+test tests::accepts_allowlisted_https_and_local_http ... ok
+test tests::rejects_unknown_hosts_schemes_and_credentials ... ok
+test result: ok. 2 passed; 0 failed
+```
+
+Build rilis:
+
+```text
+npm run tauri:build
+Built application at: src-tauri\target\release\soniv-desktop.exe
+Finished 1 bundle at: ...\bundle\nsis\soniv_1.0.0_x64-setup.exe (31.25 MiB)
+[release] disalin: release\soniv.exe, release\soniv-setup.exe,
+release\node-x86_64-pc-windows-msvc.exe,
+release\resources\backend\standalone.mjs,
+release\resources\backend\build-info.json,
+release\resources\backend\dist
+```
+
+`release/soniv.exe` berukuran 11.523.584 byte; `release/soniv-setup.exe` 32.771.636 byte. Artefak lama `release/Dengerin.exe` dan `release/Dengerin-setup.exe` dihapus agar folder rilis bersih.
+
+Uji runtime `release/soniv.exe`:
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `GET http://127.0.0.1:3001/health` | **200** `{"ok":true,"service":"soniv-backend","version":"1.0.0","buildId":"5304205"}` |
+| `GET /api/network-info` loopback | **200**, IP LAN `192.168.1.2`, token 48 karakter |
+| `GET http://192.168.1.2:3001/health` non-loopback | **403** |
+| `GET /api/search` dari LAN tanpa token | **401** |
+| `GET /api/search` dari LAN + `X-Soniv-Token` | **200** |
+| `GET /api/stream?id=dQw4w9WgXcQ&quality=balanced` + `Range: bytes=0-1023` | **206 Partial Content**, `Content-Range: bytes 0-1023/3449447`, `Content-Type: audio/mp4`, `Accept-Ranges: bytes`, `X-Soniv-Audio: aac-131`, `X-Soniv-Source: googlevideo` |
+| `GET /api/search` dengan `Origin: https://evil.example` | **200** tanpa `Access-Control-Allow-Origin` (tidak ada `*`) |
+| Dua instance `release/soniv.exe` | **1 proses soniv.exe**, **1 proses backend** |
+
+Pemeriksaan statis:
+
+- Grep `Dengerin`/`dengerin` di `src/`, `api/`, `server/`, `shared/`, `index.html`, `package.json`, `vite.config.ts` hanya menyisakan kunci `localStorage` lama, `src/config/release.ts` (APK), `src/config/desktopRelease.ts` (repo desktop), dan nama berkas APK `Dengerin-v1.3.0.apk` di FAQ. Tidak ada teks tampilan web/desktop yang masih memakai nama lama.
+- Grep properti `border`, `border-[...]`, dan utility `border-*` di `src/` menghasilkan **0 kecocokan**.
+- `git diff -- src/config/release.ts src/hooks/useRelease.ts` kosong; `git diff --stat` untuk keduanya juga kosong.
+- Route `src/App.tsx` tetap `path="/app/*"` dengan `DesktopOnlyGuard` dan `VITE_ENABLE_WEB_PLAYER`.
+- Warna aksen lama `#24D065`/`rgba(36, 208, 101, ...)` sudah **0 kecocokan** di `src/`.
+- Event `dengerin:*` sudah **0 kecocokan** di `src/`; seluruh produsen/konsumen memakai `soniv:*`.
+
+### 35.8 Dampak
+
+- Web dan desktop kini konsisten memakai merek **soniv** pada logo, judul, metadata, ikon, tray, header LAN, log backend, dan dokumentasi.
+- Aplikasi desktop hanya boleh berjalan satu instance; membuka shortcut kedua memfokuskan jendela yang sudah ada tanpa backend ganda.
+- Media keys/headset dan pop-up volume Windows menampilkan metadata serta posisi lagu yang benar.
+- Pengguna desktop mendapat notifikasi pembaruan dari repo rilis desktop tanpa mengganggu tombol/QR APK Android.
+- Discord Rich Presence bersifat opt-in, aman saat Discord tertutup, dan tidak pernah menggagalkan pemutaran.
+- Data pengguna lama tetap terbaca karena seluruh kunci `localStorage` dipertahankan.
+- Kanal APK Android lama tetap berfungsi sampai rebranding APK dilakukan pada rilis terpisah.
 

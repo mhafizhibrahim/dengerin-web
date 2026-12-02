@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import DengerinLogo from '../../components/DengerinLogo'
+import SonivLogo from '../../components/SonivLogo'
+import { useDesktopUpdate } from '../hooks/useDesktopUpdate'
 import { isDesktopApp } from '../lib/api'
 import { openBackendLog, quitApp } from '../lib/desktop'
 import { openDownloadApkModal, openSettingsModal } from '../lib/modalEvents'
@@ -26,7 +27,8 @@ export default function TopBar() {
   const spotifyLink = spotifyPlaylistLink(query)
   const [profileOpen, setProfileOpen] = useState(false)
   const profileRef = useRef<HTMLDivElement>(null)
-  const initial = (window.localStorage.getItem('dengerin-profile-name') || 'D').trim().charAt(0).toUpperCase() || 'D'
+  const update = useDesktopUpdate()
+  const initial = (window.localStorage.getItem('dengerin-profile-name') || 'S').trim().charAt(0).toUpperCase() || 'S'
 
   useEffect(() => setQuery(queryParam), [queryParam])
 
@@ -87,10 +89,10 @@ export default function TopBar() {
           <Tooltip label="Ke beranda player" side="bottom" wrapperClassName="ml-1">
             <Link
               to="/app"
-              aria-label="Dengerin, ke beranda player"
+              aria-label="soniv, ke beranda player"
               className="flex h-8 w-8 items-center justify-center rounded-lg text-ink transition-opacity duration-200 hover:opacity-70"
             >
-              <DengerinLogo size={32} />
+              <SonivLogo size={32} />
             </Link>
           </Tooltip>
         )}
@@ -114,7 +116,7 @@ export default function TopBar() {
         <div className="relative flex h-12 min-w-[160px] max-w-[440px] flex-1 items-center gap-3 rounded-full bg-[#1F1F1F] px-4 transition-[background-color,box-shadow] duration-200 hover:bg-[#2A2A2A] focus-within:bg-[#242424] focus-within:shadow-[inset_0_0_0_2px_#FFFFFF]">
           <SearchIcon className="h-[19px] w-[19px] shrink-0 text-[#B3B3B3]" />
           <input
-            id="dengerin-search"
+            id="soniv-search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             placeholder="Apa yang ingin kamu putar?"
@@ -144,12 +146,12 @@ export default function TopBar() {
           )}
           {spotifyLink && (
             <div data-overlay="true" className="animate-pop-in absolute left-0 right-0 top-14 z-50 rounded-2xl bg-elevated p-4 shadow-[0_18px_50px_rgba(0,0,0,0.6)]">
-              <p className="text-sm font-bold text-ink">Tautan playlist Dengerin terdeteksi</p>
+              <p className="text-sm font-bold text-ink">Tautan Playlist soniv terdeteksi</p>
               <p className="mt-1 text-xs text-secondary">Lanjutkan ke alur impor playlist yang sama seperti di koleksi.</p>
               <button
                 type="button"
                 onClick={() => {
-                  window.dispatchEvent(new CustomEvent('dengerin:open-spotify-import', { detail: { url: spotifyLink } }))
+                  window.dispatchEvent(new CustomEvent('soniv:open-spotify-import', { detail: { url: spotifyLink } }))
                   setQuery('')
                 }}
                 className="mt-3 rounded-full bg-accent px-4 py-2 text-xs font-bold text-canvas transition-transform duration-200 hover:scale-[1.02]"
@@ -186,11 +188,14 @@ export default function TopBar() {
           {isDesktopApp ? (
             <button
               type="button"
-              aria-label="Pengaturan"
-              onClick={() => openSettingsModal('audio')}
-              className="flex h-9 w-9 items-center justify-center rounded-full transition-colors duration-200"
+              aria-label={update.status === 'available' ? 'Pengaturan, pembaruan tersedia' : 'Pengaturan'}
+              onClick={() => openSettingsModal(update.status === 'available' ? 'about' : 'audio')}
+              className="relative flex h-9 w-9 items-center justify-center rounded-full transition-colors duration-200"
             >
               <SettingsIcon className="h-5 w-5 text-[#B3B3B3] transition-[color,transform] duration-300 hover:rotate-45 hover:text-white" />
+              {update.status === 'available' && (
+                <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-accent" aria-hidden="true" />
+              )}
             </button>
           ) : (
             <Link
@@ -235,6 +240,18 @@ export default function TopBar() {
                     type="button"
                     onClick={() => {
                       setProfileOpen(false)
+                      openSettingsModal('about')
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-secondary transition-colors duration-200 hover:bg-white/[0.07] hover:text-ink"
+                  >
+                    <InfoIcon className="h-4 w-4 shrink-0" />
+                    Pembaruan &amp; Tentang
+                    {update.status === 'available' && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setProfileOpen(false)
                       void openBackendLog()
                     }}
                     className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-secondary transition-colors duration-200 hover:bg-white/[0.07] hover:text-ink"
@@ -251,7 +268,7 @@ export default function TopBar() {
                     className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-secondary transition-colors duration-200 hover:bg-white/[0.07] hover:text-ink"
                   >
                     <CloseIcon className="h-4 w-4 shrink-0" />
-                    Keluar Dengerin
+                    Keluar soniv
                   </button>
                 </>
               ) : (

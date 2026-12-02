@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import type { ConnectOutputTarget, ConnectSession } from '../../../shared/types'
-import DengerinLogo from '../../components/DengerinLogo'
+import SonivLogo from '../../components/SonivLogo'
 import { apiUrl, fetchConnectSession, sendConnectCommand, setLanToken, updateConnectSession } from '../lib/api'
 import { formatTime } from '../lib/format'
 import {
@@ -201,21 +201,21 @@ export default function ConnectReceiverPage() {
       <div className="mx-auto w-full max-w-md">
         <header className="flex items-center gap-3">
           <span className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[#121212] text-accent">
-            <DengerinLogo size={26} />
+            <SonivLogo size={26} />
           </span>
           <div className="min-w-0">
-            <p className="dengerin-text-eyebrow text-muted">Dengerin Connect</p>
+            <p className="soniv-text-eyebrow text-muted">soniv Connect</p>
             <h1 className="text-xl font-extrabold tracking-[-0.03em]">Dengar dari ponsel</h1>
           </div>
         </header>
 
         {!code && (
           <section className="mt-8 rounded-3xl bg-[#121212] p-6">
-            <p className="dengerin-text-body text-secondary">
+            <p className="soniv-text-body text-secondary">
               Masukkan kode enam angka yang tampil di panel Sambung Perangkat pada komputer.
             </p>
             <label className="mt-5 block">
-              <span className="dengerin-text-eyebrow text-muted">Kode sambung</span>
+              <span className="soniv-text-eyebrow text-muted">Kode sambung</span>
               <input
                 value={draft}
                 onChange={(event) => setDraft(event.target.value.replace(/\D/g, '').slice(0, 6))}
@@ -329,7 +329,7 @@ export default function ConnectReceiverPage() {
                       className="relative h-4 flex-1 cursor-pointer touch-none"
                     >
                       <div className="absolute left-0 right-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-white/15">
-                        <div className="absolute inset-y-0 left-0 rounded-full bg-[#24D065]" style={{ width: `${progress}%` }} />
+                        <div className="absolute inset-y-0 left-0 rounded-full bg-[#25F16B]" style={{ width: `${progress}%` }} />
                       </div>
                     </div>
                     <span className="w-9 text-[11px] tabular-nums text-secondary">{formatTime(activeDuration)}</span>
@@ -395,7 +395,7 @@ export default function ConnectReceiverPage() {
           Sesi berhenti otomatis setelah dua jam tanpa pembaruan dari komputer.
         </p>
       </div>
-      <span className="sr-only" style={{ '--dengerin-fill': `${progress}%` } as CSSProperties} />
+      <span className="sr-only" style={{ '--soniv-fill': `${progress}%` } as CSSProperties} />
     </div>
   )
 }

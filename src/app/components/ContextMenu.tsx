@@ -9,7 +9,7 @@ export type ContextMenuTarget =
 
 type MenuState = { x: number; y: number; target: ContextMenuTarget } | null
 
-const EVENT_NAME = 'dengerin:context-menu'
+const EVENT_NAME = 'soniv:context-menu'
 
 export function openTrackContextMenu(event: React.MouseEvent, track: Track, context?: Track[], playlistId?: string) {
   if (event.shiftKey) return
@@ -105,7 +105,7 @@ function PlaylistSubmenu({
             <span className="truncate">Buat Playlist Baru</span>
           </button>
           {playlists.length > 0 && <div className="my-1 h-px bg-white/10" />}
-          <div className="dengerin-scroll max-h-64 overflow-y-auto">
+          <div className="soniv-scroll max-h-64 overflow-y-auto">
             {playlists.map((playlist) => {
               const exists = playlist.tracks.some((item) => item.id === track.id)
               return (

@@ -151,7 +151,7 @@ function ConnectView() {
       <section className="mt-2 rounded-2xl bg-panel p-5 shadow-[0_12px_34px_rgba(0,0,0,0.28)]">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="dengerin-text-eyebrow text-muted">Perangkat aktif</p>
+            <p className="soniv-text-eyebrow text-muted">Perangkat aktif</p>
             <div className="mt-2 flex items-center gap-2">
               <span className="h-2 w-2 shrink-0 rounded-full bg-accent" />
               <h3 className="truncate text-base font-extrabold text-white">{hostName}</h3>
@@ -177,7 +177,7 @@ function ConnectView() {
       </section>
 
       <section className="mt-4">
-        <p className="dengerin-text-eyebrow text-muted">Output suara</p>
+        <p className="soniv-text-eyebrow text-muted">Output suara</p>
         <div className="mt-2 grid gap-2">
           <button
             type="button"
@@ -213,7 +213,7 @@ function ConnectView() {
       <section className="mt-4 rounded-2xl bg-panel p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
-            <p className="dengerin-text-eyebrow text-muted">Pilih speaker</p>
+            <p className="soniv-text-eyebrow text-muted">Pilih speaker</p>
             <h4 className="mt-1 text-sm font-bold text-white">Output audio komputer</h4>
           </div>
           <Tooltip label="Pilih output audio" side="right">
@@ -265,7 +265,7 @@ function ConnectView() {
       </section>
 
       <section className="mt-4 rounded-2xl bg-panel p-5">
-        <p className="dengerin-text-eyebrow text-muted">Sambung ponsel</p>
+        <p className="soniv-text-eyebrow text-muted">Sambung ponsel</p>
         <h4 className="mt-1 text-sm font-bold text-white">Jadikan ponsel sebagai speaker</h4>
         <div className="mt-4 flex items-start gap-4">
           <div className="shrink-0 rounded-xl bg-white p-3 shadow-[0_10px_28px_rgba(0,0,0,0.35)]">
@@ -309,7 +309,7 @@ function ConnectView() {
       </section>
 
       <section className="mt-4 rounded-2xl bg-panel p-5">
-        <p className="dengerin-text-eyebrow text-muted">Cara pakai</p>
+        <p className="soniv-text-eyebrow text-muted">Cara pakai</p>
         <ol className="mt-3 space-y-3">
           {[
             'Buka tautan atau ketik kode enam angka di ponsel.',
@@ -449,7 +449,7 @@ function ArtistCard({ track }: { track: Track }) {
           <FollowButton id={id} name={name} />
         </div>
         <p className="mt-3 line-clamp-3 text-xs leading-relaxed text-secondary">
-          {artist?.bio || `Temukan lagu dan rilisan dari ${name} di Dengerin.`}
+          {artist?.bio || `Temukan lagu dan rilisan dari ${name} di soniv.`}
         </p>
       </div>
     </section>
@@ -507,7 +507,7 @@ function LyricsCard({ track }: { track: Track | null }) {
 
       <div
         ref={containerRef}
-        className={`dengerin-scroll mt-3 space-y-3 pb-12 pr-1 ${expanded ? 'max-h-[340px] overflow-y-auto' : 'max-h-[132px] overflow-hidden'}`}
+        className={`soniv-scroll mt-3 space-y-3 pb-12 pr-1 ${expanded ? 'max-h-[340px] overflow-y-auto' : 'max-h-[132px] overflow-hidden'}`}
         style={expanded ? undefined : { maskImage: 'linear-gradient(to bottom, black 58%, transparent 100%)' }}
       >
         {loading && <p className="py-4 text-xs text-white/60">Mencari lirik…</p>}
@@ -804,7 +804,7 @@ function QueueView() {
               {dropHint?.position === position && (
                 <span
                   key={dropHint.after ? 'after' : 'before'}
-                  className={`animate-pop-in pointer-events-none absolute left-2 right-2 z-10 h-[2px] bg-[#24D065] shadow-[0_0_10px_rgba(36,208,101,0.45)] ${
+                  className={`animate-pop-in pointer-events-none absolute left-2 right-2 z-10 h-[2px] bg-[#25F16B] shadow-[0_0_10px_rgba(37,241,107,0.45)] ${
                     dropHint.after ? 'bottom-0.5' : 'top-0.5'
                   }`}
                 />
@@ -837,7 +837,7 @@ function contextLabel(pathname: string): string {
   if (pathname.startsWith('/app/playlist')) return 'Playlist Kamu'
   if (pathname.startsWith('/app/artist')) return 'Artis'
   if (pathname.startsWith('/app/lyrics')) return 'Lirik'
-  return 'Dengerin'
+  return 'soniv'
 }
 
 export default function RightPanel({ overlay = false }: { overlay?: boolean }) {
@@ -851,7 +851,7 @@ export default function RightPanel({ overlay = false }: { overlay?: boolean }) {
 
   return (
     <aside className={`flex ${overlay ? 'h-full w-[min(92vw,360px)]' : 'w-[320px] xl:w-[350px]'} shrink-0 flex-col overflow-hidden rounded-lg bg-[#121212]`}>
-      <div className="dengerin-scroll min-h-0 flex-1 overflow-y-auto">
+      <div className="soniv-scroll min-h-0 flex-1 overflow-y-auto">
         <header className="sticky top-0 z-20 flex h-16 shrink-0 items-center justify-between gap-2 bg-[#121212]/95 px-4 backdrop-blur-md">
           <div className="flex min-w-0 items-center gap-1.5">
             <motion.button

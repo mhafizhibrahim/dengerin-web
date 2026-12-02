@@ -1,12 +1,13 @@
 import { useEffect, useState } from 'react'
-import { clearConnectCommand, fetchConnectSession, isOffline, isOfflineLikeError, updateConnectSession } from '../lib/api'
+import { clearConnectCommand, fetchConnectSession, isDesktopApp, isOffline, isOfflineLikeError, updateConnectSession } from '../lib/api'
+import { clearDiscordPresence, updateDiscordPresence } from '../lib/discord'
 import { trackNeedsResolve } from '../lib/spotify'
 import { selectCurrentTrack, usePlayerStore } from '../store/playerStore'
 import { audioEngine } from './audioEngine'
 import { tryResolve } from './resolveTrack'
 
 const SAVE_MS = 4000
-const CHANNEL_NAME = 'dengerin-playback-sync'
+const CHANNEL_NAME = 'soniv-playback-sync'
 
 function saveResumePosition(): void {
   const state = usePlayerStore.getState()
@@ -20,6 +21,7 @@ function saveResumePosition(): void {
 export default function AudioBridge() {
   const trackId = usePlayerStore((state) => state.queue[state.index]?.id)
   const quality = usePlayerStore((state) => state.quality)
+  const discordRpcEnabled = usePlayerStore((state) => state.discordRpcEnabled)
   const isPlaying = usePlayerStore((state) => state.isPlaying)
   const seekToken = usePlayerStore((state) => state.seekToken)
   const volume = usePlayerStore((state) => state.volume)
@@ -89,6 +91,23 @@ export default function AudioBridge() {
   useEffect(() => {
     audioEngine.setPlaying(isPlaying)
   }, [isPlaying])
+
+  useEffect(() => {
+    if (!isDesktopApp) return
+    if (!discordRpcEnabled) {
+      void clearDiscordPresence().catch(() => {})
+      return
+    }
+    const state = usePlayerStore.getState()
+    const track = selectCurrentTrack(state)
+    void updateDiscordPresence({
+      title: track?.title,
+      artist: track?.artist,
+      isPlaying: state.isPlaying,
+      elapsedSec: state.currentTime,
+      durationSec: state.duration,
+    }).catch(() => {})
+  }, [discordRpcEnabled, isPlaying, trackId])
 
   useEffect(() => {
     audioEngine.seekTo(usePlayerStore.getState().currentTime)
@@ -188,11 +207,11 @@ export default function AudioBridge() {
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') saveResumePosition()
     }
-    window.addEventListener('dengerin:save-resume', onPause)
+    window.addEventListener('soniv:save-resume', onPause)
     window.addEventListener('pagehide', onPageHide)
     document.addEventListener('visibilitychange', onVisibility)
     return () => {
-      window.removeEventListener('dengerin:save-resume', onPause)
+      window.removeEventListener('soniv:save-resume', onPause)
       window.removeEventListener('pagehide', onPageHide)
       document.removeEventListener('visibilitychange', onVisibility)
     }

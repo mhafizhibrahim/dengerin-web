@@ -79,7 +79,7 @@ export default function QrDownload({ url }: QrDownloadProps) {
             </div>
 
             <p className="mt-5 text-sm leading-relaxed text-secondary">
-              Arahkan kamera HP untuk langsung mengunduh Dengerin
+              Arahkan kamera HP untuk langsung mengunduh soniv
             </p>
             <p className="mt-3 break-all text-[10px] leading-relaxed text-muted">{qrValue}</p>
           </div>

@@ -3,7 +3,7 @@ import { motion } from 'framer-motion'
 import { Link, useNavigate } from 'react-router-dom'
 import { cardVariants, controlTap, staggerContainer } from '../lib/motion'
 import type { ApiTrack as Track } from '../../../shared/types'
-import DengerinLogo from '../../components/DengerinLogo'
+import SonivLogo from '../../components/SonivLogo'
 import { artworkFallbackChain, squareCropClass, youtubeArtwork } from '../lib/artwork'
 import { formatTime } from '../lib/format'
 import { setDraggedTrack } from '../lib/dragTrack'
@@ -59,7 +59,7 @@ export function Cover({
     previousShown.current = shown
     setLoaded(false)
   }
-  const logo = <DengerinLogo size={undefined} className={logoClassName} />
+  const logo = <SonivLogo size={undefined} className={logoClassName} />
 
   return (
     <div className={`relative shrink-0 overflow-hidden bg-elevated ${className}`}>
@@ -110,7 +110,7 @@ export function PlayCircle({ playing, onClick, label, className = '', size = 'lg
           event.stopPropagation()
           onClick()
         }}
-        className={`flex shrink-0 items-center justify-center rounded-full bg-[#24D065] text-black shadow-[0_8px_20px_rgba(0,0,0,0.5)] ${PLAY_SIZES[size]} ${className}`}
+        className={`flex shrink-0 items-center justify-center rounded-full bg-[#25F16B] text-black shadow-[0_8px_20px_rgba(0,0,0,0.5)] ${PLAY_SIZES[size]} ${className}`}
         {...controlTap}
       >
         {playing && isLoading ? (
@@ -383,7 +383,7 @@ export function SectionRow({ title, subtitle, tracks, onSeeAll }: SectionRowProp
         )}
       </div>
 
-      <motion.div variants={staggerContainer} className="dengerin-scroll flex gap-3 overflow-x-auto px-1 pb-2">
+      <motion.div variants={staggerContainer} className="soniv-scroll flex gap-3 overflow-x-auto px-1 pb-2">
         {tracks.map((track) => {
           const active = currentTrack?.id === track.id
           return (
@@ -436,7 +436,7 @@ export function PlaylistCardRow({ playlists, title, subtitle }: PlaylistCardRowP
         <h2 className="truncate text-xl font-bold tracking-[-0.03em] text-ink">{title}</h2>
         {subtitle && <p className="mt-0.5 truncate text-xs text-secondary">{subtitle}</p>}
       </div>
-      <motion.div variants={staggerContainer} className="dengerin-scroll flex gap-3 overflow-x-auto px-1 pb-2">
+      <motion.div variants={staggerContainer} className="soniv-scroll flex gap-3 overflow-x-auto px-1 pb-2">
         {playlists.map((playlist) => {
           const active = Boolean(currentTrack && playlist.tracks.some((track) => track.id === currentTrack.id))
           const target = playlist.source === 'ytm' && playlist.ytmPlaylistId

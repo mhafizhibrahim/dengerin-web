@@ -12,7 +12,7 @@ export function getBackendStatus(): Promise<BackendStatus> {
   return invoke<BackendStatus>('get_backend_status')
 }
 
-/** Buka `%APPDATA%/dengerin/backend.log` di aplikasi bawaan sistem. */
+/** Buka `%APPDATA%/soniv/backend.log` di aplikasi bawaan sistem. */
 export function openBackendLog(): Promise<void> {
   return invoke('open_backend_log')
 }

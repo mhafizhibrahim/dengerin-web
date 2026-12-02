@@ -6,6 +6,7 @@ import {
 import { isOffline, streamPath } from '../lib/api'
 import { isPlayableId, trackNeedsResolve } from '../lib/spotify'
 import { selectCurrentTrack, usePlayerStore } from '../store/playerStore'
+import { installMediaActions, removeMediaActions, syncMediaMetadata, syncMediaPosition, syncMediaState } from './mediaSession'
 import { publishPlaybackProgress, resetPlaybackProgress } from './playbackProgress'
 import { ensureResolved, tryResolve } from './resolveTrack'
 
@@ -86,7 +87,7 @@ class AudioEngine {
     }
     const state = usePlayerStore.getState()
     if (state.isPlaying || state.resumePending || state.isLoading) state.setLoading(true)
-    this.syncMediaState()
+    syncMediaState(this.audio)
   }
 
   releaseOfflineHold(): void {
@@ -127,11 +128,11 @@ class AudioEngine {
     })
     if (isOffline()) this.holdForOffline()
 
-    this.installMediaActions()
+    installMediaActions()
     this.applyAudioSettings()
     this.applyVolume()
     void this.applyOutputSink()
-    this.syncMediaState()
+    syncMediaState(audio)
     this.loadCurrent()
   }
 
@@ -139,7 +140,7 @@ class AudioEngine {
     const state = usePlayerStore.getState()
     if (this.isHoldingOffline() && (state.isPlaying || state.resumePending)) {
       state.setLoading(true)
-      this.syncMediaMetadata(selectCurrentTrack(state))
+      syncMediaMetadata(selectCurrentTrack(state))
       return
     }
     const track = selectCurrentTrack(state)
@@ -150,11 +151,11 @@ class AudioEngine {
     // Lagu yang sama sudah dimuat/dalam proses. Memuat ulang akan membatalkan
     // play() yang sedang berjalan dan membuat tombol tampak berhenti.
     if (loadKey && loadKey === this.pendingLoadKey && source && currentSource.includes(source)) {
-      this.syncMediaMetadata(track)
+      syncMediaMetadata(track)
       return
     }
     this.load(track, state.quality, state.isPlaying)
-    this.syncMediaMetadata(track)
+    syncMediaMetadata(track)
   }
 
   /** Dipakai AudioBridge agar commit crossfade tidak memicu spinner singkat. */
@@ -174,7 +175,7 @@ class AudioEngine {
       this.tickSleepTimer()
       if (this.isHoldingOffline()) {
         this.holdForOffline()
-        this.syncMediaState()
+        syncMediaState(this.audio)
         return
       }
       this.ensureLoaded()
@@ -188,11 +189,11 @@ class AudioEngine {
         window.clearTimeout(this.recoveryTimer)
         this.recoveryTimer = null
       }
-      window.dispatchEvent(new CustomEvent('dengerin:save-resume'))
+      window.dispatchEvent(new CustomEvent('soniv:save-resume'))
       this.audio.pause()
       usePlayerStore.getState().setLoading(false)
     }
-    this.syncMediaState()
+    syncMediaState(this.audio)
   }
 
   getCurrentTime(): number {
@@ -263,7 +264,7 @@ class AudioEngine {
     if (this.sleepTimer !== null) window.clearInterval(this.sleepTimer)
     this.sleepTimer = null
     for (const cleanup of this.cleanups.splice(0)) cleanup()
-    this.removeMediaActions()
+    removeMediaActions()
     if (this.ctx?.state === 'running') void this.ctx.suspend().catch(() => {})
     if (stop) {
       for (const element of [this.audio, this.partner]) {
@@ -317,7 +318,7 @@ class AudioEngine {
       this.releaseOfflineHold()
       this.maybeResolveNext(usePlayerStore.getState())
       this.resumeIntendedPlayback(element)
-      this.syncMediaState()
+      syncMediaState(this.audio)
     }
     const onWaiting = () => {
       // Buffer sementara bukan kegagalan; elemen native yang memulihkan sendiri.
@@ -377,6 +378,7 @@ class AudioEngine {
     if (!audio) return
     const state = usePlayerStore.getState()
     this.publishProgress(audio)
+    syncMediaPosition(this.audio)
     const now = Date.now()
     if (now - this.lastStoredTimeAt >= STORE_TIME_INTERVAL_MS) {
       state.setCurrentTime(audio.currentTime)
@@ -935,7 +937,7 @@ class AudioEngine {
       const key = event.key.toLowerCase()
       if ((event.ctrlKey || event.metaKey) && key === 'k') {
         event.preventDefault()
-        document.getElementById('dengerin-search')?.focus()
+        document.getElementById('soniv-search')?.focus()
         return
       }
       const target = event.target as HTMLElement | null
@@ -957,79 +959,13 @@ class AudioEngine {
       } else if (key === 'm') {
         state.toggleMute()
       } else if (key === 'l') {
-        window.dispatchEvent(new CustomEvent('dengerin:open-lyrics'))
+        window.dispatchEvent(new CustomEvent('soniv:open-lyrics'))
       }
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
   }
 
-  private syncMediaMetadata(track: Track): void {
-    if (!('mediaSession' in navigator) || typeof MediaMetadata === 'undefined') return
-    if (!track) {
-      navigator.mediaSession.metadata = null
-      return
-    }
-    navigator.mediaSession.metadata = new MediaMetadata({
-      title: track.title,
-      artist: track.artist,
-      album: track.album || 'Dengerin',
-      artwork: [
-        { src: track.thumbnail, sizes: '96x96', type: 'image/jpeg' },
-        { src: track.thumbnail, sizes: '192x192', type: 'image/jpeg' },
-        { src: track.thumbnail, sizes: '512x512', type: 'image/jpeg' },
-      ],
-    })
-  }
-
-  private syncMediaState(): void {
-    if (!('mediaSession' in navigator)) return
-    navigator.mediaSession.playbackState = usePlayerStore.getState().isPlaying ? 'playing' : 'paused'
-  }
-
-  private installMediaActions(): void {
-    if (!('mediaSession' in navigator)) return
-    const set = (action: MediaSessionAction, handler: MediaSessionActionHandler | null) => {
-      try {
-        navigator.mediaSession.setActionHandler(action, handler)
-      } catch {
-        // Aksi tidak didukung oleh perangkat.
-      }
-    }
-    set('play', () => usePlayerStore.getState().setPlaying(true))
-    set('pause', () => usePlayerStore.getState().setPlaying(false))
-    set('previoustrack', () => usePlayerStore.getState().previous())
-    set('nexttrack', () => usePlayerStore.getState().next())
-    set('seekto', (details) => {
-      if (details.seekTime !== undefined) usePlayerStore.getState().seek(details.seekTime)
-    })
-    set('seekbackward', (details) => {
-      usePlayerStore.getState().seek(usePlayerStore.getState().currentTime - (details.seekOffset || 10))
-    })
-    set('seekforward', (details) => {
-      usePlayerStore.getState().seek(usePlayerStore.getState().currentTime + (details.seekOffset || 10))
-    })
-  }
-
-  private removeMediaActions(): void {
-    if (!('mediaSession' in navigator)) return
-    const actions: MediaSessionAction[] = [
-      'play',
-      'pause',
-      'previoustrack',
-      'nexttrack',
-      'seekto',
-      'seekbackward',
-      'seekforward',
-    ]
-    for (const action of actions) {
-      try {
-        navigator.mediaSession.setActionHandler(action, null)
-      } catch {
-        // Aksi tidak didukung oleh perangkat.
-      }
-    }
-  }
 }
 
 export const audioEngine = new AudioEngine()

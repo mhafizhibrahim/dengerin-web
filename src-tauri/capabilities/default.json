@@ -1,6 +1,6 @@
 {
   "identifier": "default",
-  "description": "Kontrol jendela Dengerin Desktop",
+  "description": "Kontrol jendela soniv Desktop",
   "windows": ["main"],
   "permissions": [
     "core:window:allow-minimize",
@@ -9,6 +9,8 @@
     "core:window:allow-start-dragging",
     "core:window:allow-hide",
     "core:window:allow-show",
-    "core:window:allow-set-focus"
+    "core:window:allow-set-focus",
+    "core:app:allow-version",
+    "core:app:allow-name"
   ]
 }

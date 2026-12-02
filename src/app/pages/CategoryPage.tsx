@@ -54,7 +54,7 @@ export default function CategoryPage() {
           <button
             type="button"
             onClick={() => { if (tracks.length) playQueue(tracks, 0) }}
-            className="flex items-center gap-2 rounded-full bg-[#24D065] px-5 py-2.5 text-sm font-extrabold text-black shadow-[0_8px_20px_rgba(0,0,0,0.35)] transition-transform duration-200 hover:scale-[1.03] active:scale-95"
+            className="flex items-center gap-2 rounded-full bg-[#25F16B] px-5 py-2.5 text-sm font-extrabold text-black shadow-[0_8px_20px_rgba(0,0,0,0.35)] transition-transform duration-200 hover:scale-[1.03] active:scale-95"
           >
             <PlayIcon className="h-4 w-4" />
             Putar Semua

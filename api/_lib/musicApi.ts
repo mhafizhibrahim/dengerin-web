@@ -114,11 +114,11 @@ interface InnertubeSingleton {
 }
 
 const globalForInnertube = globalThis as typeof globalThis & {
-  __dengerinInnertube?: InnertubeSingleton
+  __sonivInnertube?: InnertubeSingleton
 }
 
-const innertubeSingleton: InnertubeSingleton = globalForInnertube.__dengerinInnertube
-  ?? (globalForInnertube.__dengerinInnertube = {
+const innertubeSingleton: InnertubeSingleton = globalForInnertube.__sonivInnertube
+  ?? (globalForInnertube.__sonivInnertube = {
     clientPromise: null,
     cache: new UniversalCache(false),
   })
@@ -183,7 +183,7 @@ async function createClient(): Promise<Innertube> {
  * Bila tidak, `resolveRelayStream()` memakai instance Invidious sebagai proxy
  * audio supaya lagu tetap bisa diputar sampai habis tanpa akun YouTube.
  */
-const AUDIO_RELAY_HOSTS = (process.env.DENGERIN_AUDIO_RELAY?.split(',') ?? ['yt.chocolatemoo53.com'])
+const AUDIO_RELAY_HOSTS = (process.env.SONIV_AUDIO_RELAY?.split(',') ?? ['yt.chocolatemoo53.com'])
   .map((host) => host.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, ''))
   .filter(Boolean)
 const AUDIO_RELAY_HEADERS: Record<string, string> = { 'User-Agent': 'Mozilla/5.0' }
@@ -473,7 +473,7 @@ function squareArtwork(value: unknown, videoId = ''): string {
 }
 
 function artistImage(url?: string): string {
-  if (!url) return '/dengerin-logo.svg'
+  if (!url) return '/soniv-logo.svg'
   return crispArtwork(url)
 }
 
@@ -514,7 +514,7 @@ function splitSubtitle(subtitle: string): string[] {
 
 function artistFromTitle(title: string): string {
   const parts = title.split(/\s+[-–—]\s+/)
-  return parts.length > 1 ? parts[0].trim() : 'Dengerin'
+  return parts.length > 1 ? parts[0].trim() : 'soniv'
 }
 
 function normalizeText(value: string): string {
@@ -804,7 +804,7 @@ async function buildSpotifyPlaylist(id: string): Promise<SpotifyPlaylist> {
   )
   return {
     id,
-    name: asText(entity.name) || asText(entity.title) || 'Playlist Dengerin',
+    name: asText(entity.name) || asText(entity.title) || 'Playlist soniv',
     coverUrl,
     source: 'spotify_import',
     description: subtitle && subtitle.toLowerCase() !== 'spotify' ? subtitle : undefined,
@@ -1367,7 +1367,7 @@ function isNonSongTrack(track: ApiTrack, def: BrowseCategoryDefinition): boolean
     if (AMBIENT_CATEGORY_IDS.has(def.id) && AMBIENT_ALLOWED.has(marker)) continue
     return true
   }
-  if (normalizeText(track.artist) === 'dengerin') return true
+  if (normalizeText(track.artist) === 'soniv') return true
   return /(^|\s)#shorts\b|\bfull\s*album\b|\(\s*现场\s*\)/i.test(`${track.title} ${track.artist}`)
 }
 
@@ -2054,7 +2054,7 @@ async function fetchImage(url: string): Promise<CachedImage> {
   const task = (async () => {
     const response = await fetch(url, {
       headers: {
-        'User-Agent': 'Mozilla/5.0 (compatible; DengerinImageProxy/1.0)',
+        'User-Agent': 'Mozilla/5.0 (compatible; SonivImageProxy/1.0)',
         Accept: 'image/avif,image/webp,image/apng,image/*,*/*;q=0.8',
       },
       referrerPolicy: 'no-referrer',
@@ -2108,7 +2108,7 @@ async function imageProxy(res: ServerResponse, url: URL): Promise<void> {
     res.setHeader('Content-Length', String(image.body.length))
     res.setHeader('Cache-Control', IMAGE_CACHE_CONTROL)
     res.setHeader('Access-Control-Allow-Origin', '*')
-    res.setHeader('X-Dengerin-Image', 'cache')
+    res.setHeader('X-Soniv-Image', 'cache')
     res.end(image.body)
   } catch {
     sendJson(res, 502, { error: 'Gambar tidak tersedia', code: 'IMAGE_UPSTREAM_UNAVAILABLE' })
@@ -2333,8 +2333,8 @@ async function stream(req: IncomingMessage, res: ServerResponse, url: URL): Prom
   res.setHeader('Cache-Control', 'private, max-age=300')
   const etag = upstream.headers.get('etag')
   if (etag) res.setHeader('ETag', etag)
-  res.setHeader('X-Dengerin-Audio', `${metadata.codec.toLowerCase()}-${metadata.bitrateKbps}`)
-  if (metadata.source) res.setHeader('X-Dengerin-Source', metadata.source)
+  res.setHeader('X-Soniv-Audio', `${metadata.codec.toLowerCase()}-${metadata.bitrateKbps}`)
+  if (metadata.source) res.setHeader('X-Soniv-Source', metadata.source)
 
   if (req.method === 'HEAD') {
     await upstream.body?.cancel()
@@ -2436,7 +2436,7 @@ async function streamLocal(req: IncomingMessage, res: ServerResponse, url: URL):
   } catch (error) {
     res.off('close', onEarlyClose)
     if (!res.destroyed) {
-      console.error(`[dengerin-api] streamLocal 502 id=${id} range=${normalized.header} error=${error instanceof Error ? error.message : String(error)}`)
+      console.error(`[soniv-api] streamLocal 502 id=${id} range=${normalized.header} error=${error instanceof Error ? error.message : String(error)}`)
       sendApiError(res, 502, error, 'Sumber audio tidak dapat dijangkau', 'STREAM_UPSTREAM_FAILED')
     }
     return
@@ -2446,7 +2446,7 @@ async function streamLocal(req: IncomingMessage, res: ServerResponse, url: URL):
     const status = upstream.status
     await upstream.body?.cancel()
     res.off('close', onEarlyClose)
-    console.error(`[dengerin-api] streamLocal 502 id=${id} range=${normalized.header} status=${status}`)
+    console.error(`[soniv-api] streamLocal 502 id=${id} range=${normalized.header} status=${status}`)
     sendJson(res, 502, { error: `Sumber audio merespons ${status}`, code: 'STREAM_UPSTREAM_STATUS' })
     return
   }
@@ -2500,8 +2500,8 @@ async function streamLocal(req: IncomingMessage, res: ServerResponse, url: URL):
   res.setHeader('Cache-Control', 'private, max-age=300')
   const etag = upstream.headers.get('etag')
   if (etag) res.setHeader('ETag', etag)
-  res.setHeader('X-Dengerin-Audio', `${metadata.codec.toLowerCase()}-${metadata.bitrateKbps}`)
-  if (metadata.source) res.setHeader('X-Dengerin-Source', metadata.source)
+  res.setHeader('X-Soniv-Audio', `${metadata.codec.toLowerCase()}-${metadata.bitrateKbps}`)
+  if (metadata.source) res.setHeader('X-Soniv-Source', metadata.source)
 
   if (req.method === 'HEAD') {
     await upstream.body.cancel()
@@ -2536,7 +2536,7 @@ export function createLocalApiMiddleware() {
       return
     }
     void streamLocal(req, res, url).catch((error: unknown) => {
-      console.error('[dengerin-api] local stream', error)
+      console.error('[soniv-api] local stream', error)
       if (!res.writableEnded && !res.headersSent) {
         sendJson(res, 500, { error: 'Layanan audio lokal terganggu', code: 'LOCAL_STREAM_FAILED' })
       } else if (!res.writableEnded) {
@@ -2610,7 +2610,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
           ? { ...existing }
           : {
               code,
-              hostName: 'Dengerin Desktop',
+              hostName: 'soniv Desktop',
               receiverName: null,
               outputTarget: 'host',
               track: null,
@@ -2675,7 +2675,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       try {
         sendJson(res, 200, await search(query, type))
       } catch (error) {
-        console.error('[dengerin-api] search fallback', error)
+        console.error('[soniv-api] search fallback', error)
         sendJson(res, 200, { ...fallbackSearch(query), code: 'UPSTREAM_FALLBACK' })
       }
       return
@@ -2782,7 +2782,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         res.setHeader('Cache-Control', 'public, max-age=86400')
         sendJson(res, 200, value)
       } catch (error) {
-        console.error('[dengerin-api] browse-categories fallback', error)
+        console.error('[soniv-api] browse-categories fallback', error)
         res.setHeader('Cache-Control', 'public, max-age=300')
         sendJson(res, 200, { ...fallbackBrowseCategories(ids), code: 'UPSTREAM_FALLBACK' })
       }
@@ -2806,7 +2806,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         res.setHeader('Cache-Control', 'public, max-age=3600')
         sendJson(res, 200, value)
       } catch (error) {
-        console.error('[dengerin-api] category fallback', error)
+        console.error('[soniv-api] category fallback', error)
         res.setHeader('Cache-Control', 'public, max-age=300')
         sendJson(res, 200, { ...fallbackCategoryTracks(def), code: 'UPSTREAM_FALLBACK' })
       }
@@ -2817,7 +2817,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       try {
         sendJson(res, 200, await home())
       } catch (error) {
-        console.error('[dengerin-api] home fallback', error)
+        console.error('[soniv-api] home fallback', error)
         res.setHeader('Cache-Control', 'public, max-age=300')
         sendJson(res, 200, { ...fallbackHome(), code: 'UPSTREAM_FALLBACK' })
       }
@@ -2839,7 +2839,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       try {
         sendJson(res, 200, await artistById(id, name))
       } catch (error) {
-        console.error('[dengerin-api] artist fallback', error)
+        console.error('[soniv-api] artist fallback', error)
         res.setHeader('Cache-Control', 'public, max-age=300')
         sendJson(res, 200, { ...fallbackArtist(id, name), code: 'UPSTREAM_FALLBACK' })
       }
@@ -2858,7 +2858,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
 
     sendJson(res, 404, { error: 'Rute API tidak ditemukan', code: 'ROUTE_NOT_FOUND' })
   } catch (error) {
-    console.error('[dengerin-api]', error)
+    console.error('[soniv-api]', error)
     if (res.headersSent) {
       if (!res.writableEnded) res.end()
       return

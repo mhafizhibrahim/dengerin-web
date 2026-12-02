@@ -1,7 +1,8 @@
 {
-  "name": "dengerin-web",
+  "name": "soniv-web",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
+  "description": "soniv music player for web and desktop",
   "type": "module",
   "scripts": {
     "dev": "vite",

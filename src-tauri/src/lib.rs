@@ -15,10 +15,12 @@ use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
 
+mod discord_rpc;
+
 const MAIN_WINDOW: &str = "main";
 const BACKEND_PORT: u16 = 3001;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-const BACKEND_SERVICE: &str = "dengerin-backend";
+const BACKEND_SERVICE: &str = "soniv-backend";
 const LOG_LIMIT_BYTES: u64 = 2 * 1024 * 1024;
 
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -141,7 +143,7 @@ fn inspect_port() -> PortState {
         Err(reason) => {
             if TcpStream::connect_timeout(&backend_port_address(), Duration::from_millis(150)).is_ok() {
                 PortState::Busy(format!(
-                    "Port {BACKEND_PORT} dipakai proses lain yang bukan backend Dengerin ({reason})."
+                    "Port {BACKEND_PORT} dipakai proses lain yang bukan backend soniv ({reason})."
                 ))
             } else {
                 PortState::Free
@@ -197,15 +199,12 @@ fn backend_node(app: &AppHandle) -> Option<PathBuf> {
 fn backend_log_path(app: &AppHandle) -> Result<PathBuf, String> {
     let data = app.path().app_data_dir().map_err(|error| error.to_string())?;
     // `app_data_dir` berada di dalam %APPDATA%; log sengaja diletakkan tepat di
-    // %APPDATA%/dengerin/backend.log agar mudah ditemukan pengguna.
-    let base = match data.file_name().and_then(|name| name.to_str()) {
-        Some("dengerin") => data.clone(),
-        _ => data
-            .parent()
-            .map(PathBuf::from)
-            .unwrap_or_else(|| data.clone())
-            .join("dengerin"),
-    };
+    // %APPDATA%/soniv/backend.log agar mudah ditemukan pengguna.
+    let base = data
+        .parent()
+        .map(PathBuf::from)
+        .unwrap_or_else(|| data.clone())
+        .join("soniv");
     Ok(base.join("backend.log"))
 }
 
@@ -278,7 +277,7 @@ fn spawn_backend(app: &AppHandle) {
 
     set_backend_status(
         &status,
-        BackendStatus::new("starting", "Menyiapkan backend lokal Dengerin…"),
+        BackendStatus::new("starting", "Menyiapkan backend lokal soniv…"),
     );
 
     let Some(script) = backend_script(app) else {
@@ -302,7 +301,7 @@ fn spawn_backend(app: &AppHandle) {
                 &status,
                 BackendStatus::new(
                     "error",
-                    "Runtime Node mandiri tidak ditemukan. Pasang ulang Dengerin.",
+                    "Runtime Node mandiri tidak ditemukan. Pasang ulang soniv.",
                 ),
             );
             return;
@@ -389,11 +388,14 @@ fn focus_main_window(app: &AppHandle) {
 }
 
 /// Host HTTPS yang boleh dibuka dari aplikasi desktop.
-const ALLOWED_EXTERNAL_HOSTS: [&str; 4] = [
+const ALLOWED_EXTERNAL_HOSTS: [&str; 7] = [
     "github.com",
     "objects.githubusercontent.com",
     "release-assets.githubusercontent.com",
     "dengerin-web.vercel.app",
+    "soniv.my.id",
+    "www.soniv.my.id",
+    "soniv-web.vercel.app",
 ];
 
 fn is_loopback_or_lan_host(host: &str) -> bool {
@@ -501,33 +503,39 @@ fn quit_app(app: AppHandle) {
 
 pub fn run() {
     tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+            focus_main_window(app);
+        }))
         .invoke_handler(tauri::generate_handler![
             open_external_url,
             get_backend_status,
             open_backend_log,
             quit_app,
+            discord_rpc::update_discord_presence,
+            discord_rpc::clear_discord_presence,
         ])
         .setup(|app| {
             app.manage(BackendProcess(Arc::new(Mutex::new(None))));
+            app.manage(discord_rpc::DiscordPresenceState::default());
             app.manage(BackendStatusState(Arc::new(Mutex::new(BackendStatus::new(
                 "starting",
-                "Menyiapkan backend lokal Dengerin…",
+                "Menyiapkan backend lokal soniv…",
             )))));
 
-            let open_item = MenuItem::with_id(app, "open", "Buka Dengerin", true, None::<&str>)?;
+            let open_item = MenuItem::with_id(app, "open", "Buka soniv", true, None::<&str>)?;
             let quit_item = MenuItem::with_id(app, "quit", "Keluar", true, None::<&str>)?;
             let menu = Menu::with_items(app, &[&open_item, &quit_item])?;
 
             let icon = app
                 .default_window_icon()
                 .cloned()
-                .expect("ikon bawaan Dengerin harus tersedia");
+                .expect("ikon bawaan soniv harus tersedia");
 
             let tray = TrayIconBuilder::new()
                 .icon(icon)
                 .menu(&menu)
                 .show_menu_on_left_click(false)
-                .tooltip("Dengerin")
+                .tooltip("soniv")
                 .on_tray_icon_event(|tray, event| {
                     if let TrayIconEvent::Click {
                         button: MouseButton::Left,
@@ -566,11 +574,14 @@ pub fn run() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("gagal membangun aplikasi Dengerin")
+        .expect("gagal membangun aplikasi soniv")
         .run(|app, event| {
             if let RunEvent::ExitRequested { .. } = event {
                 if let Some(state) = app.try_state::<BackendProcess>() {
                     terminate_backend(&state);
+                }
+                if let Some(state) = app.try_state::<discord_rpc::DiscordPresenceState>() {
+                    discord_rpc::clear_presence(state.inner());
                 }
             }
         });
@@ -587,6 +598,9 @@ mod tests {
             "https://objects.githubusercontent.com/asset",
             "https://release-assets.githubusercontent.com/file",
             "https://dengerin-web.vercel.app/pembaruan",
+            "https://soniv.my.id",
+            "https://www.soniv.my.id/pembaruan",
+            "https://soniv-web.vercel.app",
             "https://GitHub.com/mhafizhibrahim/dengerin",
             "http://127.0.0.1:3001/connect?code=123456",
             "http://localhost:3001/connect",

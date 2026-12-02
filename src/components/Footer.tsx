@@ -1,5 +1,5 @@
 import { ISSUES_URL, RELEASES_PAGE_URL } from '../config/release'
-import DengerinLogo from './DengerinLogo'
+import SonivLogo from './SonivLogo'
 import { ArrowRightIcon } from './Icons'
 
 export default function Footer() {
@@ -7,12 +7,12 @@ export default function Footer() {
     <footer className="bg-[#0f0f0f]">
       <div className="mx-auto flex max-w-7xl flex-col gap-5 px-5 py-9 sm:px-8 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex items-center gap-2.5">
-          <DengerinLogo size={26} />
-          <span className="text-sm font-extrabold tracking-[-0.03em]">Dengerin</span>
+          <SonivLogo size={26} />
+          <span className="text-sm font-extrabold tracking-[-0.03em]">soniv</span>
         </div>
 
         <p className="text-xs leading-relaxed text-muted sm:text-sm">
-          Dengerin — Pemutar musik Android ringan &amp; hemat kuota
+          soniv — Pemutar musik Android ringan &amp; hemat kuota
         </p>
 
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
@@ -34,7 +34,7 @@ export default function Footer() {
             Laporkan Bug / Saran
             <ArrowRightIcon className="h-3.5 w-3.5" />
           </a>
-          <span className="text-xs text-muted">© {new Date().getFullYear()} Dengerin</span>
+          <span className="text-xs text-muted">© {new Date().getFullYear()} soniv</span>
         </div>
       </div>
     </footer>

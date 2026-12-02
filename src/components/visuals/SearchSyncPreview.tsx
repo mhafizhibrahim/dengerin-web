@@ -106,7 +106,7 @@ export default function SearchSyncPreview() {
           className="relative z-10 mt-4 flex animate-reveal-soft items-center gap-2 text-[10px] font-medium text-secondary"
         >
           <span className="animate-soft-pulse h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
-          Lagu Disukai &amp; Impor Dengerin tersinkron
+          Lagu Disukai &amp; Impor soniv tersinkron
         </p>
       </div>
     </div>

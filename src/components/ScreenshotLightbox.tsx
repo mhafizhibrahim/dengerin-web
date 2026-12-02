@@ -61,7 +61,7 @@ export default function ScreenshotLightbox({
         </button>
         <img
           src={shot.src}
-          alt={`Tampilan ${shot.label} aplikasi Dengerin, ukuran penuh`}
+          alt={`Tampilan ${shot.label} aplikasi soniv, ukuran penuh`}
           className="max-h-[74vh] w-auto max-w-full object-contain"
         />
         <p className="text-center text-xs text-secondary">

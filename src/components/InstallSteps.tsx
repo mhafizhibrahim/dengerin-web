@@ -1,14 +1,14 @@
 const steps = [
   {
     title: 'Unduh APK',
-    description: 'Simpan berkas APK terbaru dari GitHub Releases repo Dengerin.',
+    description: 'Simpan berkas APK terbaru dari GitHub Releases.',
   },
   {
     title: 'Izinkan pemasangan',
     description: 'Saat diminta, aktifkan izin pemasangan dari browser.',
   },
   {
-    title: 'Buka Dengerin',
+    title: 'Buka soniv',
     description: 'Pembaruan berikutnya otomatis langsung dari dalam aplikasi.',
   },
 ]

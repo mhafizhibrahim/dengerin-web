@@ -28,7 +28,7 @@ export default function DiscordModal<T extends string>({
   activeTab,
   onTabChange,
   children,
-  layoutId = 'dengerin-modal',
+  layoutId = 'soniv-modal',
 }: DiscordModalProps<T>) {
   const titleId = useId()
 
@@ -113,7 +113,7 @@ export default function DiscordModal<T extends string>({
                   <CloseIcon className="h-4 w-4" />
                 </button>
               </header>
-              <div className="dengerin-scroll min-h-0 flex-1 overflow-y-auto p-6">{children}</div>
+              <div className="soniv-scroll min-h-0 flex-1 overflow-y-auto p-6">{children}</div>
             </div>
           </motion.div>
         </motion.div>

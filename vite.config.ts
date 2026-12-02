@@ -4,7 +4,7 @@ import tailwindcss from '@tailwindcss/vite'
 import { createApiMiddleware } from './api/_lib/musicApi'
 
 const api = {
-  name: 'dengerin-api',
+  name: 'soniv-api',
   configureServer(server: { middlewares: { use: (fn: ReturnType<typeof createApiMiddleware>) => void } }) {
     server.middlewares.use(createApiMiddleware())
   },

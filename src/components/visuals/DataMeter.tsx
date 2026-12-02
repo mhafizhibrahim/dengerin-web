@@ -1,6 +1,6 @@
 import { useState } from 'react'
 
-const DENGERIN_MB_PER_SONG = 1.5
+const SONIV_MB_PER_SONG = 1.5
 const OTHER_MB_PER_SONG = 10
 const DAYS_PER_MONTH = 30
 
@@ -46,9 +46,9 @@ function Meter({ label, daily, monthly, ratio, note, highlight = false }: MeterP
 export default function DataMeter() {
   const [songs, setSongs] = useState(25)
 
-  const dengerinDaily = songs * DENGERIN_MB_PER_SONG
+  const sonivDaily = songs * SONIV_MB_PER_SONG
   const otherDaily = songs * OTHER_MB_PER_SONG
-  const dengerinMonthly = dengerinDaily * DAYS_PER_MONTH
+  const sonivMonthly = sonivDaily * DAYS_PER_MONTH
   const otherMonthly = otherDaily * DAYS_PER_MONTH
 
   return (
@@ -76,10 +76,10 @@ export default function DataMeter() {
 
       <div className="mt-7 space-y-6">
         <Meter
-          label="Dengerin"
-          daily={dengerinDaily}
-          monthly={dengerinMonthly}
-          ratio={dengerinDaily / otherDaily}
+          label="soniv"
+          daily={sonivDaily}
+          monthly={sonivMonthly}
+          ratio={sonivDaily / otherDaily}
           note="~1,5 MB/lagu • 0 MB prefetch"
           highlight
         />
@@ -93,7 +93,7 @@ export default function DataMeter() {
       </div>
 
       <p className="mt-6 text-xs leading-relaxed text-muted">
-        Selisih sekitar {formatData(otherMonthly - dengerinMonthly)} per bulan. Lagu berikutnya di
+        Selisih sekitar {formatData(otherMonthly - sonivMonthly)} per bulan. Lagu berikutnya di
         antrean tidak diunduh lebih awal.
       </p>
     </div>

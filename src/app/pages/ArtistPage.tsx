@@ -194,7 +194,7 @@ export default function ArtistPage() {
                 <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">Tentang</p>
                 <h2 className="mt-2 text-xl font-bold text-white">{title}</h2>
                 <p className="mt-3 text-sm leading-relaxed text-secondary">
-                  {artist?.bio || `Profil dan katalog lagu ${title} tersedia untuk diputar langsung di Dengerin.`}
+                  {artist?.bio || `Profil dan katalog lagu ${title} tersedia untuk diputar langsung di soniv.`}
                 </p>
                 {artist?.audience && (
                   <p className="mt-4 flex items-center gap-2 text-xs font-semibold text-white">

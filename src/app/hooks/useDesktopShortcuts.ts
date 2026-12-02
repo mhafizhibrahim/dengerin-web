@@ -65,7 +65,7 @@ export function useDesktopShortcuts(): void {
       if (event.shiftKey) return
       const target = event.target as HTMLElement | null
       if (isEditable(target)) return
-      if (target?.closest('[data-overlay="true"], [data-dengerin-context="true"]')) return
+      if (target?.closest('[data-overlay="true"], [data-soniv-context="true"]')) return
       event.preventDefault()
     }
 

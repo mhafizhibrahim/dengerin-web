@@ -1,7 +1,7 @@
-export type SettingsModalTab = 'audio' | 'equalizer' | 'timer' | 'collection'
+export type SettingsModalTab = 'audio' | 'equalizer' | 'timer' | 'collection' | 'about'
 
-const OPEN_DOWNLOAD_EVENT = 'dengerin:open-download-apk-modal'
-const OPEN_SETTINGS_EVENT = 'dengerin:open-settings-modal'
+const OPEN_DOWNLOAD_EVENT = 'soniv:open-download-apk-modal'
+const OPEN_SETTINGS_EVENT = 'soniv:open-settings-modal'
 
 export function openDownloadApkModal(): void {
   window.dispatchEvent(new Event(OPEN_DOWNLOAD_EVENT))

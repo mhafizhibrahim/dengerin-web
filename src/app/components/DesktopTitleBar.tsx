@@ -1,6 +1,6 @@
 import { useEffect, useState, type PointerEvent as ReactPointerEvent } from 'react'
 import { motion } from 'framer-motion'
-import DengerinLogo from '../../components/DengerinLogo'
+import SonivLogo from '../../components/SonivLogo'
 import { isDesktopApp } from '../lib/api'
 import { SPRING_SNAPPY } from '../lib/motion'
 import { CloseIcon, MaximizeIcon, MinimizeIcon, RestoreIcon } from './AppIcons'
@@ -72,8 +72,8 @@ export default function DesktopTitleBar() {
       className="flex h-8 shrink-0 select-none items-center justify-between bg-[#0B0B0B] px-3"
     >
       <div className="flex items-center gap-2 text-white/80" data-tauri-drag-region="false">
-        <DengerinLogo size={15} className="text-accent" />
-        <span className="text-[11px] font-semibold tracking-[0.02em]">Dengerin</span>
+        <SonivLogo size={15} className="text-accent" />
+        <span className="text-[11px] font-semibold tracking-[0.02em]">soniv</span>
       </div>
 
       <div className="flex items-center gap-0.5" data-tauri-drag-region="false">

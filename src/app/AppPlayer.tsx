@@ -65,8 +65,8 @@ export default function AppPlayer() {
     const openLyrics = () => {
       if (location.pathname !== '/app/lyrics') navigate('/app/lyrics')
     }
-    window.addEventListener('dengerin:open-lyrics', openLyrics)
-    return () => window.removeEventListener('dengerin:open-lyrics', openLyrics)
+    window.addEventListener('soniv:open-lyrics', openLyrics)
+    return () => window.removeEventListener('soniv:open-lyrics', openLyrics)
   }, [location.pathname, navigate])
 
   useEffect(() => {
@@ -112,7 +112,7 @@ export default function AppPlayer() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div data-dengerin-shell className="fixed inset-0 h-dvh w-screen select-none flex flex-col overflow-clip bg-black">
+      <div data-soniv-shell className="fixed inset-0 h-dvh w-screen select-none flex flex-col overflow-clip bg-black">
         <AudioBridge />
         <ContextMenuLayer />
         <DesktopTitleBar />
@@ -122,7 +122,7 @@ export default function AppPlayer() {
         <div className="flex min-h-0 flex-1 gap-2 overflow-clip px-2">
           <Sidebar compact={layout.compactSidebar} />
 
-          <main className="dengerin-scroll relative min-w-0 flex-1 overflow-y-auto rounded-lg bg-[#121212]">
+          <main className="soniv-scroll relative min-w-0 flex-1 overflow-y-auto rounded-lg bg-[#121212]">
             <div
               aria-hidden="true"
               className="pointer-events-none absolute inset-x-0 top-0 h-72 opacity-25 transition-colors duration-700"

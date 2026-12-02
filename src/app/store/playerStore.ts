@@ -63,6 +63,7 @@ interface PlayerState {
   repeat: RepeatMode
   quality: AudioQuality
   preResolve: boolean
+  discordRpcEnabled: boolean
   crossfadeEnabled: boolean
   crossfadeSeconds: number
   eqEnabled: boolean
@@ -137,6 +138,7 @@ interface PlayerState {
   importBackup: (backup: CollectionBackup) => void
   setQuality: (value: AudioQuality) => void
   setPreResolve: (value: boolean) => void
+  setDiscordRpcEnabled: (value: boolean) => void
   setCrossfadeEnabled: (value: boolean) => void
   setCrossfade: (seconds: number) => void
   setEqEnabled: (value: boolean) => void
@@ -252,6 +254,7 @@ function normalizeSleep(modeValue: unknown, endValue: unknown): { mode: SleepTim
 function normalizeAudioSettings(state: Partial<PlayerState>): Partial<PlayerState> {
   const sleep = normalizeSleep(state.sleepTimerMode, state.sleepTimerEndAt)
   return {
+    discordRpcEnabled: typeof state.discordRpcEnabled === 'boolean' ? state.discordRpcEnabled : false,
     crossfadeEnabled: typeof state.crossfadeEnabled === 'boolean' ? state.crossfadeEnabled : false,
     crossfadeSeconds: Number.isFinite(state.crossfadeSeconds)
       ? Math.max(0, Math.min(12, Math.round(state.crossfadeSeconds as number)))
@@ -270,7 +273,7 @@ function normalizeConnectSettings(state: Partial<PlayerState>): Partial<PlayerSt
     : makeConnectCode()
   return {
     connectCode: code,
-    connectHostName: 'Dengerin Desktop',
+    connectHostName: 'soniv Desktop',
     connectReceiverName: null,
     connectOutputTarget: state.connectOutputTarget === 'phone' ? 'phone' : 'host',
     connectSinkId: typeof state.connectSinkId === 'string' ? state.connectSinkId : '',
@@ -324,6 +327,7 @@ export const usePlayerStore = create<PlayerState>()(
       repeat: 'off',
       quality: 'standard',
       preResolve: true,
+      discordRpcEnabled: false,
       crossfadeEnabled: false,
       crossfadeSeconds: 0,
       eqEnabled: false,
@@ -332,7 +336,7 @@ export const usePlayerStore = create<PlayerState>()(
       sleepTimerMode: 'off',
       sleepTimerEndAt: null,
       connectCode: makeConnectCode(),
-      connectHostName: 'Dengerin Desktop',
+      connectHostName: 'soniv Desktop',
       connectReceiverName: null,
       connectOutputTarget: 'host',
       connectSinkId: '',
@@ -692,6 +696,7 @@ export const usePlayerStore = create<PlayerState>()(
 
       setQuality: (value) => set({ quality: value }),
       setPreResolve: (value) => set({ preResolve: value }),
+      setDiscordRpcEnabled: (value) => set({ discordRpcEnabled: Boolean(value) }),
 
       setCrossfadeEnabled: (value) => set({ crossfadeEnabled: Boolean(value) }),
       setCrossfade: (seconds) => set({

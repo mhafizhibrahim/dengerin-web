@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useState } from 'react'
-import DengerinLogo from '../components/DengerinLogo'
+import SonivLogo from '../components/SonivLogo'
 import MobileGate from './MobileGate'
 
 const AppPlayer = lazy(() => import('./AppPlayer'))
@@ -8,7 +8,7 @@ function Loading() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-black">
       <div className="animate-soft-pulse text-accent">
-        <DengerinLogo size={38} />
+        <SonivLogo size={38} />
       </div>
     </div>
   )

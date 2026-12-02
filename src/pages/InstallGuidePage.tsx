@@ -10,7 +10,7 @@ export default function InstallGuidePage() {
       <header className="max-w-2xl">
         <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">Cara Pasang</p>
         <h1 className="mt-4 text-3xl font-extrabold leading-tight tracking-[-0.04em] sm:text-4xl">
-          Pasang Dengerin di Android
+          Pasang soniv di Android
         </h1>
         <p className="mt-4 text-base leading-relaxed text-secondary">
           Tiga langkah singkat, lalu lanjut ke pertanyaan yang paling sering ditanyakan.

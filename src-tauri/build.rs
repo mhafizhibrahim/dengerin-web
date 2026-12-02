@@ -10,6 +10,6 @@ fn main() {
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| "dev".to_string());
-    println!("cargo:rustc-env=DENGERIN_BUILD_ID={build_id}");
+    println!("cargo:rustc-env=SONIV_BUILD_ID={build_id}");
     tauri_build::build()
 }

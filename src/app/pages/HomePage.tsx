@@ -38,7 +38,7 @@ export default function HomePage() {
   const playlists = usePlayerStore((state) => state.playlists)
 
   useEffect(() => {
-    const container = rootRef.current?.closest('.dengerin-scroll') as HTMLElement | null
+    const container = rootRef.current?.closest('.soniv-scroll') as HTMLElement | null
     if (!container) return
     const onScroll = () => {
       const progress = Math.min(1, Math.max(0, (container.scrollTop - 16) / 48))
