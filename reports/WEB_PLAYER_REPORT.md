@@ -3710,3 +3710,71 @@ Catatan build: `copy-release.mjs` kembali gagal `EBUSY` karena proses sidecar `n
 - Lirik lebih mudah diikuti lewat bloom baris aktif, blur bertingkat, dan offset per lagu yang tersimpan.
 - Pencarian dan panduan pintasan dapat diakses tanpa meninggalkan pemutar.
 - Zero-copy audio path, P0 sidecar Node & `backend.log`, P1 keamanan LAN (`X-Soniv-Token`), Floating Lyrics Overlay, Discord RPC, dan tautan APK Android lama tetap dipertahankan.
+
+## 41. Revisi 41 - PlayerBar tiga kolom bersih dan relokasi aksi sekunder (2 Desember 2026)
+
+### 41.1 Ringkasan eksekutif
+
+Revisi 41 merapikan bilah pemutar bawah agar lima kontrol inti selalu tampil utuh pada lebar desktop 800px ke atas. Tombol Connect/QR dan indikator buka kunci Floating Lyrics dipindah ke `TopBar`; Sleep Timer, Floating Lyrics Overlay, Mini player, dan Equalizer dikonsolidasikan ke menu `...`. Duplikasi ikon panel/antrean dihapus, dan kolom tengah mendapat ruang aman agar angka durasi kiri/kanan tidak pernah bersentuhan dengan kolom samping.
+
+### 41.2 Struktur tiga kolom `PlayerBar`
+
+- `src/app/components/PlayerBar.tsx`: footer memakai `flex items-center justify-between gap-6 px-4 h-[84px]`.
+- Kolom kiri: `w-[26%] min-w-[180px] max-w-[280px] flex items-center gap-3`, dengan teks judul/artis tetap `truncate` di dalam `min-w-0`.
+- Kolom tengah: `flex-1 max-w-[540px] mx-auto px-2`; label durasi memakai `w-10 shrink-0`, track seek memakai `min-w-0 flex-1`. `overflow-hidden` pada kolom tengah dihapus agar tidak ada bagian yang terpotong.
+- Kolom kanan: `w-[26%] min-w-[280px] max-w-[290px] flex items-center justify-end gap-2`, tanpa `overflow-hidden`, dan setiap tombol ikon memakai `shrink-0`.
+- Lebar minimum 280px dipilih karena lima kontrol membutuhkan sekitar 272px (empat ikon 32px + ikon volume 32px + slider `w-20` 80px + empat gap 8px). Dengan 280px, pada jendela 800px kolom tengah masih mendapat sekitar 232px sehingga kontrol utama (192px) dan seekbar tetap muat tanpa saling menabrak.
+
+### 41.3 Lima kontrol inti dan menu `...`
+
+- Urutan kolom kanan: **Lirik (mic)**, **Antrean (`QueueIcon`)**, **Volume (speaker + slider `w-20`)**, **Menu `...`**, **Layar penuh**.
+- Ikon panel info yang sebelumnya berjejer dihapus; panel info tetap dapat dibuka lewat klik cover atau judul lagu di kolom kiri.
+- Timer pill di bilah bawah dihapus. Status Sleep Timer sekarang tampil sebagai titik hijau kecil pada tombol `...`, sekaligus label sisa waktu di dalam menu.
+- Menu `...` memuat Timer Tidur (6 opsi), Lirik mengambang, Mini player, dan Equalizer. Item duplikat untuk panel info, antrean, lirik penuh, Connect, dan fullscreen dihapus karena sudah tersedia sebagai kontrol inti atau di `TopBar`.
+- Menu memakai `max-h-[calc(100dvh-140px)] overflow-y-auto` agar tetap dapat diakses pada jendela minimum 600px.
+
+### 41.4 Relokasi ke `TopBar`
+
+- `src/app/components/TopBar.tsx`: tombol **Connect/QR Perangkat** memakai `ConnectDeviceIcon`, ditempatkan tepat di kiri ikon Pengaturan, dan men-toggle panel `connect` dengan titik hijau saat aktif.
+- Indikator **Buka kunci Floating Lyrics** hanya dirender saat clickthrough aktif (`isDesktopApp && overlaySettings.locked`), memakai `LockIcon` dengan aksen hijau, dan memanggil `setLyricsOverlayClickthrough(false)`.
+- Cluster kanan `TopBar` tidak lagi memakai lebar tetap; isinya memakai lebar natural dengan `shrink-0` sehingga penambahan dua tombol tidak memicu overflow di jendela sempit.
+
+### 41.5 Status Floating Lyrics yang akurat
+
+- `src/app/lib/lyricsOverlay.ts`: menambah `setLyricsOverlayOpen()`, `useLyricsOverlayOpen()`, dan pembungkus `toggleLyricsOverlay()` yang memperbarui status dari nilai balik Tauri.
+- `src/app/player/LyricsOverlayBridge.tsx`: menandai overlay terbuka saat event `soniv:lyrics-overlay:ready` dan tertutup saat `lyrics-overlay-closed`.
+- Titik hijau pada tombol `...` aktif bila Sleep Timer aktif atau jendela Floating Lyrics benar-benar terbuka, bukan hanya saat mode klik tembus menyala.
+
+### 41.6 Verifikasi
+
+```text
+npm run build
+586 modules transformed.
+0 error TypeScript, 0 warning Vite.
+
+cargo check (src-tauri)
+Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.61s
+Exit code 0.
+
+Pemeriksaan statis:
+- 0 properti border di src/.
+- 0 istilah terlarang pada src/, api/, server/, shared/, public/, index.html, DESIGN_RULES.md, package.json.
+```
+
+Artefak rilis setelah `npm run tauri:build`:
+
+| Berkas | Ukuran |
+| --- | --- |
+| `release/soniv.exe` | 11.973.632 byte |
+| `release/soniv-setup.exe` | 32.864.732 byte |
+| `release/node-x86_64-pc-windows-msvc.exe` | 100.097.864 byte |
+| `release/node.exe` | 100.097.864 byte (salinan sidecar) |
+
+Catatan build: dua proses lama dari folder `release/` (`soniv.exe` PID 5212 dan `node-x86_64-pc-windows-msvc.exe` PID 14264) dihentikan lebih dulu, sehingga seluruh artefak tersalin tanpa `EBUSY`.
+
+### 41.7 Dampak
+
+- Bar bawah tidak lagi memotong ikon atau menabrak angka durasi pada lebar desktop 800px, 1024px, 1280px, dan 1440px.
+- Aksi sekunder tetap tersedia tanpa memenuhi bilah: Connect/QR dan buka kunci lirik di `TopBar`, sisanya di menu `...`.
+- Indikator fitur aktif tetap terlihat lewat titik hijau pada tombol `...` dan `Connect`.
+- Zero-copy audio path, sidecar Node, keamanan LAN, Floating Lyrics, Discord RPC, dan seluruh fitur pemutar lain tidak berubah.

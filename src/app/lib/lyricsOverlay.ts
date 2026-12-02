@@ -136,8 +136,38 @@ export function useLyricsOverlaySettings() {
   return { settings, update }
 }
 
+const OVERLAY_PRESENCE_EVENT = 'soniv:lyrics-overlay:presence'
+let lyricsOverlayOpen = false
+
+/** Status jendela overlay dibagikan ke komponen yang butuh indikator aktif. */
+export function setLyricsOverlayOpen(open: boolean): void {
+  if (lyricsOverlayOpen === open) return
+  lyricsOverlayOpen = open
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent<boolean>(OVERLAY_PRESENCE_EVENT, { detail: open }))
+  }
+}
+
+export function useLyricsOverlayOpen(): boolean {
+  const [open, setOpen] = useState(lyricsOverlayOpen)
+
+  useEffect(() => {
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<boolean>).detail
+      setOpen(typeof detail === 'boolean' ? detail : lyricsOverlayOpen)
+    }
+    window.addEventListener(OVERLAY_PRESENCE_EVENT, onChange)
+    return () => window.removeEventListener(OVERLAY_PRESENCE_EVENT, onChange)
+  }, [])
+
+  return open
+}
+
 export function toggleLyricsOverlay(): Promise<boolean> {
-  return invoke<boolean>('toggle_lyrics_overlay')
+  return invoke<boolean>('toggle_lyrics_overlay').then((open) => {
+    setLyricsOverlayOpen(open)
+    return open
+  })
 }
 
 export function setLyricsOverlayClickthrough(ignore: boolean): Promise<void> {

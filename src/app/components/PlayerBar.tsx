@@ -10,10 +10,7 @@ import { controlTap, trackSwapVariants } from '../lib/motion'
 import type { SleepTimerMode } from '../../../shared/types'
 import {
   CheckIcon,
-  ClockIcon,
   CloseIcon,
-  ConnectDeviceIcon,
-  LockIcon,
   LyricsIcon,
   MaximizeIcon,
   MicIcon,
@@ -33,11 +30,7 @@ import {
   VolumeLevelIcon,
   VolumeOffIcon,
 } from './AppIcons'
-import {
-  setLyricsOverlayClickthrough,
-  toggleLyricsOverlay,
-  useLyricsOverlaySettings,
-} from '../lib/lyricsOverlay'
+import { toggleLyricsOverlay, useLyricsOverlayOpen } from '../lib/lyricsOverlay'
 import { Cover } from './Media'
 import { useSleepCountdown } from './AudioControls'
 import Tooltip from './Tooltip'
@@ -155,7 +148,7 @@ function SeekBar({ duration }: { duration: number }) {
 
   return (
     <div className="flex w-full items-center gap-2">
-      <span className="w-10 text-right text-[11px] tabular-nums text-secondary">{formatTime(current)}</span>
+      <span className="w-10 shrink-0 text-right text-[11px] tabular-nums text-secondary">{formatTime(current)}</span>
       <div
         ref={seekRef}
         onPointerDown={(event) => {
@@ -190,7 +183,7 @@ function SeekBar({ duration }: { duration: number }) {
             seek(usePlayerStore.getState().currentTime + (event.key === 'ArrowLeft' ? -5 : 5))
           }
         }}
-        className="group relative h-4 flex-1 cursor-pointer touch-none"
+        className="group relative h-4 min-w-0 flex-1 cursor-pointer touch-none"
       >
         <div className="absolute left-0 right-0 top-1/2 h-1 -translate-y-1/2 rounded-full bg-ink/15">
           <div
@@ -207,7 +200,7 @@ function SeekBar({ duration }: { duration: number }) {
           style={{ left: `${progress}%`, opacity: dragging ? 1 : undefined }}
         />
       </div>
-      <span className="w-10 text-[11px] tabular-nums text-secondary">{formatTime(duration)}</span>
+      <span className="w-10 shrink-0 text-[11px] tabular-nums text-secondary">{formatTime(duration)}</span>
     </div>
   )
 }
@@ -245,7 +238,7 @@ export default function PlayerBar() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [pipOpen, setPipOpen] = useState(false)
   const sleep = useSleepCountdown()
-  const { settings: overlaySettings, update: updateOverlaySettings } = useLyricsOverlaySettings()
+  const overlayOpen = useLyricsOverlayOpen()
   const total = Math.max(duration || 0, track?.duration || 0)
   const isLiked = track ? liked.some((item) => item.id === track.id) : false
   const level = volumeLevel(muted, volume)
@@ -294,16 +287,11 @@ export default function PlayerBar() {
     void toggleLyricsOverlay().catch(() => {})
   }
 
-  const unlockFloatingLyrics = () => {
-    updateOverlaySettings({ locked: false })
-    void setLyricsOverlayClickthrough(false).catch(() => {})
-  }
-
   return (
     <>
       {pipOpen && <PiPWindow onClose={() => setPipOpen(false)} />}
-      <footer className="relative z-30 grid h-[84px] shrink-0 grid-cols-[minmax(180px,1fr)_minmax(280px,1.4fr)_minmax(180px,1fr)] items-center gap-3 bg-canvas px-3 2xl:px-4">
-        <div className="flex min-w-0 items-center gap-3 overflow-hidden">
+      <footer className="relative z-30 flex h-[84px] shrink-0 items-center justify-between gap-6 bg-canvas px-4">
+        <div className="flex w-[26%] min-w-[180px] max-w-[280px] items-center gap-3">
           <AnimatePresence mode="wait" initial={false}>
             <motion.div
               key={track?.id || 'empty'}
@@ -362,7 +350,7 @@ export default function PlayerBar() {
           )}
         </div>
 
-        <div className="mx-auto flex w-full min-w-0 max-w-[620px] flex-col items-center gap-1.5 overflow-hidden">
+        <div className="mx-auto flex w-full min-w-0 max-w-[540px] flex-1 flex-col items-center gap-1.5 px-2">
           <div className="flex items-center justify-center gap-2 2xl:gap-4">
             <div className="relative flex h-8 w-8 items-center justify-center">
               <Tooltip label={shuffle ? 'Matikan urutan acak' : 'Aktifkan urutan acak'} side="top">
@@ -440,28 +428,8 @@ export default function PlayerBar() {
           <SeekBar duration={total} />
         </div>
 
-        <div className="relative flex min-w-0 items-center justify-end gap-1.5 text-secondary 2xl:gap-2">
-          <div className="flex min-w-0 items-center justify-end gap-1.5 overflow-hidden 2xl:gap-2">
-          <div className="relative hidden h-8 w-8 shrink-0 items-center justify-center lg:flex">
-            <Tooltip label="Tampilan lagu saat ini" side="top">
-              <motion.button
-                type="button"
-                aria-label="Tampilan lagu saat ini"
-                onClick={() => togglePanelMode('info')}
-                className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors duration-200 hover:bg-ink/[0.08] ${
-                  panelIs('info') ? 'text-accent' : 'hover:text-ink'
-                }`}
-                {...controlTap}
-              >
-                <svg viewBox="0 0 24 24" className="h-[17px] w-[17px]" fill="currentColor" aria-hidden="true">
-                  <rect x="3.5" y="4" width="17" height="16" rx="2" />
-                  <rect x="5.5" y="6" width="9" height="12" rx="1" fill="var(--color-canvas)" />
-                </svg>
-              </motion.button>
-            </Tooltip>
-            {panelIs('info') && <span className="absolute -bottom-0.5 h-1 w-1 rounded-full bg-accent" />}
-          </div>
-          <Tooltip label="Lirik layar penuh" side="top" wrapperClassName="hidden xl:inline-flex">
+        <div className="flex w-[26%] min-w-[280px] max-w-[290px] shrink-0 items-center justify-end gap-2 text-secondary">
+          <Tooltip label="Lirik layar penuh" side="top">
             <motion.button
               type="button"
               aria-label="Lirik layar penuh"
@@ -472,20 +440,8 @@ export default function PlayerBar() {
               <MicIcon className="h-[17px] w-[17px]" />
             </motion.button>
           </Tooltip>
-          {isDesktopApp && (
-            <Tooltip label="Lirik mengambang" side="top" wrapperClassName="hidden xl:inline-flex">
-              <motion.button
-                type="button"
-                aria-label="Lirik mengambang"
-                onClick={toggleFloatingLyrics}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors duration-200 hover:bg-ink/[0.08] hover:text-ink"
-                {...controlTap}
-              >
-                <LyricsIcon className="h-[17px] w-[17px]" />
-              </motion.button>
-            </Tooltip>
-          )}
-          <div className="relative hidden h-8 w-8 shrink-0 items-center justify-center lg:flex">
+
+          <div className="relative flex h-8 w-8 shrink-0 items-center justify-center">
             <Tooltip label="Antrean" side="top">
               <motion.button
                 type="button"
@@ -501,54 +457,6 @@ export default function PlayerBar() {
             </Tooltip>
             {panelIs('queue') && <span className="absolute -bottom-0.5 h-1 w-1 rounded-full bg-accent" />}
           </div>
-          <div className="relative hidden h-8 w-8 shrink-0 items-center justify-center xl:flex">
-            <Tooltip label="Hubungkan ke perangkat" side="top">
-              <motion.button
-                type="button"
-                aria-label="Hubungkan ke perangkat"
-                aria-expanded={panelIs('connect')}
-                onClick={() => togglePanelMode('connect')}
-                className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors duration-200 hover:bg-ink/[0.08] ${
-                  panelIs('connect') ? 'text-accent' : 'hover:text-ink'
-                }`}
-                {...controlTap}
-              >
-                <ConnectDeviceIcon className="h-[18px] w-[18px]" />
-              </motion.button>
-            </Tooltip>
-            {panelIs('connect') && <span className="absolute -bottom-0.5 w-1 h-1 rounded-full bg-accent" />}
-          </div>
-
-          {isDesktopApp && overlaySettings.locked && (
-            <Tooltip label="Buka kunci Floating Lyrics (Ctrl+Alt+L)" side="top">
-              <button
-                type="button"
-                aria-label="Buka kunci Floating Lyrics (Ctrl+Alt+L)"
-                onClick={unlockFloatingLyrics}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-accent/15 text-accent transition-colors duration-200 hover:bg-accent hover:text-canvas"
-              >
-                <LockIcon className="h-4 w-4" />
-              </button>
-            </Tooltip>
-          )}
-
-          {timerActive && (
-            <Tooltip label="Buka pengaturan timer" side="top" wrapperClassName="hidden lg:inline-flex">
-              <button
-                type="button"
-                aria-label="Buka pengaturan timer"
-                onClick={() =>
-                  isDesktopApp
-                    ? openSettingsModal('timer')
-                    : navigate('/app/settings#timer')
-                }
-                className="flex shrink-0 items-center gap-1.5 rounded-full bg-ink/[0.06] px-2.5 py-1.5 text-[11px] font-semibold text-secondary transition-colors duration-200 hover:bg-ink/[0.1] hover:text-ink"
-              >
-                <ClockIcon className="h-3.5 w-3.5" />
-                <span className="tabular-nums">{sleep.label || 'Akhir lagu'}</span>
-              </button>
-            </Tooltip>
-          )}
 
           <div className="flex shrink-0 items-center gap-1">
             <Tooltip label={volumeLabels[level]} side="top">
@@ -574,21 +482,8 @@ export default function PlayerBar() {
               onChange={(event) => setVolume(Number(event.target.value))}
               aria-label="Volume"
               style={{ '--soniv-fill': `${muted ? 0 : volume * 100}%` } as CSSProperties}
-              className="soniv-range w-20 shrink-0 2xl:w-24"
+              className="soniv-range w-20 shrink-0"
             />
-          </div>
-          <Tooltip label={pipOpen ? 'Tutup mini player' : 'Mini player'} side="top" wrapperClassName="hidden xl:inline-flex">
-            <button
-              type="button"
-              aria-label={pipOpen ? 'Tutup mini player' : 'Buka mini player'}
-              onClick={() => setPipOpen((value) => !value)}
-              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors duration-200 hover:bg-ink/[0.08] ${
-                pipOpen ? 'text-accent' : 'hover:text-ink'
-              }`}
-            >
-              <MiniplayerIcon className="h-[17px] w-[17px]" />
-            </button>
-          </Tooltip>
           </div>
 
           <div ref={menuRef} className="relative flex h-8 w-8 shrink-0 items-center justify-center">
@@ -605,9 +500,17 @@ export default function PlayerBar() {
                 <MoreIcon className="h-[18px] w-[18px]" />
               </button>
             </Tooltip>
+            {(timerActive || overlayOpen) && (
+              <span className="pointer-events-none absolute -bottom-0.5 h-1 w-1 rounded-full bg-accent" aria-hidden="true" />
+            )}
             {menuOpen && (
-              <div data-overlay="true" className="animate-pop-in absolute bottom-11 right-0 z-50 w-60 rounded-xl bg-elevated-2 p-2 shadow-[0_18px_44px_rgba(0,0,0,0.65)]">
-                <p className="soniv-text-eyebrow px-3 py-2 text-muted">Timer Tidur</p>
+              <div data-overlay="true" className="animate-pop-in absolute bottom-11 right-0 z-50 max-h-[calc(100dvh-140px)] w-64 overflow-y-auto rounded-xl bg-elevated-2 p-2 shadow-[0_18px_44px_rgba(0,0,0,0.65)]">
+                <div className="flex items-center justify-between gap-2 px-3 py-2">
+                  <p className="soniv-text-eyebrow text-muted">Timer Tidur</p>
+                  {timerActive && (
+                    <span className="text-[10px] font-bold tabular-nums text-accent">{sleep.label || 'Akhir lagu'}</span>
+                  )}
+                </div>
                 {SLEEP_MENU.map((option) => {
                   const active = sleepMode === option.id
                   return (
@@ -629,69 +532,29 @@ export default function PlayerBar() {
                   )
                 })}
                 <div className="my-1 h-[1px] w-full bg-ink/10" />
-                <p className="soniv-text-eyebrow px-3 py-2 text-muted xl:hidden">Pemutar</p>
-                <button
-                  type="button"
-                  onClick={() => { setMenuOpen(false); togglePanelMode('info') }}
-                  className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors duration-200 hover:bg-ink/10 hover:text-ink lg:hidden ${
-                    panelIs('info') ? 'text-accent' : 'text-secondary'
-                  }`}
-                >
-                  <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden="true">
-                    <rect x="3.5" y="4" width="17" height="16" rx="2" />
-                    <rect x="5.5" y="6" width="9" height="12" rx="1" fill="var(--color-canvas)" />
-                  </svg>
-                  Tampilan lagu
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setMenuOpen(false); togglePanelMode('queue') }}
-                  className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors duration-200 hover:bg-ink/10 hover:text-ink lg:hidden ${
-                    panelIs('queue') ? 'text-accent' : 'text-secondary'
-                  }`}
-                >
-                  <QueueIcon className="h-4 w-4" /> Antrean
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setMenuOpen(false); navigate('/app/lyrics') }}
-                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-secondary transition-colors duration-200 hover:bg-ink/10 hover:text-ink xl:hidden"
-                >
-                  <MicIcon className="h-4 w-4" /> Lirik layar penuh
-                </button>
                 {isDesktopApp && (
                   <button
                     type="button"
                     onClick={() => { setMenuOpen(false); toggleFloatingLyrics() }}
-                    className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-secondary transition-colors duration-200 hover:bg-ink/10 hover:text-ink xl:hidden"
+                    className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors duration-200 hover:bg-ink/10 hover:text-ink ${
+                      overlayOpen ? 'text-accent' : 'text-secondary'
+                    }`}
                   >
-                    <LyricsIcon className="h-4 w-4" /> Lirik mengambang
+                    <LyricsIcon className="h-4 w-4" />
+                    <span className="flex-1">Lirik mengambang</span>
+                    {overlayOpen && <CheckIcon className="h-3.5 w-3.5" />}
                   </button>
                 )}
                 <button
                   type="button"
-                  onClick={() => { setMenuOpen(false); togglePanelMode('connect') }}
-                  className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors duration-200 hover:bg-ink/10 hover:text-ink xl:hidden ${
-                    panelIs('connect') ? 'text-accent' : 'text-secondary'
-                  }`}
-                >
-                  <ConnectDeviceIcon className="h-4 w-4" /> Hubungkan ke perangkat
-                </button>
-                <button
-                  type="button"
                   onClick={() => { setMenuOpen(false); setPipOpen((value) => !value) }}
-                  className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors duration-200 hover:bg-ink/10 hover:text-ink xl:hidden ${
+                  className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors duration-200 hover:bg-ink/10 hover:text-ink ${
                     pipOpen ? 'text-accent' : 'text-secondary'
                   }`}
                 >
-                  <MiniplayerIcon className="h-4 w-4" /> {pipOpen ? 'Tutup mini player' : 'Mini player'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => { setMenuOpen(false); toggleFullscreen() }}
-                  className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-secondary transition-colors duration-200 hover:bg-ink/10 hover:text-ink xl:hidden"
-                >
-                  <MaximizeIcon className="h-4 w-4" /> {fullscreen ? 'Keluar layar penuh' : 'Layar penuh'}
+                  <MiniplayerIcon className="h-4 w-4" />
+                  <span className="flex-1">{pipOpen ? 'Tutup mini player' : 'Mini player'}</span>
+                  {pipOpen && <CheckIcon className="h-3.5 w-3.5" />}
                 </button>
                 <div className="my-1 h-[1px] w-full bg-ink/10" />
                 <button
@@ -703,13 +566,14 @@ export default function PlayerBar() {
                   }}
                   className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-secondary transition-colors duration-200 hover:bg-ink/10 hover:text-ink"
                 >
-                  <SettingsIcon className="h-4 w-4" /> Pengaturan Audio &amp; EQ
+                  <SettingsIcon className="h-4 w-4" />
+                  <span className="flex-1">Equalizer</span>
                 </button>
               </div>
             )}
           </div>
 
-          <Tooltip label={fullscreen ? 'Keluar layar penuh' : 'Layar penuh'} side="top" wrapperClassName="hidden xl:inline-flex">
+          <Tooltip label={fullscreen ? 'Keluar layar penuh' : 'Layar penuh'} side="top">
             <button
               type="button"
               aria-label={fullscreen ? 'Keluar layar penuh' : 'Layar penuh'}

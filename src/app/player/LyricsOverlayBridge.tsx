@@ -8,6 +8,7 @@ import {
   loadLyricsOverlaySettings,
   saveLyricsOverlaySettings,
   setLyricsOverlayClickthrough,
+  setLyricsOverlayOpen,
   toggleLyricsOverlay,
   updateLyricsOverlayState,
   useLyricsOverlaySettings,
@@ -127,6 +128,7 @@ export default function LyricsOverlayBridge() {
     let unlisten: (() => void) | undefined
     void listen('soniv:lyrics-overlay:ready', () => {
       if (!active) return
+      setLyricsOverlayOpen(true)
       void updateLyricsOverlayState(payloadRef.current).catch(() => {})
     }).then((stop) => {
       unlisten = stop
@@ -176,6 +178,7 @@ export default function LyricsOverlayBridge() {
     let unlisten: (() => void) | undefined
     void listen('lyrics-overlay-closed', () => {
       if (!active) return
+      setLyricsOverlayOpen(false)
       const current = loadLyricsOverlaySettings()
       if (!current.locked) return
       saveLyricsOverlaySettings({ ...current, locked: false })

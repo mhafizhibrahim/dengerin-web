@@ -4,16 +4,20 @@ import SonivLogo from '../../components/SonivLogo'
 import { useDesktopUpdate } from '../hooks/useDesktopUpdate'
 import { isDesktopApp } from '../lib/api'
 import { openBackendLog, quitApp } from '../lib/desktop'
+import { setLyricsOverlayClickthrough, useLyricsOverlaySettings } from '../lib/lyricsOverlay'
 import { openDownloadApkModal, openQuickSearch, openSettingsModal } from '../lib/modalEvents'
 import { spotifyPlaylistLink } from '../lib/spotify'
+import { usePlayerStore } from '../store/playerStore'
 import {
   BrowseIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   CloseIcon,
+  ConnectDeviceIcon,
   DownloadCircleIcon,
   HomeIcon,
   InfoIcon,
+  LockIcon,
   SearchIcon,
   SettingsIcon,
 } from './AppIcons'
@@ -28,6 +32,13 @@ export default function TopBar() {
   const [profileOpen, setProfileOpen] = useState(false)
   const profileRef = useRef<HTMLDivElement>(null)
   const update = useDesktopUpdate()
+  const panelOpen = usePlayerStore((state) => state.panelOpen)
+  const panelMode = usePlayerStore((state) => state.panelMode)
+  const setPanel = usePlayerStore((state) => state.setPanel)
+  const closePanel = usePlayerStore((state) => state.closePanel)
+  const { settings: overlaySettings, update: updateOverlaySettings } = useLyricsOverlaySettings()
+  const connectActive = panelOpen && panelMode === 'connect'
+  const lyricsOverlayClickthrough = isDesktopApp && overlaySettings.locked
   const initial = (window.localStorage.getItem('dengerin-profile-name') || 'S').trim().charAt(0).toUpperCase() || 'S'
 
   useEffect(() => setQuery(queryParam), [queryParam])
@@ -55,6 +66,16 @@ export default function TopBar() {
   const browse = () => {
     setQuery('')
     navigate('/app/search')
+  }
+
+  const toggleConnect = () => {
+    if (connectActive) closePanel()
+    else setPanel('connect')
+  }
+
+  const unlockFloatingLyrics = () => {
+    updateOverlaySettings({ locked: false })
+    void setLyricsOverlayClickthrough(false).catch(() => {})
   }
 
   const canGoBack = typeof window !== 'undefined' && window.history.state?.idx > 0
@@ -173,7 +194,7 @@ export default function TopBar() {
         </div>
       </div>
 
-      <div className="flex w-[120px] shrink-0 items-center justify-end gap-2 xl:w-[220px] xl:gap-4 2xl:w-[320px]">
+      <div className="flex shrink-0 items-center justify-end gap-2 xl:gap-3">
         <Tooltip label="Unduh aplikasi Android" side="bottom">
           {isDesktopApp ? (
             <button
@@ -194,6 +215,34 @@ export default function TopBar() {
             </Link>
           )}
         </Tooltip>
+        <Tooltip label="Hubungkan ke perangkat" side="bottom">
+          <button
+            type="button"
+            aria-label="Hubungkan ke perangkat"
+            aria-expanded={connectActive}
+            onClick={toggleConnect}
+            className={`relative flex h-9 w-9 items-center justify-center rounded-full transition-colors duration-200 hover:bg-hover ${
+              connectActive ? 'text-accent' : 'text-secondary hover:text-ink'
+            }`}
+          >
+            <ConnectDeviceIcon className="h-5 w-5" />
+            {connectActive && (
+              <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-accent" aria-hidden="true" />
+            )}
+          </button>
+        </Tooltip>
+        {lyricsOverlayClickthrough && (
+          <Tooltip label="Buka kunci Floating Lyrics (Ctrl+Alt+L)" side="bottom">
+            <button
+              type="button"
+              aria-label="Buka kunci Floating Lyrics (Ctrl+Alt+L)"
+              onClick={unlockFloatingLyrics}
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-accent/15 text-accent transition-colors duration-200 hover:bg-accent hover:text-canvas"
+            >
+              <LockIcon className="h-4 w-4" />
+            </button>
+          </Tooltip>
+        )}
         <Tooltip label="Pengaturan" side="bottom">
           {isDesktopApp ? (
             <button
