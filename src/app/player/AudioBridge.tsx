@@ -9,6 +9,7 @@ import { tryResolve } from './resolveTrack'
 
 const SAVE_MS = 4000
 const DISCORD_SEEK_DEBOUNCE_MS = 800
+const DISCORD_IDLE_MS = 120_000
 const CHANNEL_NAME = 'soniv-playback-sync'
 
 function saveResumePosition(): void {
@@ -119,6 +120,17 @@ export default function AudioBridge() {
     }
     pushDiscordPresence()
   }, [discordRpcEnabled, isPlaying, trackId, duration])
+
+  useEffect(() => {
+    if (!isDesktopApp || !discordRpcEnabled || isPlaying) return
+    const timer = window.setTimeout(() => {
+      const state = usePlayerStore.getState()
+      if (!state.isPlaying && state.discordRpcEnabled) {
+        void clearDiscordPresence().catch(() => {})
+      }
+    }, DISCORD_IDLE_MS)
+    return () => window.clearTimeout(timer)
+  }, [discordRpcEnabled, isPlaying, trackId])
 
   useEffect(() => {
     audioEngine.seekTo(usePlayerStore.getState().currentTime)

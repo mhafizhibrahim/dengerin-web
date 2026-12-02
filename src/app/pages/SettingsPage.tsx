@@ -8,6 +8,7 @@ import { qualityDetails } from '../lib/format'
 import { usePlayerStore, type CollectionBackup } from '../store/playerStore'
 import { CheckIcon, DownloadIcon, ImportIcon, InfoIcon, TrashIcon } from '../components/AppIcons'
 import AudioControls from '../components/AudioControls'
+import FloatingLyricsSettings from '../components/FloatingLyricsSettings'
 
 const OPTIONS: Array<{ id: AudioQuality; title: string; extra: string }> = [
   { id: 'standard', title: 'Standar Stabil (~3–4 MB/lagu)', extra: 'Jernih dan aman untuk koneksi stabil.' },
@@ -119,6 +120,18 @@ export default function SettingsPage() {
           <AudioControls />
         </div>
       </section>
+
+      {isDesktopApp && (
+        <section id="lirik" className="mt-7 scroll-mt-24">
+          <h2 className="soniv-text-section">Floating Lyrics</h2>
+          <p className="mt-1 text-sm text-secondary">
+            Atur warna, transparansi, dan ukuran lirik yang selalu di atas game atau aplikasi lain.
+          </p>
+          <div className="mt-4">
+            <FloatingLyricsSettings />
+          </div>
+        </section>
+      )}
 
       <section id="tentang" className="mt-7 scroll-mt-24 rounded-2xl bg-panel p-5">
         <div className="flex items-start gap-3">

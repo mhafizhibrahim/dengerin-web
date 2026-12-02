@@ -11,7 +11,7 @@ import { usePlayerStore } from '../store/playerStore'
 const BAND_LABELS = ['60 Hz', '230 Hz', '910 Hz', '3,6 kHz', '14 kHz']
 
 const SLEEP_OPTIONS: Array<{ id: SleepTimerMode; label: string }> = [
-  { id: 'off', label: 'Mati' },
+  { id: 'off', label: 'Matikan' },
   { id: '15m', label: '15 Menit' },
   { id: '30m', label: '30 Menit' },
   { id: '45m', label: '45 Menit' },

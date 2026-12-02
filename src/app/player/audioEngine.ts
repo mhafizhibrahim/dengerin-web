@@ -21,7 +21,7 @@ interface Crossfade {
   durationMs: number
 }
 
-const SLEEP_FADE_MS = 8000
+const SLEEP_FADE_MS = 2000
 /** Store Zustand dipersistenkan; progres ditulis hanya pada laju rendah. */
 const STORE_TIME_INTERVAL_MS = 250
 
@@ -563,9 +563,10 @@ class AudioEngine {
 
   private stopForSleep(): void {
     const state = usePlayerStore.getState()
-    this.sleepFactor = 1
     state.setPlaying(false)
     state.clearSleepTimer()
+    if (this.audio && !this.audio.paused) this.audio.pause()
+    this.sleepFactor = 1
     this.applyVolume()
   }
 

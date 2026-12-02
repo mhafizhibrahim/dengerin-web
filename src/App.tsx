@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
 import DesktopOnlyGuard from './app/DesktopOnlyGuard'
+import LyricsOverlayPage from './app/pages/LyricsOverlayPage'
 import WebComingSoonPage from './app/pages/WebComingSoonPage'
 import Layout from './components/Layout'
 import ConnectReceiverPage from './app/pages/ConnectReceiverPage'
@@ -12,6 +13,11 @@ export default function App() {
   const isDesktopApp = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
   const isWebPlayerEnabled = import.meta.env.VITE_ENABLE_WEB_PLAYER === 'true'
   const redirectToPlayer = <Navigate to="/app" replace />
+  const isLyricsOverlay =
+    typeof window !== 'undefined' &&
+    new URLSearchParams(window.location.search).get('overlay') === 'lyrics'
+
+  if (isLyricsOverlay) return <LyricsOverlayPage />
 
   return (
     <Routes>

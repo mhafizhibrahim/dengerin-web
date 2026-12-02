@@ -1,4 +1,4 @@
-export type SettingsModalTab = 'audio' | 'equalizer' | 'timer' | 'collection' | 'about'
+export type SettingsModalTab = 'audio' | 'equalizer' | 'timer' | 'lyrics' | 'collection' | 'about'
 
 const OPEN_DOWNLOAD_EVENT = 'soniv:open-download-apk-modal'
 const OPEN_SETTINGS_EVENT = 'soniv:open-settings-modal'

@@ -460,6 +460,33 @@ export function MoonIcon({ className }: IconProps) {
   )
 }
 
+export function ClockIcon({ className }: IconProps) {
+  return (
+    <Stroke className={className}>
+      <circle cx="12" cy="12" r="8.6" />
+      <path d="M12 7.6V12l3 1.8" />
+    </Stroke>
+  )
+}
+
+export function LockIcon({ className }: IconProps) {
+  return (
+    <Stroke className={className}>
+      <rect x="5.5" y="10.5" width="13" height="9" rx="2" />
+      <path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5" />
+    </Stroke>
+  )
+}
+
+export function UnlockIcon({ className }: IconProps) {
+  return (
+    <Stroke className={className}>
+      <rect x="5.5" y="10.5" width="13" height="9" rx="2" />
+      <path d="M8.5 10.5V8a3.5 3.5 0 0 1 6.6-1.6" />
+    </Stroke>
+  )
+}
+
 export function CheckCircleIcon({ className }: IconProps) {
   return (
     <Stroke className={className}>

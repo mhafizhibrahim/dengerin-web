@@ -10,12 +10,14 @@ import { controlTap, trackSwapVariants } from '../lib/motion'
 import type { SleepTimerMode } from '../../../shared/types'
 import {
   CheckIcon,
+  ClockIcon,
   CloseIcon,
   ConnectDeviceIcon,
+  LockIcon,
+  LyricsIcon,
   MaximizeIcon,
   MicIcon,
   MiniplayerIcon,
-  MoonIcon,
   MoreIcon,
   NextIcon,
   PauseIcon,
@@ -31,6 +33,11 @@ import {
   VolumeLevelIcon,
   VolumeOffIcon,
 } from './AppIcons'
+import {
+  setLyricsOverlayClickthrough,
+  toggleLyricsOverlay,
+  useLyricsOverlaySettings,
+} from '../lib/lyricsOverlay'
 import { Cover } from './Media'
 import { useSleepCountdown } from './AudioControls'
 import Tooltip from './Tooltip'
@@ -47,7 +54,7 @@ function volumeLevel(muted: boolean, volume: number): 0 | 1 | 2 | 3 {
 const volumeLabels = ['Suara mati', 'Volume pelan', 'Volume sedang', 'Volume kencang']
 
 const SLEEP_MENU: Array<{ id: SleepTimerMode; label: string }> = [
-  { id: 'off', label: 'Mati' },
+  { id: 'off', label: 'Matikan' },
   { id: '15m', label: '15 Menit' },
   { id: '30m', label: '30 Menit' },
   { id: '45m', label: '45 Menit' },
@@ -238,6 +245,7 @@ export default function PlayerBar() {
   const [menuOpen, setMenuOpen] = useState(false)
   const [pipOpen, setPipOpen] = useState(false)
   const sleep = useSleepCountdown()
+  const { settings: overlaySettings, update: updateOverlaySettings } = useLyricsOverlaySettings()
   const total = Math.max(duration || 0, track?.duration || 0)
   const isLiked = track ? liked.some((item) => item.id === track.id) : false
   const level = volumeLevel(muted, volume)
@@ -280,6 +288,15 @@ export default function PlayerBar() {
   const toggleFullscreen = () => {
     if (document.fullscreenElement) void document.exitFullscreen()
     else void document.documentElement.requestFullscreen?.()
+  }
+
+  const toggleFloatingLyrics = () => {
+    void toggleLyricsOverlay().catch(() => {})
+  }
+
+  const unlockFloatingLyrics = () => {
+    updateOverlaySettings({ locked: false })
+    void setLyricsOverlayClickthrough(false).catch(() => {})
   }
 
   return (
@@ -454,6 +471,19 @@ export default function PlayerBar() {
               <MicIcon className="h-[17px] w-[17px]" />
             </motion.button>
           </Tooltip>
+          {isDesktopApp && (
+            <Tooltip label="Lirik mengambang" side="top">
+              <motion.button
+                type="button"
+                aria-label="Lirik mengambang"
+                onClick={toggleFloatingLyrics}
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors duration-200 hover:bg-white/[0.08] hover:text-white"
+                {...controlTap}
+              >
+                <LyricsIcon className="h-[17px] w-[17px]" />
+              </motion.button>
+            </Tooltip>
+          )}
           <div className="relative flex h-8 w-8 shrink-0 items-center justify-center">
             <Tooltip label="Antrean" side="top">
               <motion.button
@@ -488,6 +518,20 @@ export default function PlayerBar() {
             {panelIs('connect') && <span className="absolute -bottom-0.5 w-1 h-1 rounded-full bg-[#25F16B]" />}
           </div>
 
+          {isDesktopApp && overlaySettings.locked && (
+            <Tooltip label="Buka kunci klik tembus lirik" side="top">
+              <button
+                type="button"
+                aria-label="Buka kunci klik tembus lirik"
+                onClick={unlockFloatingLyrics}
+                className="flex shrink-0 items-center gap-1.5 rounded-full bg-accent-dim px-2.5 py-1.5 text-[11px] font-semibold text-accent transition-colors duration-200 hover:bg-accent hover:text-canvas"
+              >
+                <LockIcon className="h-3.5 w-3.5" />
+                <span>Buka kunci</span>
+              </button>
+            </Tooltip>
+          )}
+
           {timerActive && (
             <Tooltip label="Buka pengaturan timer" side="top">
               <button
@@ -500,7 +544,7 @@ export default function PlayerBar() {
                 }
                 className="flex shrink-0 items-center gap-1.5 rounded-full bg-white/[0.06] px-2.5 py-1.5 text-[11px] font-semibold text-secondary transition-colors duration-200 hover:bg-white/[0.1] hover:text-white"
               >
-                <MoonIcon className="h-3.5 w-3.5" />
+                <ClockIcon className="h-3.5 w-3.5" />
                 <span className="tabular-nums">{sleep.label || 'Akhir lagu'}</span>
               </button>
             </Tooltip>

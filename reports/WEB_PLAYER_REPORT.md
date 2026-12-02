@@ -3375,3 +3375,121 @@ Pemeriksaan statis:
 - Saat lagu dijeda, progress bar berhenti karena timestamp tidak dikirim; saat seek, posisi Discord menyesuaikan setelah debounce 800 ms.
 - Application ID bawaan membuat build rilis langsung berfungsi tanpa konfigurasi manual, sementara `SONIV_DISCORD_CLIENT_ID` tetap tersedia untuk aplikasi Discord lain.
 - Jalur audio zero-copy, sidecar Node, `backend.log`, keamanan LAN, dan kanal APK Android tidak berubah.
+
+## 37. Revisi 37 - Floating Lyrics, Pintasan Global, Discord Auto-Idle, dan Sleep Timer (2 Desember 2026)
+
+### 37.1 Tujuan dan batas kontrak
+
+Revisi ini menambah empat fitur Desktop & Pemutar tanpa menyentuh jalur audio zero-copy, sidecar Node dan `backend.log`, keamanan LAN, maupun tautan APK Android lama. Seluruh kode baru berada di `src/` dan `src-tauri/`; `src/config/release.ts` dan `src/hooks/useRelease.ts` tidak berubah.
+
+### 37.2 Jendela Floating Lyrics Overlay
+
+Jendela sekunder dibuat secara programatik di `src-tauri/src/lib.rs` dengan label `lyrics-overlay`:
+
+| Properti | Nilai |
+| --- | --- |
+| `decorations` | `false` |
+| `transparent` | `true` |
+| `always_on_top` | `true` |
+| `skip_taskbar` | `true` |
+| `resizable` | `true` |
+| Ukuran awal | `520 x 150` (minimum `320 x 90`) |
+| URL | `index.html?overlay=lyrics` |
+
+Tiga command baru tersedia: `toggle_lyrics_overlay()` untuk membuka/menutup jendela, `set_lyrics_overlay_clickthrough(ignore)` untuk mode klik tembus lewat `set_ignore_cursor_events`, dan `update_lyrics_overlay_state(payload)` yang memancarkan snapshot ke `emit_to("lyrics-overlay", "lyrics-overlay-state", payload)`. Saat jendela dihancurkan, event `lyrics-overlay-closed` dikirim ke jendela `main` agar status kunci dan tombol di bilah pemutar ikut bersih.
+
+`src/App.tsx` mendeteksi parameter `overlay=lyrics` dan langsung merender `LyricsOverlayPage` tanpa shell utama, sehingga jendela overlay tidak memuat sidebar, bilah pemutar, atau panel apa pun.
+
+### 37.3 UI overlay dan sinkronisasi real-time
+
+`src/app/pages/LyricsOverlayPage.tsx` menampilkan baris lirik aktif yang tegas dengan `text-shadow` halus, baris berikutnya yang lebih redup, dan latar `rgba(8, 10, 12, opacity)` sesuai preferensi. Area lirik memakai `data-tauri-drag-region` sehingga jendela bisa digeser bebas. Tidak ada panel kustomisasi di dalam overlay.
+
+Saat not locked, hover memunculkan bilah tipis berisi cover mini, judul, artis, tombol Prev / Play-Pause / Next, tombol Kunci, dan Tutup. Tombol kontrol mengirim `soniv:lyrics-overlay:command` ke jendela utama; overlay juga memancarkan `soniv:lyrics-overlay:ready` saat mount agar jendela utama segera mengirim ulang state terkini.
+
+`src/app/player/LyricsOverlayBridge.tsx` memakai `fetchLyrics` dan `getProgressTime` yang sama dengan halaman lirik utama, lalu mengirim payload lengkap: track, status putar/muat, baris aktif, baris berikutnya, cover publik, serta seluruh preferensi tampilan. Sinkronisasi berjalan dua arah lewat Tauri Event tanpa membebani audio engine.
+
+### 37.4 Pengaturan Floating Lyrics di aplikasi utama
+
+`src/app/components/FloatingLyricsSettings.tsx` dipakai oleh `SettingsModal.tsx` (tab baru `lyrics`) dan `SettingsPage.tsx` (bagian `#lirik`), dan hanya tampil saat `isDesktopApp === true`. Preferensi disimpan di `localStorage` dengan key `soniv:lyrics-overlay-settings` dan disiarkan lewat event lokal `soniv:lyrics-overlay:prefs`:
+
+- Warna teks aktif: preset `#25F16B`, `#FFFFFF`, `#38BDF8`, `#F472B6`, `#FACC15`, plus input warna kustom.
+- Opacity latar `0%` - `90%`.
+- Ukuran font `S / M / L / XL`.
+- Toggle info lagu permanen (cover, judul, artis).
+- Toggle mode kunci klik tembus.
+
+`PlayerBar` mendapat tombol **Lirik mengambang** di samping tombol Lirik layar penuh, serta pil **Buka kunci** yang muncul saat overlay terkunci. Perubahan pengaturan langsung terlihat di overlay tanpa perlu menutup jendela.
+
+### 37.5 Pintasan keyboard global
+
+`src-tauri/Cargo.toml` menambah `tauri-plugin-global-shortcut = "2"`. Plugin didaftarkan di builder, lalu empat pintasan dipasang dengan penanganan bentrok diam-diam: bila `on_shortcut` gagal karena dipakai aplikasi lain, soniv tetap berjalan tanpa panic.
+
+| Pintasan | Aksi |
+| --- | --- |
+| `Ctrl + Alt + P` | Play / Pause |
+| `Ctrl + Alt + Right` | Lagu berikutnya |
+| `Ctrl + Alt + Left` | Lagu sebelumnya |
+| `Ctrl + Alt + L` | Kunci / buka kunci klik tembus overlay |
+
+Rust memancarkan `soniv:global-shortcut` berisi `play-pause`, `next`, `previous`, atau `toggle-lock` ke jendela utama. `src/app/hooks/useDesktopShortcuts.ts` menangani event tersebut dan memanggil aksi pemutar yang sama dengan tombol UI, sehingga pintasan tetap bekerja saat soniv berada di system tray atau saat aplikasi lain aktif. Daftar pintasan juga ditampilkan di bagian Floating Lyrics pada Pengaturan desktop.
+
+### 37.6 Discord Rich Presence auto-idle 2 menit
+
+`src/app/player/AudioBridge.tsx` menambah konstanta `DISCORD_IDLE_MS = 120_000` dan effect terpisah dengan dependensi `[discordRpcEnabled, isPlaying, trackId]`. Saat Discord aktif dan lagu dijeda, timer 2 menit dimulai. Jika lagu masih dijeda setelah timer habis, `clear_discord_presence()` dipanggil sehingga status Discord kembali idle. Menekan Play atau mengganti lagu sebelum 2 menit membersihkan timer dan memicu pembaruan presence seperti biasa. Presence saat dijeda tetap dikirim pada 2 menit pertama agar status "Dijeda" tetap terlihat.
+
+### 37.7 Sleep Timer
+
+Fitur sleep timer memakai store dan engine yang sudah ada, dengan penyempurnaan berikut:
+
+- Pilihan menu: **Matikan**, **15 menit**, **30 menit**, **45 menit**, **60 menit**, dan **Akhir lagu ini**.
+- `SLEEP_FADE_MS` di `src/app/player/audioEngine.ts` diubah dari `8000` menjadi `2000`, sehingga volume memudar halus selama 2 detik terakhir.
+- `stopForSleep()` sekarang menjeda audio terlebih dahulu, baru mengembalikan `sleepFactor = 1` dan level volume semula, sehingga tidak ada lonjakan volume sebelum pause.
+- `PlayerBar` menampilkan ikon jam `ClockIcon` dan sisa hitung mundur saat timer aktif; label `Mati` diganti `Matikan` di `PlayerBar` dan `AudioControls`.
+
+### 37.8 Verifikasi
+
+```text
+npm run build
+577 modules transformed.
+built in 2.14s
+0 error TypeScript, 0 warning Vite.
+
+cargo check (src-tauri)
+Finished `dev` profile [unoptimized + debuginfo] target(s) in 1.26s
+
+npm run tauri:build
+Compiling soniv-desktop v1.0.0
+Finished `release` profile [optimized] target(s) in 47.86s
+Finished 1 bundle at: ...\bundle\nsis\soniv_1.0.0_x64-setup.exe (31.31 MiB)
+[release] disalin: release\soniv.exe, release\soniv-setup.exe,
+release\node-x86_64-pc-windows-msvc.exe, release\node.exe,
+release\resources\backend\standalone.mjs,
+release\resources\backend\build-info.json,
+release\resources\backend\dist
+```
+
+Artefak rilis:
+
+| Berkas | Ukuran |
+| --- | --- |
+| `release/soniv.exe` | 11.823.616 byte |
+| `release/soniv-setup.exe` | 32.831.678 byte |
+| `release/node-x86_64-pc-windows-msvc.exe` | 100.097.864 byte |
+| `release/node.exe` | 100.097.864 byte (salinan sidecar) |
+
+Uji jalan singkat `release/soniv.exe` berhasil menampilkan proses aplikasi bersama satu sidecar Node aktif, lalu keduanya dimatikan agar berkas rilis tidak terkunci. Salinan rilis diulang setelah sidecar lama dari sesi sebelumnya dihentikan, sehingga `release/node.exe` dan `release/node-x86_64-pc-windows-msvc.exe` terbarui.
+
+Pemeriksaan statis:
+
+- `0` kecocokan properti `border` di `src/`.
+- `0` istilah terlarang yang diperiksa (`premium`, `upgrade`, `subscription`, `berlangganan`, `pro plan`).
+- `git diff --stat -- src/config/release.ts src/hooks/useRelease.ts` kosong.
+- Capability `default.json` memuat jendela `main` dan `lyrics-overlay` serta `core:event:default`.
+
+### 37.9 Dampak
+
+- Lirik kini bisa melayang transparan di atas game atau aplikasi lain, tetap sinkron dengan lagu, dan bisa digeser bebas.
+- Pengaturan warna, opacity, ukuran, info lagu, dan klik tembus tersedia di aplikasi utama dan tersimpan permanen.
+- Pemutaran bisa dikendalikan lewat pintasan global tanpa membuka jendela soniv.
+- Discord kembali idle otomatis setelah 2 menit jeda, sementara sleep timer memudar halus 2 detik sebelum berhenti.
+- Jalur audio zero-copy, sidecar Node, `backend.log`, keamanan LAN, dan kanal APK Android tidak berubah.

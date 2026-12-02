@@ -7,6 +7,7 @@ import { useArtworkColor } from './lib/color'
 import { onOpenDownloadApkModal, onOpenSettingsModal, type SettingsModalTab } from './lib/modalEvents'
 import { pageVariants, panelVariants } from './lib/motion'
 import AudioBridge from './player/AudioBridge'
+import LyricsOverlayBridge from './player/LyricsOverlayBridge'
 import { selectCurrentTrack, usePlayerStore } from './store/playerStore'
 import BackendStatusBanner from './components/BackendStatusBanner'
 import ContextMenuLayer from './components/ContextMenu'
@@ -114,6 +115,7 @@ export default function AppPlayer() {
     <MotionConfig reducedMotion="user">
       <div data-soniv-shell className="fixed inset-0 h-dvh w-screen select-none flex flex-col overflow-clip bg-black">
         <AudioBridge />
+        <LyricsOverlayBridge />
         <ContextMenuLayer />
         <DesktopTitleBar />
         <BackendStatusBanner />

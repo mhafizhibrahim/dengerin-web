@@ -10,14 +10,18 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use std::os::windows::process::CommandExt;
 
 use serde::Serialize;
+use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 use url::Url;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Manager, RunEvent, State, WindowEvent};
+use tauri::{
+    AppHandle, Emitter, Manager, RunEvent, State, WebviewUrl, WebviewWindowBuilder, WindowEvent,
+};
 
 mod discord_rpc;
 
 const MAIN_WINDOW: &str = "main";
+const LYRICS_OVERLAY: &str = "lyrics-overlay";
 const BACKEND_PORT: u16 = 3001;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const BACKEND_SERVICE: &str = "soniv-backend";
@@ -501,16 +505,79 @@ fn quit_app(app: AppHandle) {
     app.exit(0);
 }
 
+fn open_lyrics_overlay(app: &AppHandle) -> Result<(), String> {
+    let window = WebviewWindowBuilder::new(
+        app,
+        LYRICS_OVERLAY,
+        WebviewUrl::App("index.html?overlay=lyrics".into()),
+    )
+    .title("Lirik soniv")
+    .inner_size(520.0, 150.0)
+    .min_inner_size(320.0, 90.0)
+    .decorations(false)
+    .transparent(true)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .resizable(true)
+    .shadow(false)
+    .focused(false)
+    .center()
+    .build()
+    .map_err(|error| error.to_string())?;
+
+    let handle = app.clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::Destroyed = event {
+            let _ = handle.emit_to(MAIN_WINDOW, "lyrics-overlay-closed", ());
+        }
+    });
+
+    Ok(())
+}
+
+/// Tampilkan atau tutup jendela lirik transparan yang selalu di atas.
+#[tauri::command]
+fn toggle_lyrics_overlay(app: AppHandle) -> Result<bool, String> {
+    if let Some(window) = app.get_webview_window(LYRICS_OVERLAY) {
+        window.close().map_err(|error| error.to_string())?;
+        return Ok(false);
+    }
+    open_lyrics_overlay(&app)?;
+    Ok(true)
+}
+
+/// Aktifkan klik tembus agar overlay tidak menghalangi game atau aplikasi lain.
+#[tauri::command]
+fn set_lyrics_overlay_clickthrough(app: AppHandle, ignore: bool) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window(LYRICS_OVERLAY) {
+        window
+            .set_ignore_cursor_events(ignore)
+            .map_err(|error| error.to_string())?;
+    }
+    Ok(())
+}
+
+/// Teruskan snapshot lagu dan preferensi tampilan ke jendela overlay.
+#[tauri::command]
+fn update_lyrics_overlay_state(app: AppHandle, payload: serde_json::Value) -> Result<(), String> {
+    app.emit_to(LYRICS_OVERLAY, "lyrics-overlay-state", payload)
+        .map_err(|error| error.to_string())
+}
+
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
             focus_main_window(app);
         }))
+        .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             open_external_url,
             get_backend_status,
             open_backend_log,
             quit_app,
+            toggle_lyrics_overlay,
+            set_lyrics_overlay_clickthrough,
+            update_lyrics_overlay_state,
             discord_rpc::update_discord_presence,
             discord_rpc::clear_discord_presence,
         ])
@@ -559,6 +626,39 @@ pub fn run() {
                 .build(app)?;
 
             app.manage(tray);
+
+            let shortcuts = [
+                (
+                    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyP),
+                    "play-pause",
+                ),
+                (
+                    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::ArrowRight),
+                    "next",
+                ),
+                (
+                    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::ArrowLeft),
+                    "previous",
+                ),
+                (
+                    Shortcut::new(Some(Modifiers::CONTROL | Modifiers::ALT), Code::KeyL),
+                    "toggle-lock",
+                ),
+            ];
+            for (shortcut, action) in shortcuts {
+                let action = action.to_string();
+                if app
+                    .global_shortcut()
+                    .on_shortcut(shortcut, move |app, _, event| {
+                        if event.state == ShortcutState::Pressed {
+                            let _ = app.emit_to(MAIN_WINDOW, "soniv:global-shortcut", action.clone());
+                        }
+                    })
+                    .is_err()
+                {
+                    // Pintasan bentrok dengan aplikasi lain; abaikan tanpa menghentikan soniv.
+                }
+            }
 
             if let Some(window) = app.get_webview_window(MAIN_WINDOW) {
                 let hidden = window.clone();

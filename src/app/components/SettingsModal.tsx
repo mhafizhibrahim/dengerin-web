@@ -12,6 +12,7 @@ import {
   ImportIcon,
   InfoIcon,
   LibraryIcon,
+  LyricsIcon,
   MoonIcon,
   MusicNoteIcon,
   SettingsIcon,
@@ -19,11 +20,19 @@ import {
 } from './AppIcons'
 import { CrossfadeControl, EqualizerControl, SleepTimerControl } from './AudioControls'
 import DiscordModal, { type DiscordModalTab } from './DiscordModal'
+import FloatingLyricsSettings from './FloatingLyricsSettings'
+
+const LYRICS_TAB: DiscordModalTab<SettingsModalTab> = {
+  id: 'lyrics',
+  label: 'Floating Lyrics',
+  icon: <LyricsIcon className="h-4 w-4" />,
+}
 
 const TABS: ReadonlyArray<DiscordModalTab<SettingsModalTab>> = [
   { id: 'audio', label: 'Audio & Kualitas', icon: <SettingsIcon className="h-4 w-4" /> },
   { id: 'equalizer', label: 'Equalizer', icon: <MusicNoteIcon className="h-4 w-4" /> },
   { id: 'timer', label: 'Timer Tidur', icon: <MoonIcon className="h-4 w-4" /> },
+  LYRICS_TAB,
   { id: 'collection', label: 'Koleksi & Data', icon: <LibraryIcon className="h-4 w-4" /> },
   { id: 'about', label: 'Pembaruan & Tentang', icon: <InfoIcon className="h-4 w-4" /> },
 ]
@@ -93,12 +102,14 @@ export default function SettingsModal({ open, onClose, initialTab = 'audio' }: S
     }
   }
 
+  const tabs = isDesktopApp ? TABS : TABS.filter((item) => item.id !== 'lyrics')
+
   return (
     <DiscordModal
       open={open}
       onClose={onClose}
       title="Pengaturan"
-      tabs={TABS}
+      tabs={tabs}
       activeTab={tab}
       onTabChange={setTab}
       layoutId="soniv-settings-modal"
@@ -196,6 +207,19 @@ export default function SettingsModal({ open, onClose, initialTab = 'audio' }: S
             </p>
           </div>
           <SleepTimerControl />
+        </div>
+      )}
+
+      {tab === 'lyrics' && (
+        <div className="space-y-5">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted">Desktop</p>
+            <h3 className="mt-2 text-2xl font-extrabold tracking-[-0.04em] text-ink">Floating Lyrics</h3>
+            <p className="mt-2 text-sm leading-relaxed text-secondary">
+              Atur jendela lirik yang selalu di atas game atau aplikasi lain. Perubahan langsung terlihat di overlay.
+            </p>
+          </div>
+          <FloatingLyricsSettings />
         </div>
       )}
 
