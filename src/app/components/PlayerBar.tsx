@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { useNavigate } from 'react-router-dom'
+import { useLocation, useNavigate } from 'react-router-dom'
 import { selectCurrentTrack, usePlayerStore, type PanelMode } from '../store/playerStore'
 import { useProgressBuffered, useProgressTime } from '../player/playbackProgress'
 import { isDesktopApp } from '../lib/api'
@@ -15,6 +15,7 @@ import {
   MaximizeIcon,
   MicIcon,
   MiniplayerIcon,
+  MinimizeIcon,
   MoreIcon,
   NextIcon,
   PauseIcon,
@@ -207,6 +208,7 @@ function SeekBar({ duration }: { duration: number }) {
 
 export default function PlayerBar() {
   const navigate = useNavigate()
+  const location = useLocation()
   const track = usePlayerStore(selectCurrentTrack)
   const isPlaying = usePlayerStore((state) => state.isPlaying)
   const isLoading = usePlayerStore((state) => state.isLoading)
@@ -282,6 +284,20 @@ export default function PlayerBar() {
     if (document.fullscreenElement) void document.exitFullscreen()
     else void document.documentElement.requestFullscreen?.()
   }
+
+  const lyricsOpen = location.pathname.startsWith('/app/lyrics')
+
+  const toggleLyricsView = () => {
+    if (lyricsOpen) {
+      const index = window.history.state?.idx
+      if (typeof index === 'number' && index > 0) navigate(-1)
+      else navigate('/app')
+    } else {
+      navigate('/app/lyrics')
+    }
+  }
+
+  const openLyricsFullscreen = () => navigate('/app/lyrics/layar-penuh')
 
   const toggleFloatingLyrics = () => {
     void toggleLyricsOverlay().catch(() => {})
@@ -429,12 +445,14 @@ export default function PlayerBar() {
         </div>
 
         <div className="flex w-[26%] min-w-[280px] max-w-[290px] shrink-0 items-center justify-end gap-2 text-secondary">
-          <Tooltip label="Lirik layar penuh" side="top">
+          <Tooltip label={lyricsOpen ? 'Tutup lirik' : 'Buka lirik'} side="top">
             <motion.button
               type="button"
-              aria-label="Lirik layar penuh"
-              onClick={() => navigate('/app/lyrics')}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors duration-200 hover:bg-ink/[0.08] hover:text-ink"
+              aria-label={lyricsOpen ? 'Tutup lirik' : 'Buka lirik'}
+              onClick={toggleLyricsView}
+              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors duration-200 hover:bg-ink/[0.08] hover:text-ink ${
+                lyricsOpen ? 'text-accent' : ''
+              }`}
               {...controlTap}
             >
               <MicIcon className="h-[17px] w-[17px]" />
@@ -547,6 +565,17 @@ export default function PlayerBar() {
                 )}
                 <button
                   type="button"
+                  onClick={() => { setMenuOpen(false); toggleFullscreen() }}
+                  className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors duration-200 hover:bg-ink/10 hover:text-ink ${
+                    fullscreen ? 'text-accent' : 'text-secondary'
+                  }`}
+                >
+                  {fullscreen ? <MinimizeIcon className="h-4 w-4" /> : <MaximizeIcon className="h-4 w-4" />}
+                  <span className="flex-1">{fullscreen ? 'Keluar layar penuh jendela' : 'Layar penuh jendela'}</span>
+                  {fullscreen && <CheckIcon className="h-3.5 w-3.5" />}
+                </button>
+                <button
+                  type="button"
                   onClick={() => { setMenuOpen(false); setPipOpen((value) => !value) }}
                   className={`flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold transition-colors duration-200 hover:bg-ink/10 hover:text-ink ${
                     pipOpen ? 'text-accent' : 'text-secondary'
@@ -573,11 +602,11 @@ export default function PlayerBar() {
             )}
           </div>
 
-          <Tooltip label={fullscreen ? 'Keluar layar penuh' : 'Layar penuh'} side="top">
+          <Tooltip label="Lirik layar penuh" side="top">
             <button
               type="button"
-              aria-label={fullscreen ? 'Keluar layar penuh' : 'Layar penuh'}
-              onClick={toggleFullscreen}
+              aria-label="Lirik layar penuh"
+              onClick={openLyricsFullscreen}
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors duration-200 hover:bg-ink/[0.08] hover:text-ink"
             >
               <MaximizeIcon className="h-[17px] w-[17px]" />

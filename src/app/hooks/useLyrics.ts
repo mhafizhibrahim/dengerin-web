@@ -8,6 +8,7 @@ import {
   writeLyricOffset,
 } from '../lib/lyricOffset'
 import { getProgressTime } from '../player/playbackProgress'
+import { usePlayerStore } from '../store/playerStore'
 
 export function useLyrics(track: Track | null, autoScroll = true) {
   const [lines, setLines] = useState<LyricLine[]>([])
@@ -22,6 +23,8 @@ export function useLyrics(track: Track | null, autoScroll = true) {
   const manualScrollUntilRef = useRef(0)
 
   const trackId = track?.id ?? ''
+  const endedTrackId = usePlayerStore((state) => state.endedTrackId)
+  const ended = Boolean(trackId && endedTrackId === trackId)
 
   useEffect(() => {
     const next = readLyricOffset(trackId)
@@ -69,7 +72,7 @@ export function useLyrics(track: Track | null, autoScroll = true) {
   }, [track?.id])
 
   useEffect(() => {
-    if (!hasTiming || !lines.length) return
+    if (!hasTiming || !lines.length || ended) return
     let frame = 0
     const tick = () => {
       const current = getProgressTime() + offsetMs / 1000
@@ -83,7 +86,12 @@ export function useLyrics(track: Track | null, autoScroll = true) {
     }
     frame = window.requestAnimationFrame(tick)
     return () => window.cancelAnimationFrame(frame)
-  }, [lines, offsetMs, hasTiming])
+  }, [lines, offsetMs, hasTiming, ended])
+
+  useEffect(() => {
+    if (!ended || !lines.length) return
+    setActive(lines.length - 1)
+  }, [ended, lines])
 
   useEffect(() => {
     const container = containerRef.current

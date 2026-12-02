@@ -36,7 +36,7 @@ import {
   VerifiedIcon,
 } from './AppIcons'
 import { Cover, Equalizer, IconAction } from './Media'
-import LyricOffsetControl from './LyricOffsetControl'
+import LyricOffsetControl, { offsetSubtitle } from './LyricOffsetControl'
 import MeshBackdrop from './MeshBackdrop'
 import Tooltip from './Tooltip'
 import TrackMenu from './TrackMenu'
@@ -472,24 +472,24 @@ function LyricsCard({ track, children }: { track: Track | null; children?: React
       className="relative mt-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl p-5 shadow-[0_16px_40px_rgba(0,0,0,0.35)] transition-colors duration-700"
       style={{ background: `linear-gradient(155deg, ${tint} 0%, rgba(18,18,18,0.94) 100%)` }}
     >
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-        <div className="min-w-0">
-          <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/60">Lirik</p>
-          <p className="mt-0.5 truncate text-[11px] text-white/70">
-            {hasTiming ? 'Tersinkron otomatis' : 'Tanpa penanda waktu'}
-          </p>
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1">
+      <div className="flex shrink-0 flex-col gap-2">
+        <div className="flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/60">Lirik</p>
+            <p className="mt-0.5 truncate text-[11px] text-white/70">
+              {offsetSubtitle(hasTiming, offset)}
+            </p>
+          </div>
           <button
             type="button"
             aria-label="Lirik layar penuh"
-            onClick={() => navigate('/app/lyrics')}
-            className="flex h-7 w-7 items-center justify-center rounded-full text-white/70 transition-colors duration-200 hover:bg-white/10 hover:text-white"
+            onClick={() => navigate('/app/lyrics/layar-penuh')}
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white/70 transition-colors duration-200 hover:bg-white/10 hover:text-white"
           >
             <MaximizeIcon className="h-3.5 w-3.5" />
           </button>
-          <LyricOffsetControl offset={offset} setOffset={setOffset} compact onDark />
         </div>
+        <LyricOffsetControl offset={offset} setOffset={setOffset} compact />
       </div>
 
       <div
@@ -900,7 +900,7 @@ export default function RightPanel({ overlay = false }: { overlay?: boolean }) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => { navigate('/app/lyrics'); setMoreOpen(false) }}
+                  onClick={() => { navigate('/app/lyrics/layar-penuh'); setMoreOpen(false) }}
                   className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-secondary hover:bg-ink/10 hover:text-ink"
                 >
                   <MicIcon className="h-4 w-4" /> Lirik layar penuh

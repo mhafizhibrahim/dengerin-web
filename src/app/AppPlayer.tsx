@@ -34,6 +34,7 @@ import CategoryPage from './pages/CategoryPage'
 import CollectionPage from './pages/CollectionPage'
 import HomePage from './pages/HomePage'
 import LyricsPage from './pages/LyricsPage'
+import LyricsFullscreenPage from './pages/LyricsFullscreenPage'
 import SearchPage from './pages/SearchPage'
 import SettingsPage from './pages/SettingsPage'
 import YtmPlaylistPage from './pages/YtmPlaylistPage'
@@ -56,6 +57,7 @@ export default function AppPlayer() {
   const [statsOpen, setStatsOpen] = useState(false)
   const layout = useDesktopLayout()
   useDesktopShortcuts()
+  const lyricsView = location.pathname.startsWith('/app/lyrics')
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -85,7 +87,7 @@ export default function AppPlayer() {
 
   useEffect(() => {
     const openLyrics = () => {
-      if (location.pathname !== '/app/lyrics') navigate('/app/lyrics')
+      if (!location.pathname.startsWith('/app/lyrics')) navigate('/app/lyrics')
     }
     window.addEventListener('soniv:open-lyrics', openLyrics)
     return () => window.removeEventListener('soniv:open-lyrics', openLyrics)
@@ -171,7 +173,9 @@ export default function AppPlayer() {
           <Sidebar compact={layout.compactSidebar} />
 
           <main
-            className={`soniv-scroll relative min-w-0 flex-1 overflow-y-auto rounded-lg ${
+            className={`relative min-w-0 flex-1 rounded-lg ${
+              lyricsView ? 'overflow-hidden' : 'soniv-scroll overflow-y-auto'
+            } ${
               theme === 'frosted' ? 'bg-canvas/60 backdrop-blur-xl' : 'bg-canvas'
             }`}
           >
@@ -180,7 +184,7 @@ export default function AppPlayer() {
               className="pointer-events-none absolute inset-x-0 top-0 h-72 opacity-25 transition-colors duration-700"
               style={{ background: `linear-gradient(180deg, ${gradient} 0%, rgba(18,18,18,0) 100%)` }}
             />
-            <div className="relative min-h-full">
+            <div className={lyricsView ? 'relative h-full min-h-0' : 'relative min-h-full'}>
               <AnimatePresence mode="wait" initial={false}>
                 <motion.div
                   key={location.pathname}
@@ -188,13 +192,14 @@ export default function AppPlayer() {
                   initial="initial"
                   animate="animate"
                   exit="exit"
-                  className="relative"
+                  className={lyricsView ? 'relative h-full min-h-0' : 'relative'}
                 >
                   <Routes location={location}>
                     <Route index element={<HomePage />} />
                     <Route path="search" element={<SearchPage />} />
                     <Route path="category/:id" element={<CategoryPage />} />
                     <Route path="lyrics" element={<LyricsPage />} />
+                    <Route path="lyrics/layar-penuh" element={<LyricsFullscreenPage />} />
                     <Route path="liked" element={<CollectionPage variant="liked" />} />
                     <Route path="playlist/:id" element={<CollectionPage />} />
                     <Route path="ytm-playlist/:id" element={<YtmPlaylistPage />} />

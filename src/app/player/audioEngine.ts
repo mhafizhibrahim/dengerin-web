@@ -341,6 +341,7 @@ class AudioEngine {
       // Lagu lama mencapai akhir lebih dulu saat crossfade masih berjalan.
       if (this.transition?.from === element) return
       const state = usePlayerStore.getState()
+      state.markTrackEnded()
       if (state.sleepTimerMode === 'end_of_track') {
         state.setPlaying(false)
         state.clearSleepTimer()

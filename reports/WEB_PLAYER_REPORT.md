@@ -2,11 +2,11 @@
 
 Tanggal: 2 Desember 2026
 
-Versi: **Revisi 42** — Panel Info Lagu tanpa scroll dan scroller lirik terisolasi pada pemutar split.
+Versi: **Revisi 43** — Mode lirik biasa dan layar penuh terpisah, panel info adaptif terkunci, scroller lirik terisolasi dengan masking, dan badge offset status.
 
 Lingkup: modul `/app/*`, rute `/connect`, API impor/resolve/stream/connect-session/img, backend lokal Node + Tauri v2, aset merek, dokumentasi open-source, dan artefak rilis Windows.
 
-Catatan: §1–§14 adalah riwayat Revisi 1–10. §15–§17 adalah catatan Revisi 11 dan perbaikan HTTP 500; §18 adalah catatan Revisi 12. **§19 adalah catatan Revisi 13 dan menggantikan bagian lama yang bertentangan, terutama lokasi `server/musicApi.ts`, TTL 10 menit, potongan lanjutan 512 KB, dan `UniversalCache(false)`.** Riwayat Revisi 14–34 tetap dipertahankan. **§35 mencatat rebranding `soniv`, single-instance, MediaSession, cek pembaruan desktop, Discord RPC, dan dokumentasi MIT. §36 mencatat peningkatan Discord Rich Presence ke mode `Listening` dengan cover, progress bar, tombol unduh, dan Application ID bawaan.** Referensi `Dengerin`/`X-Dengerin-Token` di §1–§34 bersifat historis; kode aktif memakai `soniv`/`X-Soniv-Token`, kecuali konfigurasi APK Android lama di `src/config/release.ts` dan `src/hooks/useRelease.ts` yang sengaja tidak diubah. **§37–§41 mencatat Revisi 37–41, dan §42 adalah catatan terbaru: panel Info Lagu tanpa scroll serta scroller lirik tunggal yang menjaga baris akhir tetap terlihat.**
+Catatan: §1–§14 adalah riwayat Revisi 1–10. §15–§17 adalah catatan Revisi 11 dan perbaikan HTTP 500; §18 adalah catatan Revisi 12. **§19 adalah catatan Revisi 13 dan menggantikan bagian lama yang bertentangan, terutama lokasi `server/musicApi.ts`, TTL 10 menit, potongan lanjutan 512 KB, dan `UniversalCache(false)`.** Riwayat Revisi 14–34 tetap dipertahankan. **§35 mencatat rebranding `soniv`, single-instance, MediaSession, cek pembaruan desktop, Discord RPC, dan dokumentasi MIT. §36 mencatat peningkatan Discord Rich Presence ke mode `Listening` dengan cover, progress bar, tombol unduh, dan Application ID bawaan.** Referensi `Dengerin`/`X-Dengerin-Token` di §1–§34 bersifat historis; kode aktif memakai `soniv`/`X-Soniv-Token`, kecuali konfigurasi APK Android lama di `src/config/release.ts` dan `src/hooks/useRelease.ts` yang sengaja tidak diubah. **§37–§41 mencatat Revisi 37–41, dan §42 adalah catatan panel Info Lagu tanpa scroll serta scroller lirik tunggal yang menjaga baris akhir tetap terlihat. §43 menggantikan catatan mask di §42: mask gradien dikembalikan bersama padding baca 18vh/38vh, sekaligus memisahkan mode lirik biasa dari layar penuh dan membedakan badge offset dari tombol penggeser.**
 
 ---
 
@@ -3842,3 +3842,86 @@ Catatan build: proses `soniv.exe` PID 7436 dan `node-x86_64-pc-windows-msvc.exe`
 - Panel Info Lagu selalu pas dengan tinggi jendela pada berbagai ukuran, tanpa memotong kontrol bawah.
 - Lirik tetap dapat dibaca sampai baris terakhir, baik saat lagu berjalan maupun setelah mencapai akhir durasi.
 - Zero-copy audio path, P0 sidecar Node/`backend.log`, P1 keamanan LAN (`X-Soniv-Token`), Floating Lyrics, Discord RPC, dan fitur lain tidak berubah.
+
+## 43. Revisi 43 - Mode lirik biasa vs layar penuh, panel info adaptif, dan badge offset terpisah (2 Desember 2026)
+
+### 43.1 Ringkasan eksekutif
+
+Revisi 43 memisahkan dua pengalaman lirik yang sebelumnya tercampur. Tombol mic di `PlayerBar` kini membuka mode lirik biasa di dalam area konten utama, sehingga Sidebar, TopBar, dan PlayerBar tetap terlihat dan dapat dipakai. Mode layar penuh dibuka dari tombol `[ ]` di `PlayerBar kanan`, tombol perluas di header lirik, panel kanan, atau pencarian cepat. Panel Info Lagu memakai ukuran sampul adaptif dan tidak lagi memiliki scroller sendiri. Hanya daftar baris lirik yang bergulir, dengan mask gradien halus dan jaminan baris terakhir tetap terlihat saat lagu selesai. Badge nilai offset juga dipisahkan dari kapsul empat tombol penggeser.
+
+### 43.2 Pemisahan mode lirik biasa dan layar penuh
+
+- `src/app/components/LyricsSplitView.tsx` **(baru)**: satu implementasi layout dengan prop `variant: 'embedded' | 'fullscreen'`, sehingga struktur panel info, header lirik, dan scroller tidak diduplikasi.
+- `/app/lyrics` sekarang merender `LyricsSplitView` varian `embedded` melalui `src/app/pages/LyricsPage.tsx`. Route ini tetap berada di dalam shell `AppPlayer`, jadi Sidebar kiri, TopBar atas, dan PlayerBar bawah tetap tampil.
+- `/app/lyrics/layar-penuh` merender `src/app/pages/LyricsFullscreenPage.tsx` yang memakai `FullScreenPlayer`. `FullScreenPlayer` merender varian `fullscreen` lewat `createPortal` ke `document.body` agar tidak terkurung ancestor ber-transform (`pageVariants`) atau kontainer scroll halaman.
+- Varian `fullscreen` memakai `fixed inset-0 z-40 flex h-screen flex-col overflow-hidden bg-canvas`, menyertakan `DesktopTitleBar` 32px agar kontrol jendela desktop tetap dapat dipakai, lalu menampilkan tombol `Minimize2` untuk kembali ke mode biasa dan `X` untuk menutup lirik.
+- Varian `embedded` memakai pembungkus `relative flex h-full min-h-0 flex-col overflow-hidden` dan header dengan tombol `Maximize2` serta `X`.
+- `src/app/AppPlayer.tsx`: route lirik memakai `main` dengan `overflow-hidden` (bukan `overflow-y-auto`), rantai tinggi `h-full min-h-0` diteruskan ke halaman, dan rute `lyrics/layar-penuh` ditambahkan. Listener `soniv:open-lyrics` tidak lagi menarik pengguna keluar dari layar penuh.
+- `src/app/components/PlayerBar.tsx`: tombol mic menjadi toggle mode lirik biasa (klik ulang menutup), sedangkan tombol `[ ]` membuka mode layar penuh. Native fullscreen jendela dipindahkan ke menu `Opsi pemutar` agar tidak bertabrakan dengan mode lirik.
+- `src/app/components/RightPanel.tsx` dan `src/app/components/QuickSearchModal.tsx`: tautan mode layar penuh diarahkan ke `/app/lyrics/layar-penuh`.
+
+### 43.3 Panel Info Lagu terkunci dan adaptif
+
+- Kolom info varian layar penuh memakai `flex h-full min-h-0 flex-col justify-between gap-3 overflow-hidden`; tidak ada `overflow-y-auto`.
+- Sampul varian layar penuh memakai `w-[clamp(140px,29vh,275px)] h-[clamp(140px,29vh,275px)] aspect-square shrink-0`. Varian biasa memakai `w-[clamp(120px,24vh,230px)] h-[clamp(120px,24vh,230px)] aspect-square shrink-0`.
+- Varian biasa hanya menampilkan sampul, judul, artis, tombol Sukai, dan chip kualitas audio. Progress, shuffle, prev, play/pause, next, repeat, dan volume tidak diduplikasi karena `PlayerBar` sudah menyediakannya.
+- Pada lebar di bawah `lg`, kolom info varian biasa berubah menjadi baris horizontal ringkas (sampul di kiri, teks dan chip di kanan), lalu lirik mengisi sisa tinggi. Pada `lg` ke atas, info dan lirik kembali menjadi dua kolom.
+- Semua kontrol pada varian layar penuh memakai `shrink-0`; area sampul memakai `flex min-h-0 flex-1` agar tinggi jendela yang berubah tidak memotong tombol pause.
+
+### 43.4 Scroller lirik tunggal, masking, dan akhir lagu
+
+- Kolom lirik memakai `flex h-full min-h-0 flex-col overflow-hidden`. Header `LIRIK`, subjudul sinkronisasi, tombol perluas, dan kontrol offset memakai `shrink-0`.
+- Hanya daftar baris memakai `flex-1 min-h-0 overflow-y-auto overscroll-contain` dengan padding baca `pt-[18vh] pb-[38vh]`.
+- Padding horizontal memakai `px-6 -mx-6` pada layar penuh dan `px-4 -mx-4` pada mode biasa agar pendaran baris aktif dan skala teks tidak terpotong garis vertikal.
+- Mask gradien dikembalikan dengan `mask-image` dan `-webkit-mask-image`: `linear-gradient(to bottom, transparent 0%, black 14%, black 86%, transparent 100%)`. Ini menggantikan catatan §42 yang menghapus mask; dengan padding bawah `38vh`, baris terakhir berhenti di sekitar 62% tinggi area baca, di atas zona pudar 86%, sehingga tetap jelas.
+- `src/app/hooks/useLyrics.ts`: auto-scroll tetap memakai `container.scrollTo({ top: lineOffsetTop - container.clientHeight / 2 + lineHeight / 2, behavior })`, bukan `scrollIntoView`. Interaksi manual menahan auto-scroll selama 3,5 detik.
+- `src/app/store/playerStore.ts`: state tambahan `endedTrackId` diisi melalui aksi `markTrackEnded`. `src/app/player/audioEngine.ts` memanggil aksi itu pada event `ended` tanpa menyentuh `streamLocal()`, `Range`, sidecar, atau token LAN. Flag dibersihkan saat lagu diganti, diputar ulang, atau di-seek.
+- `useLyrics` mem-pin baris aktif ke baris terakhir saat `endedTrackId` cocok dengan lagu aktif, termasuk lirik tanpa penanda waktu. Panel lirik tetap terbuka setelah lagu selesai dan baris terakhir otomatis berada di area baca.
+- Scroller lirik diberi `tabIndex={0}`, `role="region"`, serta dukungan `Home`, `End`, `PageUp`, dan `PageDown`.
+
+### 43.5 Badge offset terpisah dari tombol penggeser
+
+- `src/app/components/LyricOffsetControl.tsx` sekarang merender dua elemen berbeda:
+  - Badge nilai: saat `0.0s` memakai `bg-white/[0.04] text-white/45`; saat ada pergeseran memakai `bg-accent/15 text-accent` dengan teks `Offset +0.5s` / `Offset -0.2s` dan ikon `↺`. Badge aktif dapat diklik untuk reset ke `0.0s` dengan tooltip `Klik untuk reset offset ke 0.0s`.
+  - Kapsul tombol: `−0.5s`, `−0.1s`, `+0.1s`, dan `+0.5s` dibungkus satu wadah `bg-white/[0.06] p-1 rounded-full` dengan gaya tombol sekunder.
+- Subjudul header lirik memakai `offsetSubtitle`: `Tersinkron otomatis` saat nol dan `Tersinkron • Offset +0.5s` saat bergeser. Subjudul yang sama dipakai panel kanan agar konsisten.
+- Warna badge memakai token aksen `accent` (`#24D065`) sesuai `DESIGN_RULES.md`; nilai `#25F16B` tetap dipakai palet sampul sebagai warna pendaran, bukan sebagai token antarmuka baru.
+- Header `LyricsCard` di `RightPanel` disusun dua baris (judul/subjudul lalu kontrol offset) agar badge dan empat tombol tetap muat pada panel selebar 320–350px.
+- `RightPanel` tetap memakai struktur §42: `ArtistCard`, `CreditsCard`, dan `NextQueueCard` berada di bawah daftar lirik dalam scroller yang sama. Scroller panel kanan sengaja tidak diberi mask agar kartu informasi di bawahnya tidak ikut memudar; pin baris akhir tetap berlaku melalui `endedTrackId`.
+
+### 43.6 Verifikasi
+
+```text
+npm run build
+588 modules transformed.
+0 error TypeScript, 0 warning Vite.
+
+cargo check (src-tauri)
+Finished `dev` profile [unoptimized + debuginfo] target(s).
+
+Pemeriksaan statis:
+- 0 properti border di src/.
+- 0 istilah terlarang (premium, upgrade, subscription, berlangganan, pro plan) di src/.
+- 0 overflow-y-auto pada panel Info Lagu.
+- 0 scrollIntoView pada komponen lirik.
+```
+
+Artefak rilis setelah `npm run tauri:build`:
+
+| Berkas | Ukuran |
+| --- | --- |
+| `release/soniv.exe` | 11.975.168 byte |
+| `release/soniv-setup.exe` | 32.875.488 byte |
+| `release/node.exe` | 100.097.864 byte |
+| `release/node-x86_64-pc-windows-msvc.exe` | 100.097.864 byte |
+
+Catatan build: proses `soniv.exe` PID 12932 dan `node-x86_64-pc-windows-msvc.exe` PID 11520 dari folder `release/` dihentikan sebelum `npm run tauri:build`, sehingga penyaluran artefak selesai tanpa `EBUSY`.
+
+### 43.7 Dampak
+
+- Mode lirik biasa tidak lagi menutupi navigasi; pengguna dapat berpindah halaman sambil membaca lirik.
+- Mode layar penuh tetap menutupi seluruh jendela dengan kontrol perkecil dan tutup yang jelas, serta kontrol jendela desktop tetap tersedia.
+- Panel Info Lagu tidak pernah ikut tergeser dan tombol pause tidak terpotong pada ukuran jendela minimum.
+- Hanya daftar lirik yang bergulir; mask membuat transisi atas/bawah halus tanpa menyembunyikan baris terakhir.
+- Badge offset aktif mudah dibedakan dari tombol penggeser dan dapat direset langsung.
+- Zero-copy audio path, P0 sidecar Node/`backend.log`, P1 keamanan LAN (`X-Soniv-Token`), Floating Lyrics, Discord RPC, dan tautan APK Android lama tidak berubah.

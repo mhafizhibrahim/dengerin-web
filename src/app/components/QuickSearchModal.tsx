@@ -137,7 +137,7 @@ export default function QuickSearchModal({ open, onClose }: { open: boolean; onC
         title: 'Mode Layar Penuh',
         subtitle: 'Split player dengan lirik tersinkron',
         icon: <MaximizeIcon className="h-4 w-4" />,
-        run: closeAnd(() => navigate('/app/lyrics')),
+        run: closeAnd(() => navigate('/app/lyrics/layar-penuh')),
       },
     ]
     if (isDesktopApp) {

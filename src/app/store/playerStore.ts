@@ -92,11 +92,14 @@ interface PlayerState {
   contextName: string
   contextPath: string
   resumePending: boolean
+  /** ID lagu yang baru mencapai akhir dan belum diganti; dipakai lirik. */
+  endedTrackId: string | null
 
   playTrack: (track: Track, context?: Track[], playbackContext?: PlaybackContext) => void
   playQueue: (tracks: Track[], index?: number, playbackContext?: PlaybackContext) => void
   togglePlay: () => void
   setPlaying: (value: boolean) => void
+  markTrackEnded: () => void
   next: (auto?: boolean) => void
   previous: () => void
   seek: (seconds: number) => void
@@ -360,6 +363,7 @@ export const usePlayerStore = create<PlayerState>()(
       contextName: '',
       contextPath: '',
       resumePending: false,
+      endedTrackId: null,
 
       playTrack: (track, context, playbackContext) => {
         const source = capTracks(context?.length ? context : [track])
@@ -381,6 +385,7 @@ export const usePlayerStore = create<PlayerState>()(
           duration: queue[index]?.duration ?? track.duration ?? 0,
           contextName: playbackContext?.name ?? state.contextName,
           contextPath: playbackContext?.path ?? state.contextPath,
+          endedTrackId: null,
         }))
       },
 
@@ -403,11 +408,21 @@ export const usePlayerStore = create<PlayerState>()(
           duration: capped[safeIndex]?.duration ?? 0,
           contextName: playbackContext?.name ?? state.contextName,
           contextPath: playbackContext?.path ?? state.contextPath,
+          endedTrackId: null,
         }))
       },
 
-      togglePlay: () => set((state) => ({ isPlaying: !state.isPlaying })),
-      setPlaying: (value) => set({ isPlaying: value }),
+      togglePlay: () => set((state) => ({
+        isPlaying: !state.isPlaying,
+        endedTrackId: !state.isPlaying ? null : state.endedTrackId,
+      })),
+      setPlaying: (value) => set((state) => ({
+        isPlaying: value,
+        endedTrackId: value ? null : state.endedTrackId,
+      })),
+      markTrackEnded: () => set((state) => ({
+        endedTrackId: state.queue[state.index]?.id ?? null,
+      })),
 
       next: (auto = false) => {
         const state = get()
@@ -421,6 +436,7 @@ export const usePlayerStore = create<PlayerState>()(
             seekToken: current.seekToken + 1,
             isPlaying: true,
             isLoading: true,
+            endedTrackId: null,
           }))
           return
         }
@@ -429,7 +445,14 @@ export const usePlayerStore = create<PlayerState>()(
           if (state.repeat === 'all') {
             get().playQueue(state.queue, 0)
           } else {
-            set({ isPlaying: false, currentTime: 0, resumeTime: 0, resumePending: false, bufferedRatio: 0 })
+            set((current) => ({
+              isPlaying: false,
+              currentTime: 0,
+              resumeTime: 0,
+              resumePending: false,
+              bufferedRatio: 0,
+              endedTrackId: current.queue[current.index]?.id ?? null,
+            }))
           }
           return
         }
@@ -457,6 +480,7 @@ export const usePlayerStore = create<PlayerState>()(
           currentTime,
           resumeTime: currentTime,
           seekToken: state.seekToken + 1,
+          endedTrackId: null,
         }
       }),
       setCurrentTime: (seconds) => set({ currentTime: clampTime(seconds) }),
@@ -617,6 +641,7 @@ export const usePlayerStore = create<PlayerState>()(
           resumePending: false,
           bufferedRatio: 0,
           isLoading: false,
+          endedTrackId: null,
         }
       }),
 
