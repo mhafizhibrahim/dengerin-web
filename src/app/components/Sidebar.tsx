@@ -14,7 +14,6 @@ import {
   CloseIcon,
   HeartIcon,
   ImportIcon,
-  MaximizeIcon,
   MoreIcon,
   PencilIcon,
   SearchIcon,
@@ -24,7 +23,7 @@ import {
   UserIcon,
 } from './AppIcons'
 import { openTrackContextMenu } from './ContextMenu'
-import { Cover } from './Media'
+import { Cover, PlaylistArtwork } from './Media'
 import Tooltip from './Tooltip'
 
 type Filter = 'playlist' | 'liked' | 'artist'
@@ -119,7 +118,7 @@ function PlaylistRow({ playlist }: { playlist: LocalPlaylist }) {
           to={playlistTarget(playlist)}
           className="flex min-w-0 flex-1 items-center gap-3 p-2"
         >
-          <Cover src={playlist.coverUrl || playlist.tracks[0]?.thumbnail} alt="" className="h-10 w-10 rounded-md" logoClassName="h-4 w-4" />
+          <PlaylistArtwork playlist={playlist} className="h-10 w-10 rounded-md" logoClassName="h-4 w-4" />
           <span className="min-w-0">
             {editing ? (
               <input
@@ -205,7 +204,7 @@ function PlaylistRow({ playlist }: { playlist: LocalPlaylist }) {
   )
 }
 
-export default function Sidebar({ compact = false }: { compact?: boolean }) {
+export default function Sidebar({ compact = false, width = 240 }: { compact?: boolean; width?: number }) {
   const navigate = useNavigate()
   const storedCollapsed = usePlayerStore((state) => state.sidebarCollapsed)
   const collapsed = compact || storedCollapsed
@@ -225,7 +224,6 @@ export default function Sidebar({ compact = false }: { compact?: boolean }) {
   const [importError, setImportError] = useState('')
   const [query, setQuery] = useState('')
   const [sortBy, setSortBy] = useState<'terbaru' | 'nama'>('terbaru')
-  const [wide, setWide] = useState(false)
 
   // Kartu deteksi tautan di TopBar memakai alur impor yang sama dengan tombol ini.
   useEffect(() => {
@@ -363,7 +361,7 @@ export default function Sidebar({ compact = false }: { compact?: boolean }) {
 
   return (
     <>
-      <aside className={`flex shrink-0 flex-col rounded-lg bg-canvas ${wide ? 'w-[380px] xl:w-[420px]' : 'w-[280px] xl:w-[320px]'}`}>
+      <aside className="flex shrink-0 flex-col overflow-hidden rounded-lg bg-canvas" style={{ width }}>
         <header className="flex h-16 shrink-0 items-center gap-2 px-4">
           <Tooltip label="Buat playlist" side="bottom">
             <button
@@ -376,16 +374,6 @@ export default function Sidebar({ compact = false }: { compact?: boolean }) {
             </button>
           </Tooltip>
           <h2 className="min-w-0 flex-1 truncate text-sm font-extrabold tracking-[-0.02em]">Koleksi Kamu</h2>
-          <Tooltip label={wide ? 'Kecilkan koleksi' : 'Perbesar koleksi'} side="bottom">
-            <button
-              type="button"
-              aria-label={wide ? 'Kecilkan koleksi' : 'Perbesar koleksi'}
-              onClick={() => setWide((value) => !value)}
-              className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:bg-ink/[0.08] hover:text-ink"
-            >
-              <MaximizeIcon className="h-4 w-4" />
-            </button>
-          </Tooltip>
           <Tooltip label="Ciutkan koleksi" side="bottom">
             <button
               type="button"

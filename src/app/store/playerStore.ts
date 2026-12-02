@@ -262,7 +262,7 @@ function normalizeSleep(modeValue: unknown, endValue: unknown): { mode: SleepTim
 function normalizeAudioSettings(state: Partial<PlayerState>): Partial<PlayerState> {
   const sleep = normalizeSleep(state.sleepTimerMode, state.sleepTimerEndAt)
   return {
-    discordRpcEnabled: typeof state.discordRpcEnabled === 'boolean' ? state.discordRpcEnabled : false,
+    discordRpcEnabled: typeof state.discordRpcEnabled === 'boolean' ? state.discordRpcEnabled : true,
     crossfadeEnabled: typeof state.crossfadeEnabled === 'boolean' ? state.crossfadeEnabled : false,
     crossfadeSeconds: Number.isFinite(state.crossfadeSeconds)
       ? Math.max(0, Math.min(12, Math.round(state.crossfadeSeconds as number)))
@@ -335,7 +335,7 @@ export const usePlayerStore = create<PlayerState>()(
       repeat: 'off',
       quality: 'standard',
       preResolve: true,
-      discordRpcEnabled: false,
+      discordRpcEnabled: true,
       crossfadeEnabled: false,
       crossfadeSeconds: 0,
       eqEnabled: false,
@@ -801,6 +801,7 @@ export const usePlayerStore = create<PlayerState>()(
         repeat: state.repeat,
         quality: state.quality,
         preResolve: state.preResolve,
+        discordRpcEnabled: state.discordRpcEnabled,
         crossfadeEnabled: state.crossfadeEnabled,
         crossfadeSeconds: state.crossfadeSeconds,
         eqEnabled: state.eqEnabled,

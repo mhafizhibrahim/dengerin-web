@@ -233,14 +233,14 @@ function SongInfoPanel({ variant }: { variant: LyricsViewVariant }) {
 
   if (variant === 'embedded') {
     return (
-      <section className="mx-auto flex w-full max-w-[460px] items-center gap-3.5 overflow-hidden px-1 sm:gap-4 lg:h-full lg:max-w-[440px] lg:flex-col lg:justify-between lg:gap-3 lg:px-2 lg:py-2">
+      <section className="mx-auto flex w-full max-w-[460px] items-center gap-3.5 overflow-hidden px-1 sm:gap-4 lg:h-full lg:max-w-[440px] lg:flex-col lg:justify-center lg:gap-4 lg:px-2 lg:py-2">
         <CoverBlock variant="embedded" />
         <div className="min-w-0 flex-1 text-left lg:w-full lg:flex-none lg:text-center">
           <h1 className="truncate text-lg font-extrabold tracking-[-0.035em] text-ink sm:text-xl lg:text-2xl">
             {track?.title || 'Pilih lagu untuk mulai mendengar'}
           </h1>
           <p className="mt-0.5 truncate text-xs text-secondary sm:text-sm">{track?.artist || 'soniv'}</p>
-          <div className="mt-2.5 flex flex-wrap items-center gap-1.5 lg:justify-center">
+          <div className="mt-3 flex flex-wrap items-center gap-1.5 lg:justify-center">
             <LikeControl compact />
             <QualityChip compact />
           </div>
@@ -250,64 +250,63 @@ function SongInfoPanel({ variant }: { variant: LyricsViewVariant }) {
   }
 
   return (
-    <section className="mx-auto flex h-full min-h-0 w-full max-w-[480px] flex-col justify-between gap-3 overflow-hidden px-2 py-1 sm:px-4">
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3">
+    <section className="mx-auto flex h-full min-h-0 w-full max-w-[480px] flex-col items-center justify-center gap-5 overflow-hidden px-2 py-1 sm:px-4">
+      <div className="flex w-full shrink-0 flex-col items-center gap-4">
         <CoverBlock variant="fullscreen" />
         <div className="w-full shrink-0 text-center">
           <h1 className="truncate text-2xl font-extrabold tracking-[-0.04em] text-ink sm:text-3xl">
             {track?.title || 'Pilih lagu untuk mulai mendengar'}
           </h1>
           <p className="mt-1 truncate text-sm text-secondary">{track?.artist || 'soniv'}</p>
-          <div className="mt-2 flex items-center justify-center">
+          <div className="mt-3 flex flex-wrap items-center justify-center gap-1.5">
+            <LikeControl />
             <QualityChip />
           </div>
         </div>
       </div>
 
-      <PlayerProgress />
-
-      <div className="flex w-full shrink-0 items-center justify-center gap-2.5">
-        <RoundControl label={shuffle ? 'Matikan urutan acak' : 'Aktifkan urutan acak'} onClick={toggleShuffle} active={shuffle}>
-          <ShuffleIcon className="h-[18px] w-[18px]" />
-        </RoundControl>
-        <RoundControl label="Lagu sebelumnya" onClick={previous}>
-          <PrevIcon className="h-5 w-5" />
-        </RoundControl>
-        <RoundControl label={isPlaying ? 'Jeda' : 'Putar'} onClick={togglePlay} large>
-          {isLoading ? (
-            <SpinnerIcon className="h-6 w-6 animate-spin" />
-          ) : isPlaying ? (
-            <PauseIcon className="h-6 w-6" />
-          ) : (
-            <PlayIcon className="h-6 w-6 translate-x-[1px]" />
-          )}
-        </RoundControl>
-        <RoundControl label="Lagu berikutnya" onClick={() => next()}>
-          <NextIcon className="h-5 w-5" />
-        </RoundControl>
-        <RoundControl
-          label={`Ulangi: ${repeat === 'off' ? 'mati' : repeat === 'all' ? 'semua' : 'satu lagu'}`}
-          onClick={cycleRepeat}
-          active={repeat !== 'off'}
-        >
-          {repeat === 'one' ? <RepeatOneIcon className="h-[18px] w-[18px]" /> : <RepeatIcon className="h-[18px] w-[18px]" />}
-        </RoundControl>
+      <div className="flex w-full shrink-0 flex-col items-center gap-1.5">
+        <PlayerProgress />
+        <div className="flex w-full items-center justify-center gap-2.5">
+          <RoundControl label={shuffle ? 'Matikan urutan acak' : 'Aktifkan urutan acak'} onClick={toggleShuffle} active={shuffle}>
+            <ShuffleIcon className="h-[18px] w-[18px]" />
+          </RoundControl>
+          <RoundControl label="Lagu sebelumnya" onClick={previous}>
+            <PrevIcon className="h-5 w-5" />
+          </RoundControl>
+          <RoundControl label={isPlaying ? 'Jeda' : 'Putar'} onClick={togglePlay} large>
+            {isLoading ? (
+              <SpinnerIcon className="h-6 w-6 animate-spin" />
+            ) : isPlaying ? (
+              <PauseIcon className="h-6 w-6" />
+            ) : (
+              <PlayIcon className="h-6 w-6 translate-x-[1px]" />
+            )}
+          </RoundControl>
+          <RoundControl label="Lagu berikutnya" onClick={() => next()}>
+            <NextIcon className="h-5 w-5" />
+          </RoundControl>
+          <RoundControl
+            label={`Ulangi: ${repeat === 'off' ? 'mati' : repeat === 'all' ? 'semua' : 'satu lagu'}`}
+            onClick={cycleRepeat}
+            active={repeat !== 'off'}
+          >
+            {repeat === 'one' ? <RepeatOneIcon className="h-[18px] w-[18px]" /> : <RepeatIcon className="h-[18px] w-[18px]" />}
+          </RoundControl>
+        </div>
       </div>
 
-      <div className="flex w-full shrink-0 flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1.5">
-          <LikeControl />
-          {isDesktopApp && (
-            <button
-              type="button"
-              aria-label="Alihkan Floating Lyrics"
-              onClick={() => { void toggleLyricsOverlay().catch(() => {}) }}
-              className="flex h-9 w-9 items-center justify-center rounded-full bg-ink/[0.06] text-secondary transition-colors duration-200 hover:bg-ink/[0.12] hover:text-ink"
-            >
-              <LyricsIcon className="h-4 w-4" />
-            </button>
-          )}
-        </div>
+      <div className="flex w-full shrink-0 flex-wrap items-center justify-center gap-2">
+        {isDesktopApp && (
+          <button
+            type="button"
+            aria-label="Alihkan Floating Lyrics"
+            onClick={() => { void toggleLyricsOverlay().catch(() => {}) }}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-ink/[0.06] text-secondary transition-colors duration-200 hover:bg-ink/[0.12] hover:text-ink"
+          >
+            <LyricsIcon className="h-4 w-4" />
+          </button>
+        )}
         <VolumeControl />
       </div>
     </section>
@@ -325,7 +324,7 @@ function LyricsPanel({
 }) {
   const track = usePlayerStore(selectCurrentTrack)
   const seek = usePlayerStore((state) => state.seek)
-  const { lines, hasTiming, offset, setOffset, active, loading, error, containerRef, activeLineRef } = useLyrics(track)
+  const { lines, hasTiming, offset, setOffset, active, loading, error, containerRef, activeLineRef, autoScrollPaused, resumeAutoScroll } = useLyrics(track)
   const subtitle = offsetSubtitle(hasTiming, offset)
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -346,7 +345,7 @@ function LyricsPanel({
   }
 
   return (
-    <section className="flex h-full min-h-0 w-full flex-col overflow-hidden">
+    <section className="relative flex h-full min-h-0 w-full flex-col overflow-hidden">
       <div className="flex shrink-0 flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="soniv-text-eyebrow text-muted">Lirik</p>
@@ -383,8 +382,8 @@ function LyricsPanel({
         role="region"
         aria-label="Baris lirik"
         onKeyDown={handleKeyDown}
-        className={`soniv-scroll mt-2 min-h-0 flex-1 overflow-y-auto overscroll-contain pb-[38vh] pt-[18vh] ${
-          variant === 'fullscreen' ? '-mx-6 px-6' : '-mx-4 px-4'
+        className={`soniv-scroll mt-2 min-h-0 flex-1 overflow-y-auto overflow-x-visible overscroll-contain pb-[38vh] pt-[18vh] ${
+          variant === 'fullscreen' ? 'px-8' : 'px-6'
         }`}
         style={lyricMaskStyle}
       >
@@ -395,9 +394,7 @@ function LyricsPanel({
         )}
         {!loading && lines.map((line, index) => {
           const isActive = hasTiming && index === active
-          const distance = active >= 0 ? Math.abs(index - active) : 99
           const past = hasTiming && index < active
-          const blur = hasTiming && active >= 0 ? Math.min(2.2, Math.max(0, (distance - 1) * 0.7)) : 0
           return (
             <button
               key={`${line.time}-${index}`}
@@ -405,17 +402,15 @@ function LyricsPanel({
               data-line={index}
               type="button"
               onClick={() => hasTiming && seek(Math.max(0, line.time - offset))}
-              className={`block w-full origin-left rounded-2xl px-2 py-2.5 text-left text-[clamp(1.3rem,2.4vw,2.15rem)] leading-[1.32] tracking-[-0.03em] transition-[color,opacity,transform,filter] duration-300 ease-soft ${
+              className={`block w-full whitespace-pre-wrap break-words rounded-2xl px-2 py-2.5 text-left text-[clamp(1.3rem,2.4vw,2.15rem)] leading-[1.32] tracking-[-0.03em] transition-[color,opacity,transform] duration-300 ease-soft ${
                 isActive
-                  ? 'scale-[1.015] font-extrabold opacity-100'
+                  ? 'scale-[1.015] font-extrabold text-white'
                   : past
-                    ? 'font-bold opacity-45 hover:opacity-80'
-                    : 'font-bold opacity-70 hover:opacity-100'
+                    ? 'font-bold text-white/40 hover:text-white/75'
+                    : 'font-bold text-white/70 hover:text-white'
               }`}
               style={{
-                color: isActive ? 'var(--soniv-accent)' : undefined,
-                textShadow: isActive ? '0 0 30px var(--soniv-glow-1)' : undefined,
-                filter: blur > 0 ? `blur(${blur}px)` : undefined,
+                textShadow: isActive ? '0 0 30px rgba(255,255,255,0.18)' : undefined,
               }}
             >
               {line.text}
@@ -426,6 +421,23 @@ function LyricsPanel({
           <p className="mt-4 text-center text-xs text-muted">Lirik tanpa sinkronisasi waktu</p>
         )}
       </div>
+
+      <AnimatePresence initial={false}>
+        {autoScrollPaused && (
+          <motion.button
+            key="return-to-lyric"
+            type="button"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            onClick={resumeAutoScroll}
+            className="absolute bottom-6 left-1/2 z-20 -translate-x-1/2 bg-white/12 backdrop-blur-md text-white text-xs font-medium px-3.5 py-1.5 rounded-full shadow-lg hover:bg-white/20 transition"
+          >
+            Kembali ke lirik
+          </motion.button>
+        )}
+      </AnimatePresence>
     </section>
   )
 }

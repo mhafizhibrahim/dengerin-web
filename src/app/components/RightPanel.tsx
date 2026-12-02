@@ -8,7 +8,6 @@ import { safeArtworkUrl, squareCropClass } from '../lib/artwork'
 import { openExternalUrl } from '../lib/external'
 import { useLyrics } from '../hooks/useLyrics'
 import { useVirtualRows } from '../hooks/useVirtualRows'
-import { useArtworkColor } from '../lib/color'
 import { useArtworkTheme } from '../utils/artworkTheme'
 import { formatTime, qualityDetails } from '../lib/format'
 import { openSettingsModal } from '../lib/modalEvents'
@@ -462,16 +461,12 @@ function ArtistCard({ track }: { track: Track }) {
 function LyricsCard({ track, children }: { track: Track | null; children?: ReactNode }) {
   const navigate = useNavigate()
   const seek = usePlayerStore((state) => state.seek)
-  const { lines, hasTiming, offset, setOffset, active, loading, error, containerRef, activeLineRef } = useLyrics(track, true)
-  const tint = useArtworkColor(track?.coverUrl || track?.thumbnail, track?.videoId)
+  const { lines, hasTiming, offset, setOffset, active, loading, error, containerRef, activeLineRef, autoScrollPaused, resumeAutoScroll } = useLyrics(track, true)
 
   if (!track) return null
 
   return (
-    <section
-      className="relative mt-3 flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl p-5 shadow-[0_16px_40px_rgba(0,0,0,0.35)] transition-colors duration-700"
-      style={{ background: `linear-gradient(155deg, ${tint} 0%, rgba(18,18,18,0.94) 100%)` }}
-    >
+    <section className="relative mt-3 flex min-h-0 flex-1 flex-col overflow-hidden">
       <div className="flex shrink-0 flex-col gap-2">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
@@ -503,8 +498,6 @@ function LyricsCard({ track, children }: { track: Track | null; children?: React
         )}
         {!loading && lines.map((line, index) => {
           const isActive = hasTiming && index === active
-          const distance = active >= 0 ? Math.abs(index - active) : 99
-          const blur = hasTiming && active >= 0 ? Math.min(2, Math.max(0, (distance - 1) * 0.6)) : 0
           return (
             <button
               key={`${line.time}-${index}`}
@@ -512,16 +505,15 @@ function LyricsCard({ track, children }: { track: Track | null; children?: React
               data-line={index}
               type="button"
               onClick={() => hasTiming && seek(Math.max(0, line.time - offset))}
-              className={`block w-full origin-left rounded-lg px-2 text-left text-[19px] font-bold leading-[1.32] tracking-[-0.02em] transition-[color,opacity,transform,filter] duration-300 ease-soft xl:text-[21px] ${
+              className={`block w-full break-words rounded-lg px-2 text-left text-[19px] font-bold leading-[1.32] tracking-[-0.02em] transition-[color,opacity,transform] duration-300 ease-soft xl:text-[21px] ${
                 isActive
-                  ? 'scale-[1.015] text-white'
+                  ? 'text-white'
                   : hasTiming && index < active
-                    ? 'text-white/45 hover:text-white/80'
-                    : 'text-white/75 hover:text-white'
+                    ? 'text-white/35 hover:text-white/75'
+                    : 'text-white/65 hover:text-white'
               }`}
               style={{
-                textShadow: isActive ? '0 0 24px var(--soniv-glow-1)' : undefined,
-                filter: blur > 0 ? `blur(${blur}px)` : undefined,
+                textShadow: isActive ? '0 0 24px rgba(255,255,255,0.18)' : undefined,
               }}
             >
               {line.text}
@@ -533,6 +525,23 @@ function LyricsCard({ track, children }: { track: Track | null; children?: React
         )}
         {children}
       </div>
+
+      <AnimatePresence initial={false}>
+        {autoScrollPaused && (
+          <motion.button
+            key="return-to-lyric"
+            type="button"
+            initial={{ opacity: 0, y: 8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 8 }}
+            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            onClick={resumeAutoScroll}
+            className="absolute bottom-6 left-1/2 z-20 -translate-x-1/2 bg-white/12 backdrop-blur-md text-white text-xs font-medium px-3.5 py-1.5 rounded-full shadow-lg hover:bg-white/20 transition"
+          >
+            Kembali ke lirik
+          </motion.button>
+        )}
+      </AnimatePresence>
     </section>
   )
 }
@@ -637,7 +646,6 @@ function NowPlayingView({ track }: { track: Track | null }) {
   const liked = usePlayerStore((state) => state.liked)
   const toggleLike = usePlayerStore((state) => state.toggleLike)
   const isLiked = track ? liked.some((item) => item.id === track.id) : false
-  const tint = useArtworkColor(track?.coverUrl || track?.thumbnail, track?.videoId)
 
   if (!track) {
     return (
@@ -689,10 +697,7 @@ function NowPlayingView({ track }: { track: Track | null }) {
         </div>
       </div>
 
-      <div
-        className="mt-2 flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl transition-colors duration-700"
-        style={{ background: `linear-gradient(180deg, ${tint} 0%, rgba(18,18,18,0) 100%)` }}
-      >
+      <div className="mt-2 flex min-h-0 flex-1 flex-col overflow-hidden">
         <LyricsCard track={track}>
           <ArtistCard track={track} />
           <CreditsCard track={track} />
@@ -835,7 +840,7 @@ function contextLabel(pathname: string): string {
   return 'soniv'
 }
 
-export default function RightPanel({ overlay = false }: { overlay?: boolean }) {
+export default function RightPanel({ overlay = false, width = 300 }: { overlay?: boolean; width?: number }) {
   const mode = usePlayerStore((state) => state.panelMode)
   const setPanel = usePlayerStore((state) => state.setPanel)
   const closePanel = usePlayerStore((state) => state.closePanel)
@@ -847,8 +852,8 @@ export default function RightPanel({ overlay = false }: { overlay?: boolean }) {
 
   return (
     <aside
-      style={themeStyle}
-      className={`relative flex min-h-0 ${overlay ? 'h-full w-[min(92vw,360px)]' : 'w-[320px] xl:w-[350px]'} shrink-0 flex-col overflow-hidden rounded-lg bg-canvas`}
+      style={{ ...themeStyle, ...(overlay ? {} : { width }) }}
+      className={`relative flex min-h-0 ${overlay ? 'h-full w-[min(92vw,360px)]' : 'w-[300px]'} shrink-0 flex-col overflow-hidden rounded-lg bg-canvas`}
     >
       <MeshBackdrop className="opacity-20" />
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">

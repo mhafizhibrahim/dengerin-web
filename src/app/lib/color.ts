@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { safeArtworkUrl } from './artwork'
 
-/** Fallback hangat/zaiton untuk lirik saat sampul tidak dapat dibaca. */
-export const FALLBACK_LYRIC_COLOR = '#3D4508'
+/** Fallback zaitun gelap untuk lirik saat sampul tidak dapat dibaca. */
+export const FALLBACK_LYRIC_COLOR = '#1F2414'
 
-const COLOR_CACHE_KEY = 'dengerin-artwork-colors-v1'
+const COLOR_CACHE_KEY = 'soniv-artwork-colors-v2'
 const COLOR_CACHE_MAX = 300
 let palette: Map<string, string> | null = null
 const pendingColors = new Map<string, Promise<string>>()
@@ -45,14 +45,59 @@ function relativeLuminance(red: number, green: number, blue: number): number {
   return 0.2126 * channel(red) + 0.7152 * channel(green) + 0.0722 * channel(blue)
 }
 
-/** Gelapkan otomatis sampai teks putih tetap memiliki kontras yang aman. */
+/**
+ * Warna ambient sampul dibatasi ke saturasi 32% dan lightness 7–14% agar
+ * gradien tetap tenang dan tidak bersaing dengan lirik putih.
+ */
+function mutedArtworkColor(red: number, green: number, blue: number): string {
+  const r = red / 255
+  const g = green / 255
+  const b = blue / 255
+  const max = Math.max(r, g, b)
+  const min = Math.min(r, g, b)
+  const light = (max + min) / 2
+  const delta = max - min
+  let hue = 0
+  let saturation = 0
+  if (delta > 0) {
+    saturation = light > 0.5 ? delta / (2 - max - min) : delta / (max + min)
+    if (max === r) hue = ((g - b) / delta) % 6
+    else if (max === g) hue = (b - r) / delta + 2
+    else hue = (r - g) / delta + 4
+    hue *= 60
+    if (hue < 0) hue += 360
+  }
+  const cappedSaturation = Math.min(saturation, 0.32)
+  const cappedLight = Math.min(0.14, Math.max(0.07, light * 0.28))
+  const chroma = (1 - Math.abs(2 * cappedLight - 1)) * cappedSaturation
+  const second = chroma * (1 - Math.abs(((hue / 60) % 2) - 1))
+  const match = cappedLight - chroma / 2
+  let channels: [number, number, number]
+  if (hue < 60) channels = [chroma, second, 0]
+  else if (hue < 120) channels = [second, chroma, 0]
+  else if (hue < 180) channels = [0, chroma, second]
+  else if (hue < 240) channels = [0, second, chroma]
+  else if (hue < 300) channels = [second, 0, chroma]
+  else channels = [chroma, 0, second]
+  const toHex = (value: number) =>
+    Math.max(0, Math.min(255, Math.round((value + match) * 255)))
+      .toString(16)
+      .padStart(2, '0')
+  return `#${channels.map(toHex).join('')}`
+}
+
+/** Turunkan kecerahan residu agar teks putih tetap aman di atas gradien. */
 function readableColor(red: number, green: number, blue: number): string {
   let factor = 1
   while (relativeLuminance(red * factor, green * factor, blue * factor) > 0.14 && factor > 0.2) {
     factor -= 0.05
   }
-  const clamp = (value: number) => Math.max(0, Math.min(255, Math.round(value * factor)))
-  return `#${[red, green, blue].map((value) => clamp(value).toString(16).padStart(2, '0')).join('')}`
+  const muted = mutedArtworkColor(
+    Math.round(red * factor),
+    Math.round(green * factor),
+    Math.round(blue * factor),
+  )
+  return muted
 }
 
 /**

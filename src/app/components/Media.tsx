@@ -85,6 +85,64 @@ export function Cover({
   )
 }
 
+type PlaylistArtworkProps = {
+  playlist: LocalPlaylist
+  className?: string
+  logoClassName?: string
+}
+
+/**
+ * Sampul playlist: pakai artwork resmi bila tersedia. Playlist impor tanpa
+ * artwork resmi memakai kolase empat sampul lagu; jumlah sampul yang kurang
+ * tetap ditampilkan sebagai satu sampul utama agar tidak ada kotak kosong.
+ */
+export function PlaylistArtwork({ playlist, className = 'h-12 w-12 rounded-md', logoClassName }: PlaylistArtworkProps) {
+  const covers = useMemo(() => {
+    const seen = new Set<string>()
+    const result: string[] = []
+    const playlistCover = playlist.coverUrl || ''
+    for (const track of playlist.tracks) {
+      const cover = track.coverUrl || track.thumbnail || ''
+      if (!cover || cover === playlistCover || seen.has(cover)) continue
+      seen.add(cover)
+      result.push(cover)
+      if (result.length === 4) break
+    }
+    return result
+  }, [playlist.coverUrl, playlist.tracks])
+
+  if (playlist.coverUrl) {
+    return (
+      <Cover
+        src={playlist.coverUrl}
+        alt=""
+        className={className}
+        logoClassName={logoClassName}
+      />
+    )
+  }
+
+  if (covers.length >= 4) {
+    return (
+      <div className={`grid shrink-0 grid-cols-2 grid-rows-2 gap-px overflow-hidden bg-elevated ${className}`} aria-hidden="true">
+        {covers.map((cover) => (
+          <Cover key={cover} src={cover} alt="" className="h-full w-full" logoClassName="h-3 w-3" />
+        ))}
+      </div>
+    )
+  }
+
+  return (
+    <Cover
+      src={covers[0] || playlist.tracks[0]?.coverUrl || playlist.tracks[0]?.thumbnail}
+      videoId={playlist.tracks[0]?.videoId}
+      alt=""
+      className={className}
+      logoClassName={logoClassName}
+    />
+  )
+}
+
 type PlayCircleProps = {
   playing?: boolean
   onClick: () => void
@@ -455,10 +513,8 @@ export function PlaylistCardRow({ playlists, title, subtitle }: PlaylistCardRowP
             >
               <div className="relative aspect-square w-full">
                 <Link to={target} className="block h-full w-full rounded-lg">
-                  <Cover
-                    src={playlist.coverUrl || playlist.tracks[0]?.coverUrl || playlist.tracks[0]?.thumbnail}
-                    videoId={playlist.tracks[0]?.videoId}
-                    alt=""
+                  <PlaylistArtwork
+                    playlist={playlist}
                     className="aspect-square w-full rounded-lg"
                     logoClassName="h-10 w-10"
                   />

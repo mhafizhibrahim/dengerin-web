@@ -3,6 +3,11 @@ import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
 import { Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import { useDesktopLayout } from './hooks/useDesktopLayout'
 import { useDesktopShortcuts } from './hooks/useDesktopShortcuts'
+import {
+  RIGHT_WIDTH,
+  SIDEBAR_WIDTH,
+  useLayoutWidths,
+} from './hooks/useLayoutWidths'
 import { useArtworkColor } from './lib/color'
 import {
   onOpenDownloadApkModal,
@@ -21,6 +26,7 @@ import ContextMenuLayer from './components/ContextMenu'
 import DesktopTitleBar from './components/DesktopTitleBar'
 import DownloadApkModal from './components/DownloadApkModal'
 import MeshBackdrop from './components/MeshBackdrop'
+import PanelResizeHandle from './components/PanelResizeHandle'
 import PlayerBar from './components/PlayerBar'
 import QuickSearchModal from './components/QuickSearchModal'
 import RightPanel from './components/RightPanel'
@@ -45,6 +51,8 @@ export default function AppPlayer() {
   const navigate = useNavigate()
   const location = useLocation()
   const panelOpen = usePlayerStore((state) => state.panelOpen)
+  const sidebarCollapsed = usePlayerStore((state) => state.sidebarCollapsed)
+  const setSidebarCollapsed = usePlayerStore((state) => state.setSidebarCollapsed)
   const theme = usePlayerStore((state) => state.theme)
   const track = usePlayerStore(selectCurrentTrack)
   const gradient = useArtworkColor(track?.coverUrl || track?.thumbnail, track?.videoId)
@@ -56,8 +64,54 @@ export default function AppPlayer() {
   const [shortcutGuideOpen, setShortcutGuideOpen] = useState(false)
   const [statsOpen, setStatsOpen] = useState(false)
   const layout = useDesktopLayout()
+  const {
+    sidebarWidth,
+    rightWidth,
+    setSidebarWidth,
+    setRightWidth,
+    resetSidebar,
+    resetRight,
+  } = useLayoutWidths()
   useDesktopShortcuts()
   const lyricsView = location.pathname.startsWith('/app/lyrics')
+  const sidebarValue = layout.compactSidebar || sidebarCollapsed
+    ? SIDEBAR_WIDTH.compact
+    : sidebarWidth
+
+  const resizeSidebar = (raw: number) => {
+    if (layout.compactSidebar) return
+    if (raw < SIDEBAR_WIDTH.collapseAt) {
+      setSidebarCollapsed(true)
+      return
+    }
+    setSidebarCollapsed(false)
+    setSidebarWidth(raw)
+  }
+
+  const stepSidebar = (direction: -1 | 1) => {
+    if (direction > 0) {
+      if (sidebarCollapsed) {
+        setSidebarCollapsed(false)
+        setSidebarWidth(Math.max(SIDEBAR_WIDTH.min, sidebarWidth))
+        return
+      }
+      setSidebarWidth(sidebarWidth + 16)
+      return
+    }
+    if (sidebarWidth <= SIDEBAR_WIDTH.min) {
+      setSidebarCollapsed(true)
+      return
+    }
+    setSidebarWidth(sidebarWidth - 16)
+  }
+
+  const resizeRight = (raw: number) => {
+    setRightWidth(raw)
+  }
+
+  const stepRight = (direction: -1 | 1) => {
+    setRightWidth(rightWidth + direction * 16)
+  }
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
@@ -170,7 +224,25 @@ export default function AppPlayer() {
         <TopBar />
 
         <div className="flex min-h-0 flex-1 gap-2 overflow-clip px-2">
-          <Sidebar compact={layout.compactSidebar} />
+          <div className="relative flex min-h-0 shrink-0">
+            <Sidebar compact={layout.compactSidebar} width={sidebarWidth} />
+            {!layout.compactSidebar && (
+              <PanelResizeHandle
+                edge="right"
+                value={sidebarValue}
+                min={SIDEBAR_WIDTH.compact}
+                max={SIDEBAR_WIDTH.max}
+                label="Atur lebar koleksi"
+                className="-right-2.5"
+                onResize={resizeSidebar}
+                onKeyboardStep={stepSidebar}
+                onReset={() => {
+                  setSidebarCollapsed(false)
+                  resetSidebar()
+                }}
+              />
+            )}
+          </div>
 
           <main
             className={`relative min-w-0 flex-1 rounded-lg ${
@@ -222,8 +294,21 @@ export default function AppPlayer() {
                 exit="exit"
                 className={layout.overlayPanel
                   ? 'fixed inset-x-2 bottom-[84px] top-24 z-40 flex justify-end'
-                  : 'flex min-h-0 shrink-0 overflow-hidden'}
+                  : 'relative flex min-h-0 shrink-0'}
               >
+                {!layout.overlayPanel && (
+                  <PanelResizeHandle
+                    edge="left"
+                    value={rightWidth}
+                    min={RIGHT_WIDTH.min}
+                    max={RIGHT_WIDTH.max}
+                    label="Atur lebar panel kanan"
+                    className="-left-2.5"
+                    onResize={resizeRight}
+                    onKeyboardStep={stepRight}
+                    onReset={resetRight}
+                  />
+                )}
                 {layout.overlayPanel && (
                   <button
                     type="button"
@@ -233,8 +318,8 @@ export default function AppPlayer() {
                     className="absolute inset-0 bg-black/60 backdrop-blur-[2px]"
                   />
                 )}
-                <div className={layout.overlayPanel ? 'relative flex min-h-0 overflow-hidden rounded-lg' : 'flex min-h-0 overflow-hidden'}>
-                  <RightPanel overlay={layout.overlayPanel} />
+                <div className={layout.overlayPanel ? 'relative flex min-h-0 overflow-hidden rounded-lg' : 'flex min-h-0 overflow-hidden rounded-lg'}>
+                  <RightPanel overlay={layout.overlayPanel} width={rightWidth} />
                 </div>
               </motion.div>
             )}

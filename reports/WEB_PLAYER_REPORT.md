@@ -3925,3 +3925,80 @@ Catatan build: proses `soniv.exe` PID 12932 dan `node-x86_64-pc-windows-msvc.exe
 - Hanya daftar lirik yang bergulir; mask membuat transisi atas/bawah halus tanpa menyembunyikan baris terakhir.
 - Badge offset aktif mudah dibedakan dari tombol penggeser dan dapat direset langsung.
 - Zero-copy audio path, P0 sidecar Node/`backend.log`, P1 keamanan LAN (`X-Soniv-Token`), Floating Lyrics, Discord RPC, dan tautan APK Android lama tidak berubah.
+
+## 44. Revisi 44 — panel dapat diubah ukuran, lirik menyatu, dan impor sampul playlist
+
+### 44.1 Ringkasan eksekutif
+
+Revisi 44 membuat tata letak desktop terasa seperti aplikasi musik utuh, bukan tiga kolom kaku. Sidebar kiri dan panel kanan kini dapat ditarik, direset dengan klik dua kali, dan ukurannya diingat. Kolom lirik kehilangan kartu dan garis pemisah: gradien ambient sampul mengalir menerus, baris aktif putih dengan pendaran lembut, sedangkan baris lampau dan berikutnya memakai putih bertingkat. Saat pengguna menggulir sendiri, kapsul **Kembali ke lirik** muncul dan mengembalikan posisi dengan mulus. Impor playlist Spotify sekarang menyimpan sampul resmi dari embed/Open Graph, dan preferensi Discord Rich Presence ikut tersimpan.
+
+### 44.2 Panel kiri dan kanan yang dapat diubah ukuran
+
+- `src/app/hooks/useLayoutWidths.ts` **(baru)**: menyimpan `sidebar` dan `right` pada kunci `localStorage` `soniv-layout-widths-v1`. Sidebar dibatasi 180–340px dengan bawaan 240px dan titik lipat 140px; panel kanan dibatasi 240–420px dengan bawaan 300px. Nilai dinormalisasi saat dibaca agar berkas lama atau nilai rusak tidak merusak tata letak.
+- `src/app/components/PanelResizeHandle.tsx` **(baru)**: gagang tipis 12px dengan indikator 3px tanpa properti `border`. Permukaan indikator memakai transisi `bg-white/[0.06]` → `bg-white/40` saat ditarik, dilengkapi `role="separator"`, `aria-valuemin/max/now`, dukungan tombol panah, dan reset klik dua kali.
+- `src/app/AppPlayer.tsx`: Sidebar dan RightPanel dibungkus wadah `relative shrink-0`; gagang kiri berada di tepi kanan Sidebar, gagang kanan di tepi kiri RightPanel. Menarik Sidebar di bawah 140px melipatnya ke 72px; menarik kembali ke kanan membukanya pada lebar minimum 180px.
+- `src/app/components/Sidebar.tsx`: lebar kini berasal dari prop `width`; tombol perbesar manual lama dihapus karena pengaturan lebar sudah menggantikannya. `src/app/components/RightPanel.tsx` menerima prop `width` dan memakai inline style, sehingga lebar panel kanan tidak lagi terpaku pada breakpoint `xl`.
+- Panel overlay pada layar sempit tetap memakai lebar `min(92vw,360px)` dan tidak menampilkan gagang.
+
+### 44.3 Kolom lirik menyatu dan baris aktif putih
+
+- `src/app/components/LyricsSplitView.tsx`: padding baca lirik menjadi `px-8` pada layar penuh dan `px-6` pada mode biasa. Tidak ada lagi `-mx-*` yang memotong horizontal; baris memakai `whitespace-pre-wrap break-words` dan kontainer memakai `overflow-x-visible`.
+- Baris aktif memakai `text-white` dengan `text-shadow: 0 0 30px rgba(255,255,255,0.18)`; baris lampau `text-white/40`, baris berikutnya `text-white/70`. Pendaran aksen dan filter blur dilepas agar fokus tetap pada teks putih bersih.
+- Mask vertikal dipertahankan persis: `linear-gradient(to bottom, transparent 0%, black 14%, black 86%, transparent 100%)`.
+- `src/app/components/RightPanel.tsx`: `LyricsCard` dan `NowPlayingView` tidak lagi memakai kartu bergradien atau bayangan kotak. Latar ambient berasal dari `MeshBackdrop` dan tema sampul, sehingga kolom lirik menyatu dengan panel.
+- `src/app/utils/artworkTheme.ts` dan `src/app/lib/color.ts`: warna ambient sampul dibatasi ke saturasi maksimal 32% dan lightness 7–14%. Cache warna memakai kunci baru `soniv-artwork-colors-v2` agar nilai lama yang terlalu terang tidak dipakai ulang.
+- `src/app/components/LyricsSplitView.tsx` dan `src/app/components/RightPanel.tsx`: grup sampul, judul, artis, Sukai, dan kualitas memakai `flex flex-col gap-4` tanpa `justify-between`; transport layar penuh berada tepat di bawah grup info dengan jarak `gap-5`. Area info dan transport memakai `shrink-0` serta `overflow-hidden`, tanpa scroller tambahan.
+
+### 44.4 Kapsul Kembali ke lirik
+
+- `src/app/hooks/useLyrics.ts`: status `autoScrollPaused` diekspos bersama `resumeAutoScroll`. Interaksi roda, sentuh, seret scrollbar, dan papan ketik menahan auto-scroll selama 3,5 detik; timer yang sama mengembalikan posisi baris aktif bila pengguna tidak menekan kapsul.
+- Kapsul muncul di bagian bawah area lirik dengan animasi `AnimatePresence`, memakai kelas persis `bg-white/12 backdrop-blur-md text-white text-xs font-medium px-3.5 py-1.5 rounded-full shadow-lg hover:bg-white/20 transition`.
+- Menekan kapsul membatalkan timer, menyembunyikan kapsul, dan menggulir ke baris aktif dengan perilaku halus; `prefers-reduced-motion` tetap memakai `behavior: 'auto'`.
+
+### 44.5 Sampul resmi playlist Spotify
+
+- `api/_lib/musicApi.ts`: `spotifyPlaylistCover()` membaca sampul dari entity embed terlebih dahulu, lalu metadata `og:image`/`twitter:image`, lalu sumber `coverArt` mana pun di HTML. URL di-decode dari entitas HTML dan hanya dipakai bila berupa `http(s)`.
+- `spotifyTrackCover()` tetap dipakai untuk sampul individual agar sampul playlist tidak menimpa sampul lagu.
+- `src/app/components/Media.tsx`: komponen baru `PlaylistArtwork` menampilkan `coverUrl` resmi bila ada; bila kosong, empat sampul lagu disusun sebagai kolase 2×2, dengan fallback satu sampul utama saat jumlahnya kurang.
+- `src/app/components/Sidebar.tsx`, kartu playlist di `Media.tsx`, dan `src/app/pages/CollectionPage.tsx` memakai `PlaylistArtwork`/sampul resmi yang sama. Impor di Sidebar tetap menyimpan `coverUrl` ke `LocalPlaylist` melalui `addImportedPlaylist`.
+
+### 44.6 Persistensi pengaturan dan Discord RPC
+
+- `src/app/store/playerStore.ts`: `discordRpcEnabled` kini masuk `partialize`, default `true` untuk instalasi baru, dan normalisasi nilai lama yang tidak memiliki kunci ini juga menghasilkan `true`.
+- `src/app/player/AudioBridge.tsx` tidak diubah alurnya: efek mount dan pergantian lagu tetap memanggil `pushDiscordPresence()` saat RPC aktif, lalu membersihkan presence saat dimatikan atau menganggur.
+- Preferensi tampilan Floating Lyrics tetap disimpan terpisah di `soniv:lyrics-overlay-settings`; status jendela terbuka tidak pernah dipulihkan saat aplikasi dimulai.
+
+### 44.7 Verifikasi
+
+```text
+npm run build
+590 modules transformed.
+0 error TypeScript, 0 warning Vite.
+
+cargo check (src-tauri)
+Finished `dev` profile [unoptimized + debuginfo] target(s).
+
+Pemeriksaan statis:
+- 0 properti border di src/.
+- 0 istilah terlarang (premium, upgrade, subscription, berlangganan, pro plan) di src/.
+- 0 scrollIntoView pada komponen lirik.
+```
+
+Artefak rilis setelah `npm run tauri:build`:
+
+| Berkas | Ukuran |
+| --- | --- |
+| `release/soniv.exe` | 11.976.704 byte |
+| `release/soniv-setup.exe` | 32.884.286 byte |
+| `release/node.exe` | 100.097.864 byte |
+| `release/node-x86_64-pc-windows-msvc.exe` | 100.097.864 byte |
+
+Catatan build: proses `soniv.exe` PID 18004 dan `node-x86_64-pc-windows-msvc.exe` PID 20324 dari folder `release/` dihentikan sebelum `npm run tauri:build`, sehingga penyaluran artefak selesai tanpa `EBUSY`.
+
+### 44.8 Dampak
+
+- Pengguna dapat mengatur ruang koleksi dan panel kanan sesuai kebiasaan, lalu menemukan ukuran yang sama saat aplikasi dibuka kembali.
+- Lirik terasa seperti satu bidang ambient, bukan kartu terpisah; baris aktif putih lebih mudah diikuti tanpa kehilangan konteks baris sekitar.
+- Kapsul **Kembali ke lirik** memberi jalan pulang setelah membaca bagian lain tanpa menunggu timer.
+- Playlist impor menampilkan sampul resmi, dan playlist tanpa sampul resmi tetap memiliki identitas visual melalui kolase lagu.
+- Zero-copy audio path, P0 sidecar Node/`backend.log`, P1 keamanan LAN (`X-Soniv-Token`), Floating Lyrics, Discord RPC, dan tautan APK Android lama tidak berubah.

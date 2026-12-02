@@ -172,6 +172,14 @@ export default function CollectionPage({ variant = 'local' }: { variant?: 'local
             <div className="flex h-44 w-44 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#4A7BFF] to-[#9B5CFF] shadow-[0_18px_40px_rgba(0,0,0,0.45)]">
               <HeartIcon className="h-16 w-16 text-white" filled />
             </div>
+          ) : importedPlaylist && local?.coverUrl ? (
+            <Cover
+              src={local.coverUrl}
+              videoId={baseTracks[0]?.videoId}
+              alt=""
+              className="h-44 w-44 rounded-lg shadow-[0_18px_40px_rgba(0,0,0,0.45)]"
+              logoClassName="h-16 w-16"
+            />
           ) : importedPlaylist && importedCovers.length > 0 ? (
             importedCovers.length >= 4 ? (
               <div className="grid h-44 w-44 shrink-0 grid-cols-2 gap-[2px] overflow-hidden rounded-lg shadow-[0_18px_40px_rgba(0,0,0,0.45)]">

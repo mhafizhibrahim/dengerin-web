@@ -505,6 +505,50 @@ function spotifyTrackCover(item: LooseItem): string {
   return found[0]?.url ?? ''
 }
 
+function decodeHtmlAttribute(value: string): string {
+  return value
+    .replace(/&amp;/g, '&')
+    .replace(/&#x2F;/gi, '/')
+    .replace(/&#47;/g, '/')
+    .replace(/&quot;/g, '"')
+    .trim()
+}
+
+function spotifyMetaImage(html: string): string {
+  const patterns = [
+    /<meta[^>]+property=["']og:image(?::secure_url)?["'][^>]+content=["']([^"']+)["']/i,
+    /<meta[^>]+content=["']([^"']+)["'][^>]+property=["']og:image(?::secure_url)?["']/i,
+    /<meta[^>]+name=["']twitter:image(?::src)?["'][^>]+content=["']([^"']+)["']/i,
+    /<meta[^>]+content=["']([^"']+)["'][^>]+name=["']twitter:image(?::src)?["']/i,
+    /"image"\s*:\s*"((?:https?:)?\/\/[^"]+)"/i,
+  ]
+  for (const pattern of patterns) {
+    const match = pattern.exec(html)
+    if (!match) continue
+    const url = decodeHtmlAttribute(match[1])
+    if (/^https?:\/\//i.test(url)) return url
+  }
+  return ''
+}
+
+/**
+ * Sampul resmi playlist: utamakan entity embed (resolusi terbesar), lalu
+ * metadata Open Graph, lalu sumber coverArt mana pun di HTML. Bila semuanya
+ * kosong, biarkan kosong agar UI memakai kolase sampul lagu.
+ */
+function spotifyPlaylistCover(html: string, entity: LooseItem): string {
+  const fromEntity = spotifyTrackCover(entity)
+  if (fromEntity) return fromEntity
+  const fromMeta = spotifyMetaImage(html)
+  if (fromMeta) return fromMeta
+  const coverMatch = /"coverArt"\s*:\s*\{[\s\S]*?"url"\s*:\s*"([^"]+)"/i.exec(html)
+  if (coverMatch) {
+    const url = decodeHtmlAttribute(coverMatch[1])
+    if (/^https?:\/\//i.test(url)) return url
+  }
+  return ''
+}
+
 function splitSubtitle(subtitle: string): string[] {
   return subtitle
     .split('•')
@@ -780,9 +824,7 @@ async function buildSpotifyPlaylist(id: string): Promise<SpotifyPlaylist> {
     throw new Error('Playlist tidak ditemukan atau tidak dapat diakses.')
   }
 
-  const coverUrl = asText(entity.coverArt?.sources?.at(-1)?.url)
-    || asText(entity.coverArt?.sources?.[0]?.url)
-    || ''
+  const coverUrl = spotifyPlaylistCover(html, entity)
   const rawTracks = Array.isArray(entity.trackList) ? entity.trackList as LooseItem[] : []
   const tracks: SpotifyTrack[] = []
   for (const item of rawTracks.slice(0, MAX_PLAYLIST_TRACKS)) {

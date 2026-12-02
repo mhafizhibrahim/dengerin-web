@@ -19,9 +19,9 @@ const cache = new Map<string, ArtworkTheme>()
 const pending = new Map<string, Promise<ArtworkTheme>>()
 
 const FALLBACK_THEME: ArtworkTheme = {
-  accent: '#25F16B',
-  glow1: 'rgba(37, 241, 107, 0.55)',
-  glow2: 'rgba(56, 189, 248, 0.38)',
+  accent: 'hsl(150 30% 11%)',
+  glow1: 'hsl(150 30% 13% / 0.55)',
+  glow2: 'hsl(198 28% 12% / 0.42)',
 }
 
 function hashSeed(seed: string): number {
@@ -32,12 +32,14 @@ function hashSeed(seed: string): number {
   return hash
 }
 
-function themeFromHue(hue: number, saturation = 72, lightness = 58): ArtworkTheme {
+function themeFromHue(hue: number, saturation = 30, lightness = 11): ArtworkTheme {
   const second = (hue + 48) % 360
+  const cappedSaturation = Math.min(32, saturation)
+  const cappedLightness = Math.min(14, Math.max(7, lightness))
   return {
-    accent: `hsl(${hue} ${saturation}% ${lightness}%)`,
-    glow1: `hsl(${hue} 88% ${Math.min(72, lightness + 6)}% / 0.55)`,
-    glow2: `hsl(${second} 82% ${Math.min(70, lightness + 2)}% / 0.42)`,
+    accent: `hsl(${hue} ${cappedSaturation}% ${cappedLightness}%)`,
+    glow1: `hsl(${hue} ${Math.min(32, cappedSaturation + 2)}% ${Math.min(14, cappedLightness + 2)}% / 0.55)`,
+    glow2: `hsl(${second} ${Math.min(32, cappedSaturation)}% ${Math.min(14, cappedLightness + 1)}% / 0.42)`,
   }
 }
 
@@ -122,7 +124,7 @@ function sampleTheme(src: string): Promise<ArtworkTheme> {
           best.green / best.weight,
           best.blue / best.weight,
         )
-        resolve(themeFromHue(hue, 74, 60))
+        resolve(themeFromHue(hue, 30, 11))
       } catch {
         resolve(FALLBACK_THEME)
       }
