@@ -2,18 +2,23 @@ use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use discord_rich_presence::{
-    activity::{Activity, Assets, Timestamps},
+    activity::{Activity, ActivityType, Assets, Button, Timestamps},
     DiscordIpc, DiscordIpcClient,
 };
 use tauri::State;
 
-/// Isi lewat `SONIV_DISCORD_CLIENT_ID` saat build untuk mengaktifkan presence.
-/// Bila kosong, seluruh command tetap aman dan hanya menjadi no-op.
+/// Application ID bawaan soniv. Override lewat `SONIV_DISCORD_CLIENT_ID` bila
+/// ingin memakai aplikasi Discord lain saat build.
+const DEFAULT_DISCORD_CLIENT_ID: &str = "1577622359832002571";
+const DOWNLOAD_URL: &str = "https://soniv.my.id";
+const FALLBACK_ARTWORK: &str = "soniv_logo";
+const ARTWORK_MAX_LENGTH: usize = 256;
+
 fn discord_client_id() -> &'static str {
-    match option_env!("SONIV_DISCORD_CLIENT_ID") {
-        Some(value) => value,
-        None => "",
-    }
+    option_env!("SONIV_DISCORD_CLIENT_ID")
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or(DEFAULT_DISCORD_CLIENT_ID)
 }
 
 pub struct DiscordPresenceState(Mutex<Option<DiscordIpcClient>>);
@@ -33,6 +38,30 @@ fn now_ms() -> i64 {
 
 fn discord_text(value: &str) -> String {
     value.trim().chars().take(128).collect()
+}
+
+/// Discord hanya menerima URL `https://` publik yang pendek sebagai `large_image`.
+fn valid_artwork_url(value: Option<String>) -> Option<String> {
+    let value = value?;
+    let trimmed = value.trim();
+    if trimmed.is_empty() || trimmed.len() > ARTWORK_MAX_LENGTH {
+        return None;
+    }
+    let parsed = url::Url::parse(trimmed).ok()?;
+    if parsed.scheme() != "https" {
+        return None;
+    }
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    if host == "localhost"
+        || host.ends_with(".localhost")
+        || host == "127.0.0.1"
+        || host.starts_with("127.")
+        || host == "::1"
+        || host == "[::1]"
+    {
+        return None;
+    }
+    Some(trimmed.to_string())
 }
 
 fn close_client(client: &mut DiscordIpcClient) {
@@ -55,14 +84,12 @@ pub fn update_discord_presence(
     state: State<'_, DiscordPresenceState>,
     title: String,
     artist: String,
+    album: Option<String>,
+    artwork_url: Option<String>,
     is_playing: bool,
     elapsed_sec: u64,
     duration_sec: u64,
 ) -> Result<(), String> {
-    if discord_client_id().is_empty() {
-        return Ok(());
-    }
-
     let title = discord_text(&title);
     if title.is_empty() {
         clear_presence(state.inner());
@@ -82,11 +109,26 @@ pub fn update_discord_presence(
     }
 
     let artist = discord_text(&artist);
+    let album = album
+        .map(|value| discord_text(&value))
+        .filter(|value| !value.is_empty());
+    let large_image = valid_artwork_url(artwork_url).unwrap_or_else(|| FALLBACK_ARTWORK.to_string());
+    let large_text = album.unwrap_or_else(|| "soniv".to_string());
+    let assets = Assets::new()
+        .large_image(large_image)
+        .large_text(large_text)
+        .small_image(FALLBACK_ARTWORK)
+        .small_text(if is_playing { "soniv" } else { "Dijeda • soniv" });
+
     let mut activity = Activity::new()
+        .name("soniv")
+        .activity_type(ActivityType::Listening)
         .details(title)
-        .assets(Assets::new().large_text("soniv"));
+        .assets(assets)
+        .buttons(vec![Button::new("Download soniv", DOWNLOAD_URL)]);
+
     if !artist.is_empty() {
-        activity = activity.state(format!("oleh {artist}"));
+        activity = activity.state(artist);
     }
 
     if is_playing {

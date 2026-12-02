@@ -2,11 +2,11 @@
 
 Tanggal: 2 Desember 2026
 
-Versi: **Revisi 35** — Rebranding total web & desktop ke **soniv** dan lima sentuhan native Windows.
+Versi: **Revisi 36** — Rebranding soniv, lima sentuhan native Windows, dan Discord Rich Presence **Listening to soniv**.
 
 Lingkup: modul `/app/*`, rute `/connect`, API impor/resolve/stream/connect-session/img, backend lokal Node + Tauri v2, aset merek, dokumentasi open-source, dan artefak rilis Windows.
 
-Catatan: §1–§14 adalah riwayat Revisi 1–10. §15–§17 adalah catatan Revisi 11 dan perbaikan HTTP 500; §18 adalah catatan Revisi 12. **§19 adalah catatan Revisi 13 dan menggantikan bagian lama yang bertentangan, terutama lokasi `server/musicApi.ts`, TTL 10 menit, potongan lanjutan 512 KB, dan `UniversalCache(false)`.** Riwayat Revisi 14–34 tetap dipertahankan. **§35 adalah catatan terbaru: rebranding `soniv`, single-instance, MediaSession, cek pembaruan desktop, Discord RPC, dan dokumentasi MIT.** Referensi `Dengerin`/`X-Dengerin-Token` di §1–§34 bersifat historis; kode aktif memakai `soniv`/`X-Soniv-Token`, kecuali konfigurasi APK Android lama di `src/config/release.ts` dan `src/hooks/useRelease.ts` yang sengaja tidak diubah.
+Catatan: §1–§14 adalah riwayat Revisi 1–10. §15–§17 adalah catatan Revisi 11 dan perbaikan HTTP 500; §18 adalah catatan Revisi 12. **§19 adalah catatan Revisi 13 dan menggantikan bagian lama yang bertentangan, terutama lokasi `server/musicApi.ts`, TTL 10 menit, potongan lanjutan 512 KB, dan `UniversalCache(false)`.** Riwayat Revisi 14–34 tetap dipertahankan. **§35 mencatat rebranding `soniv`, single-instance, MediaSession, cek pembaruan desktop, Discord RPC, dan dokumentasi MIT. §36 adalah catatan terbaru: upgrade Discord Rich Presence ke mode `Listening` dengan cover, progress bar, tombol unduh, dan Application ID bawaan.** Referensi `Dengerin`/`X-Dengerin-Token` di §1–§34 bersifat historis; kode aktif memakai `soniv`/`X-Soniv-Token`, kecuali konfigurasi APK Android lama di `src/config/release.ts` dan `src/hooks/useRelease.ts` yang sengaja tidak diubah.
 
 ---
 
@@ -3273,3 +3273,98 @@ Pemeriksaan statis:
 - Data pengguna lama tetap terbaca karena seluruh kunci `localStorage` dipertahankan.
 - Kanal APK Android lama tetap berfungsi sampai rebranding APK dilakukan pada rilis terpisah.
 
+---
+
+## 36. Revisi 36 - Discord Rich Presence "Listening to soniv" (2 Desember 2026)
+
+### 36.1 Tujuan dan batas kontrak
+
+Meningkatkan Discord Rich Presence dari status generik menjadi kartu bergaya **Listening to soniv** dengan cover lagu, progress bar waktu, dan tombol unduh. Perubahan hanya menyentuh payload IPC Rust, sinkronisasi presence di frontend, dokumentasi, dan artefak rilis. Kontrak yang tidak diubah:
+
+- Remote dan nama repo GitHub tetap `mhafizhibrahim/dengerin-web`; tidak ada rename repo atau remote.
+- `src/config/release.ts` dan `src/hooks/useRelease.ts` tetap tanpa diff, sehingga kanal APK Android lama aman.
+- `streamLocal()` zero-copy, `Range`/`206`, rotasi sesi dan tail-probe, `crossOrigin='anonymous'`, retry, `exclude`/`force`, sidecar Node + `backend.log`, CORS allowlist ketat, token LAN `timingSafeEqual`, `429`, dan URL guard Rust tidak disentuh.
+- Tidak ada properti `border` baru; event internal tetap `soniv:*`; route `/app/*` tetap memakai `DesktopOnlyGuard`.
+
+### 36.2 Application ID bawaan dan mode Listening
+
+| Item | Nilai |
+| --- | --- |
+| Application ID bawaan | `1577622359832002571` |
+| Override build | `SONIV_DISCORD_CLIENT_ID` (di-trim; nilai kosong diabaikan) |
+| Tipe activity | `ActivityType::Listening` (`"type": 2`) |
+| Nama activity | `soniv` |
+
+`discord_client_id()` sekarang memakai `option_env!("SONIV_DISCORD_CLIENT_ID").map(str::trim).filter(...).unwrap_or("1577622359832002571")`. Setiap `npm run tauri:build` langsung membawa Application ID tanpa environment variable; header Discord tampil **Listening to soniv**, bukan *Playing*. Crate `discord-rich-presence = "1.1.0"` yang sudah terpasang mendukung `ActivityType::Listening`, `Button`, dan `StatusDisplayType`, sehingga tidak perlu upgrade versi.
+
+### 36.3 Payload `SET_ACTIVITY`
+
+Command `update_discord_presence` sekarang menerima `title`, `artist`, `album: Option<String>`, `artwork_url: Option<String>`, `is_playing`, `elapsed_sec`, dan `duration_sec`.
+
+| Field | Aturan |
+| --- | --- |
+| `details` | Judul lagu, dipotong 128 karakter. |
+| `state` | Nama artis langsung, tanpa awalan `"oleh "`. |
+| `assets.large_image` | `artwork_url` bila `https://`, publik, dan `<= 256` karakter; selain itu `soniv_logo`. |
+| `assets.large_text` | `album` bila ada, selain itu `soniv`. |
+| `assets.small_image` | `soniv_logo`. |
+| `assets.small_text` | `soniv` saat diputar, `Dijeda • soniv` saat dijeda. |
+| `timestamps` | Saat diputar dan `duration > 0`: `start = now - elapsed` **dan** `end = start + duration` agar Discord menampilkan progress bar `00:14 —— 04:26`. Saat dijeda tidak ada timestamp sehingga waktu berhenti. |
+| `buttons` | Satu tombol: label `Download soniv`, URL `https://soniv.my.id`. |
+
+Validasi `artwork_url` memakai parser `url` crate: skema wajib `https`, panjang maksimal 256, dan host loopback (`localhost`, `*.localhost`, `127.*`, `::1`) ditolak. Bila tidak valid, cover jatuh ke aset `soniv_logo` milik aplikasi Discord.
+
+### 36.4 Sinkronisasi cover dan seek di frontend
+
+- Helper baru `publicArtworkUrl(rawUrl, videoId)` di `src/app/lib/artwork.ts` membuka URL proxy `/api/img?url=...` (hingga tiga lapis), men-decode parameter `url` aslinya, lalu hanya menerima URL `https://` publik dengan panjang `<= 256`. Bila proxy menunjuk host lokal atau URL terlalu panjang, helper memakai thumbnail `https://i.ytimg.com/vi/<id>/hqdefault.jpg`.
+- `src/app/lib/discord.ts` mengirim `album` dan `artworkUrl` (null bila kosong) bersama `title`, `artist`, `isPlaying`, `elapsedSec`, dan `durationSec`.
+- `AudioBridge` mengirim snapshot pada empat momen: lagu aktif berganti, status play/pause berubah, `duration` berubah (termasuk `0` → durasi asli dari `loadedmetadata`), dan setelah seek. Perubahan `seekToken` di-debounce **800 ms** agar geser progress bar tidak membanjiri IPC, tetapi posisi waktu Discord tetap ikut bergeser.
+- Saat toggle Discord dimatikan, `clear_discord_presence()` tetap dipanggil dan koneksi IPC ditutup. Presence tetap opt-in dan tidak pernah menggagalkan pemutaran saat Discord tertutup.
+
+### 36.5 Verifikasi
+
+```text
+npm run build
+✓ 573 modules transformed.
+✓ built in 1.91s
+0 error TypeScript, 0 warning Vite.
+
+cargo check
+Finished `dev` profile [unoptimized + debuginfo] target(s) in 2.02s
+
+npm run tauri:build
+Compiling soniv-desktop v1.0.0
+Finished `release` profile [optimized] target(s) in 25.82s
+Finished 1 bundle at: ...\bundle\nsis\soniv_1.0.0_x64-setup.exe (31.27 MiB)
+[release] disalin: release\soniv.exe, release\soniv-setup.exe,
+release\node-x86_64-pc-windows-msvc.exe, release\node.exe,
+release\resources\backend\standalone.mjs,
+release\resources\backend\build-info.json,
+release\resources\backend\dist
+```
+
+Artefak rilis:
+
+| Berkas | Ukuran |
+| --- | --- |
+| `release/soniv.exe` | 11.642.368 byte |
+| `release/soniv-setup.exe` | 32.788.611 byte |
+| `release/node-x86_64-pc-windows-msvc.exe` | 100.097.864 byte |
+| `release/node.exe` | 100.097.864 byte (salinan sidecar) |
+
+Pemeriksaan string di `release/soniv.exe` mengonfirmasi payload tertanam: `1577622359832002571` = true, `Download soniv` = true, `https://soniv.my.id` = true, `soniv_logo` = true, `Dijeda` = true. Uji jalan `release/soniv.exe` menghasilkan `GET /health` **200** `{"ok":true,"service":"soniv-backend","version":"1.0.0","buildId":"348ddf0"}` dengan satu proses aplikasi dan satu sidecar aktif; keduanya dimatikan setelah uji.
+
+Pemeriksaan statis:
+
+- `0` kecocokan properti `border` di `src/`.
+- `0` event lama `dengerin:*` dan `0` aksen lama `#24D065`/`24d065` di `src/`.
+- `0` istilah terlarang yang diperiksa (`premium`, `upgrade`, `subscription`, `berlangganan`, `pro plan`).
+- Route `src/App.tsx` tetap `path="/app/*"`.
+- `git diff --stat -- src/config/release.ts src/hooks/useRelease.ts` kosong.
+
+### 36.6 Dampak
+
+- Profil Discord menampilkan **Listening to soniv** lengkap dengan judul, artis, album, cover asli, progress bar berjalan, dan tombol **Download soniv**.
+- Saat lagu dijeda, progress bar berhenti karena timestamp tidak dikirim; saat seek, posisi Discord menyesuaikan setelah debounce 800 ms.
+- Application ID bawaan membuat build rilis langsung berfungsi tanpa konfigurasi manual, sementara `SONIV_DISCORD_CLIENT_ID` tetap tersedia untuk aplikasi Discord lain.
+- Jalur audio zero-copy, sidecar Node, `backend.log`, keamanan LAN, dan kanal APK Android tidak berubah.

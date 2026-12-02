@@ -24,7 +24,7 @@
 - **EQ 5-Band & Crossfade** — equalizer lima band, preset, crossfade, dan sleep timer langsung di audio engine.
 - **Lirik Sinkron** — lirik dari LRCLIB dengan auto-scroll yang menghormati `prefers-reduced-motion`.
 - **Impor Playlist** — impor playlist Spotify/YouTube Music, pencarian, koleksi lokal, dan backup JSON.
-- **Discord Rich Presence** — status lagu opsional di Discord; hanya aktif bila build diisi `SONIV_DISCORD_CLIENT_ID` dan Discord sedang berjalan.
+- **Discord Rich Presence** — status **Listening to soniv** dengan cover lagu, progress bar waktu, dan tombol unduh; memakai Application ID bawaan dan bisa dimatikan dari Pengaturan.
 - **Pembaruan Desktop** — pengecekan rilis GitHub untuk aplikasi desktop, terpisah dari kanal APK Android lama.
 
 ## Unduh
@@ -59,14 +59,14 @@ npm run backend:build
 npm run tauri:build  # build installer + salin artefak ke release/
 ```
 
-Untuk mengaktifkan Discord Rich Presence saat build, isi client ID Discord sebagai environment variable compile-time:
+Discord Rich Presence memakai Application ID bawaan `1577622359832002571`; tidak perlu environment variable. Untuk memakai aplikasi Discord lain, timpa client ID saat build:
 
 ```powershell
 $env:SONIV_DISCORD_CLIENT_ID = "123456789012345678"
 npm run tauri:build
 ```
 
-Tanpa nilai tersebut, fitur Discord tetap aman dan hanya menjadi no-op. Aplikasi juga mendukung `SONIV_AUDIO_RELAY` dan `SONIV_DIST_DIR` untuk konfigurasi backend lokal lanjutan.
+Presence tetap opt-in lewat Pengaturan dan tidak pernah menggagalkan pemutaran bila Discord tertutup. Aplikasi juga mendukung `SONIV_AUDIO_RELAY` dan `SONIV_DIST_DIR` untuk konfigurasi backend lokal lanjutan.
 
 ## Struktur Singkat
 

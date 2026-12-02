@@ -56,6 +56,13 @@ for (const source of [
   const target = path.join(releaseDir, sidecarName)
   copyFileSync(source, target)
   copied.push(path.relative(root, target))
+  // Salinan `node.exe` memudahkan pemeriksaan rilis. Resolver Tauri tetap
+  // memakai nama sidecar asli, jadi perilaku backend tidak berubah.
+  if (sidecarName !== 'node.exe') {
+    const alias = path.join(releaseDir, 'node.exe')
+    copyFileSync(source, alias)
+    copied.push(path.relative(root, alias))
+  }
   break
 }
 

@@ -53,6 +53,51 @@ export function safeArtworkUrl(rawUrl = '', videoId?: string): string {
   return rawUrl
 }
 
+const DISCORD_ARTWORK_MAX_LENGTH = 256
+
+/** Buka kembali URL proxy `/api/img?url=...` sampai sumber aslinya. */
+function unwrapImageProxy(rawUrl: string): string {
+  let current = rawUrl.trim()
+  for (let depth = 0; depth < 3; depth += 1) {
+    try {
+      const parsed = new URL(current, 'http://localhost')
+      if (parsed.pathname !== '/api/img') return current
+      const nested = parsed.searchParams.get('url')
+      if (!nested) return current
+      current = nested.trim()
+    } catch {
+      return current
+    }
+  }
+  return current
+}
+
+function isPublicHttpsArtwork(url: string): boolean {
+  if (!url.startsWith('https://') || url.length > DISCORD_ARTWORK_MAX_LENGTH) return false
+  try {
+    const host = new URL(url).hostname.toLowerCase()
+    return host !== 'localhost'
+      && !host.endsWith('.localhost')
+      && host !== '127.0.0.1'
+      && !host.startsWith('127.')
+      && host !== '::1'
+      && host !== '[::1]'
+  } catch {
+    return false
+  }
+}
+
+/**
+ * URL sampul publik untuk Discord Rich Presence. Proxy lokal dibuka kembali ke
+ * sumber aslinya, lalu fallback ke thumbnail YouTube agar tetap `https://`.
+ */
+export function publicArtworkUrl(rawUrl = '', videoId?: string): string {
+  for (const candidate of [unwrapImageProxy(rawUrl), youtubeArtwork(videoId)]) {
+    if (candidate && isPublicHttpsArtwork(candidate)) return candidate
+  }
+  return ''
+}
+
 /** Kelas zoom hanya untuk sampul 4:3 dari i.ytimg.com, bukan yang sudah 1:1. */
 export function squareCropClass(url: string): string {
   return isYtimgArtwork(url) ? 'scale-[1.35]' : ''

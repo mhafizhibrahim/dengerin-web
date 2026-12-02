@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { clearConnectCommand, fetchConnectSession, isDesktopApp, isOffline, isOfflineLikeError, updateConnectSession } from '../lib/api'
+import { publicArtworkUrl } from '../lib/artwork'
 import { clearDiscordPresence, updateDiscordPresence } from '../lib/discord'
 import { trackNeedsResolve } from '../lib/spotify'
 import { selectCurrentTrack, usePlayerStore } from '../store/playerStore'
@@ -7,6 +8,7 @@ import { audioEngine } from './audioEngine'
 import { tryResolve } from './resolveTrack'
 
 const SAVE_MS = 4000
+const DISCORD_SEEK_DEBOUNCE_MS = 800
 const CHANNEL_NAME = 'soniv-playback-sync'
 
 function saveResumePosition(): void {
@@ -18,12 +20,29 @@ function saveResumePosition(): void {
   if (next >= 0) state.setResumeTime(next)
 }
 
+/** Kirim snapshot lagu aktif; cover dipaksa memakai URL https publik. */
+function pushDiscordPresence(): void {
+  if (!isDesktopApp) return
+  const state = usePlayerStore.getState()
+  const track = selectCurrentTrack(state)
+  void updateDiscordPresence({
+    title: track?.title,
+    artist: track?.artist,
+    album: track?.album,
+    artworkUrl: track ? publicArtworkUrl(track.coverUrl || track.thumbnail || '', track.videoId) : undefined,
+    isPlaying: state.isPlaying,
+    elapsedSec: state.currentTime,
+    durationSec: state.duration || track?.duration || 0,
+  }).catch(() => {})
+}
+
 export default function AudioBridge() {
   const trackId = usePlayerStore((state) => state.queue[state.index]?.id)
   const quality = usePlayerStore((state) => state.quality)
   const discordRpcEnabled = usePlayerStore((state) => state.discordRpcEnabled)
   const isPlaying = usePlayerStore((state) => state.isPlaying)
   const seekToken = usePlayerStore((state) => state.seekToken)
+  const duration = usePlayerStore((state) => state.duration)
   const volume = usePlayerStore((state) => state.volume)
   const muted = usePlayerStore((state) => state.muted)
   const eqEnabled = usePlayerStore((state) => state.eqEnabled)
@@ -98,20 +117,18 @@ export default function AudioBridge() {
       void clearDiscordPresence().catch(() => {})
       return
     }
-    const state = usePlayerStore.getState()
-    const track = selectCurrentTrack(state)
-    void updateDiscordPresence({
-      title: track?.title,
-      artist: track?.artist,
-      isPlaying: state.isPlaying,
-      elapsedSec: state.currentTime,
-      durationSec: state.duration,
-    }).catch(() => {})
-  }, [discordRpcEnabled, isPlaying, trackId])
+    pushDiscordPresence()
+  }, [discordRpcEnabled, isPlaying, trackId, duration])
 
   useEffect(() => {
     audioEngine.seekTo(usePlayerStore.getState().currentTime)
   }, [seekToken])
+
+  useEffect(() => {
+    if (!isDesktopApp || !discordRpcEnabled) return
+    const timer = window.setTimeout(pushDiscordPresence, DISCORD_SEEK_DEBOUNCE_MS)
+    return () => window.clearTimeout(timer)
+  }, [seekToken, discordRpcEnabled])
 
   useEffect(() => {
     audioEngine.applyVolume()
