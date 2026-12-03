@@ -2,13 +2,21 @@
 import { mergeListeningEvents, normalizeListeningEvent, pruneListeningEvents } from './activityEvents'
 import { apiPath, isDesktopApp } from './api'
 
-const KEY = 'soniv-activity-events-v1'
+const KEY_PREFIX = 'soniv-activity-events-v2'
+const LEGACY_KEY = 'soniv-activity-events-v1'
 
 type StoredActivity = { events: ListeningEvent[]; updatedAt?: string }
 
-function readLocal(): StoredActivity {
+/** Cache lokal dipisah per uid agar akun tidak saling bocor. */
+export function activityStorageKey(uid: string | null | undefined): string {
+  return `${KEY_PREFIX}:${uid?.trim() || 'guest'}`
+}
+
+function readLocal(uid: string | null | undefined): StoredActivity {
   try {
-    const raw = localStorage.getItem(KEY)
+    const key = activityStorageKey(uid)
+    let raw = localStorage.getItem(key)
+    if (!raw && !uid) raw = localStorage.getItem(LEGACY_KEY)
     if (!raw) return { events: [] }
     const parsed = JSON.parse(raw) as unknown
     const record = parsed && typeof parsed === 'object' ? parsed as Record<string, unknown> : null
@@ -20,25 +28,47 @@ function readLocal(): StoredActivity {
   }
 }
 
-function writeLocal(payload: StoredActivity): StoredActivity {
+function writeLocal(payload: StoredActivity, uid: string | null | undefined): StoredActivity {
   const events = pruneListeningEvents(mergeListeningEvents(payload.events))
   const next: StoredActivity = { events, updatedAt: payload.updatedAt || new Date().toISOString() }
+  const key = activityStorageKey(uid)
   try {
-    localStorage.setItem(KEY, JSON.stringify(next))
+    localStorage.setItem(key, JSON.stringify(next))
   } catch {
     const pruned = pruneListeningEvents(events, 1_500_000)
     next.events = pruned
-    try { localStorage.setItem(KEY, JSON.stringify(next)) } catch { /* memory-only fallback */ }
+    try { localStorage.setItem(key, JSON.stringify(next)) } catch { /* memory-only fallback */ }
   }
   return next
 }
 
-export function loadActivityLocal(): StoredActivity {
-  return readLocal()
+export function loadActivityLocal(uid?: string | null): StoredActivity {
+  return readLocal(uid)
 }
 
-export function saveActivityLocal(events: ListeningEvent[]): StoredActivity {
-  return writeLocal({ events, updatedAt: new Date().toISOString() })
+export function saveActivityLocal(events: ListeningEvent[], uid?: string | null): StoredActivity {
+  return writeLocal({ events, updatedAt: new Date().toISOString() }, uid)
+}
+
+/** Reset lokal untuk satu namespace; data akun lain tidak tersentuh. */
+export function clearActivityLocal(uid?: string | null): void {
+  try { localStorage.removeItem(activityStorageKey(uid)) } catch { /* abaikan */ }
+}
+
+/** Salin aktivitas tamu lama ke penyimpanan v2 milik uid pertama. */
+export function mergeGuestActivityInto(uid: string): StoredActivity {
+  const existing = readLocal(uid)
+  const guest = readLocal(null)
+  if (!guest.events.length) return existing
+  const merged = writeLocal({
+    events: mergeListeningEvents(existing.events, guest.events),
+    updatedAt: new Date().toISOString(),
+  }, uid)
+  try {
+    localStorage.removeItem(activityStorageKey(null))
+    localStorage.removeItem(LEGACY_KEY)
+  } catch { /* abaikan */ }
+  return merged
 }
 
 export async function loadActivityRemote(): Promise<StoredActivity | null> {

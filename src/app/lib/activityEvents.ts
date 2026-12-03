@@ -28,6 +28,33 @@ function toBool(value: unknown): boolean {
 }
 
 function toIso(value: unknown): string {
+  if (value && typeof value === 'object') {
+    const record = value as {
+      toDate?: () => Date
+      toMillis?: () => number
+      seconds?: number
+      nanoseconds?: number
+    }
+    try {
+      if (typeof record.toDate === 'function') {
+        const date = record.toDate()
+        if (date instanceof Date && Number.isFinite(date.getTime())) return date.toISOString()
+      }
+      if (typeof record.toMillis === 'function') {
+        const ms = record.toMillis()
+        if (Number.isFinite(ms)) return new Date(ms).toISOString()
+      }
+      if (typeof record.seconds === 'number') {
+        return new Date(record.seconds * 1000).toISOString()
+      }
+    } catch {
+      // Timestamp rusak/asing; lanjut ke fallback teks.
+    }
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) {
+    // Firestore terkadang menyimpan milidetik sebagai angka.
+    return new Date(value).toISOString()
+  }
   const text = toText(value, 80)
   const ms = Date.parse(text)
   return Number.isFinite(ms) ? new Date(ms).toISOString() : ''
@@ -129,23 +156,26 @@ export function summarizeUnsynced(events: ListeningEvent[]): number {
   return events.reduce((count, event) => count + (event.synced ? 0 : 1), 0)
 }
 
-export function toSupabaseListeningEventRow(userId: string, event: ListeningEvent) {
+/**
+ * Bentuk dokumen Firestore yang sama dengan koleksi `listening_events`
+ * milik APK Android. Tanggal dikonversi ke Timestamp oleh pemanggil.
+ */
+export function toFirestoreListeningEvent(event: ListeningEvent) {
   return {
-    user_id: userId,
-    client_event_id: event.clientEventId,
-    device_type: event.deviceType,
-    device_name: event.deviceName,
-    track_id: event.trackId,
+    clientEventId: event.clientEventId,
+    deviceType: event.deviceType,
+    deviceName: event.deviceName,
+    trackId: event.trackId,
     title: event.title,
     artist: event.artist,
     artwork: event.artwork || null,
-    video_id: event.videoId || null,
-    duration_sec: event.durationSec,
-    listened_sec: event.listenedSec,
-    audio_source: event.audioSource,
-    played_at: event.playedAt,
-    is_mock: event.isMock,
-    updated_at: event.updatedAt || event.playedAt,
+    videoId: event.videoId || null,
+    durationSec: event.durationSec,
+    listenedSec: event.listenedSec,
+    audioSource: event.audioSource,
+    playedAt: event.playedAt,
+    isMock: event.isMock,
+    updatedAt: event.updatedAt || event.playedAt,
   }
 }
 

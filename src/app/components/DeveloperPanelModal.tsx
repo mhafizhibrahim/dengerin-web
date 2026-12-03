@@ -3,7 +3,7 @@ import DiscordModal from './DiscordModal'
 import { useAuthStore } from '../store/authStore'
 import { useActivityStore } from '../store/activityStore'
 import { getAppNow, useDevStore, type WrappedPersonaId } from '../store/devStore'
-import { getSupabase } from '../lib/supabase'
+import { firebaseConfigured, firebaseTarget } from '../lib/firebase'
 import { getWrappedYear } from '../lib/wrappedSeason'
 
 type Tab = 'time' | 'mock' | 'sync' | 'diag'
@@ -11,7 +11,7 @@ const TABS = [
   { id: 'time' as const, label: 'Time Machine' },
   { id: 'mock' as const, label: 'Mock Data' },
   { id: 'sync' as const, label: 'Sync Inspector' },
-  { id: 'diag' as const, label: 'Diagnostik' },
+  { id: 'diag' as const, label: 'System Diagnostics' },
 ]
 
 const PERSONAS: Array<{ id: WrappedPersonaId | ''; label: string }> = [
@@ -22,6 +22,12 @@ const PERSONAS: Array<{ id: WrappedPersonaId | ''; label: string }> = [
   { id: 'marathoner', label: 'Maraton Musik' },
   { id: 'lossless-collector', label: 'Kolektor Audio Jernih' },
   { id: 'mood-traveler', label: 'Penikmat Lintas Suasana' },
+]
+
+const TIME_PRESETS: Array<{ label: string; month: number; day: number }> = [
+  { label: '15 Desember', month: 12, day: 15 },
+  { label: '1 Januari', month: 1, day: 1 },
+  { label: '15 Juni', month: 6, day: 15 },
 ]
 
 export default function DeveloperPanelModal({ open, onClose, onOpenWrapped }: { open: boolean; onClose: () => void; onOpenWrapped: (year?: number) => void }) {
@@ -35,7 +41,7 @@ export default function DeveloperPanelModal({ open, onClose, onOpenWrapped }: { 
   const syncNow = useActivityStore((s) => s.syncNow)
   const dev = useDevStore()
   const isDevRole = auth.profile?.role === 'developer' && auth.status === 'authenticated'
-  const canCloud = isDevRole && Boolean(getSupabase())
+  const canCloud = isDevRole && firebaseConfigured
 
   const counts = useMemo(() => {
     const real = events.filter((e) => !e.isMock).length
@@ -48,13 +54,13 @@ export default function DeveloperPanelModal({ open, onClose, onOpenWrapped }: { 
 
   const run = async (label: string, fn: () => Promise<void> | void) => {
     setBusy(label); setStatus('')
-    try { await fn(); setStatus(`${label}: selesai`) } catch (e) { setStatus(`${label}: ${e instanceof Error ? e.message : 'gagal'}`) }
+    try { await fn(); } catch (e) { setStatus(`${label}: ${e instanceof Error ? e.message : 'gagal'}`) }
     finally { setBusy('') }
   }
 
   return (
     <DiscordModal open={open} onClose={onClose} title="Developer Panel" tabs={TABS} activeTab={tab} onTabChange={setTab} layoutId="soniv-dev-modal">
-      {!isDevRole && <p className="mb-4 rounded-xl bg-elevated px-3 py-2 text-[11px] text-secondary">Mode <span className="font-bold text-ink">Lokal saja</span>. Aksi cloud aktif hanya saat login sebagai akun developer.</p>}
+      {!isDevRole && <p className="mb-4 rounded-xl bg-elevated px-3 py-2 text-[11px] text-secondary">Mode <span className="font-bold text-ink">Lokal saja</span>. Aksi cloud aktif hanya saat login sebagai akun developer terverifikasi.</p>}
       {status && <p className="mb-4 text-xs font-semibold text-accent">{status}</p>}
 
       {tab === 'time' && (
@@ -64,7 +70,9 @@ export default function DeveloperPanelModal({ open, onClose, onOpenWrapped }: { 
             <p className="mt-1 text-[11px] text-secondary">Hanya memengaruhi musim/UI Wrapped, bukan timestamp event nyata.</p>
             <div className="mt-3 flex flex-wrap gap-2">
               <input type="datetime-local" value={dev.nowOverrideIso ? dev.nowOverrideIso.slice(0, 16) : ''} onChange={(e) => dev.setNowOverrideIso(e.target.value ? new Date(e.target.value).toISOString() : '')} className="rounded-xl bg-elevated px-3 py-2 text-xs text-ink" />
-              <button type="button" onClick={() => dev.setNowOverrideIso(new Date(`${new Date().getFullYear()}-12-15T10:00:00`).toISOString())} className="rounded-full bg-elevated px-3 py-2 text-[11px] font-bold text-secondary hover:text-ink">15 Desember</button>
+              {TIME_PRESETS.map((preset) => (
+                <button key={preset.label} type="button" onClick={() => dev.setNowOverrideIso(new Date(`${new Date().getFullYear()}-${String(preset.month).padStart(2, '0')}-${String(preset.day).padStart(2, '0')}T10:00:00`).toISOString())} className="rounded-full bg-elevated px-3 py-2 text-[11px] font-bold text-secondary hover:text-ink">{preset.label}</button>
+              ))}
               <button type="button" onClick={() => dev.resetNowOverride()} className="rounded-full bg-elevated px-3 py-2 text-[11px] font-bold text-secondary hover:text-ink">Reset Waktu</button>
             </div>
             <p className="mt-3 text-[11px] text-muted">getAppNow(): {getAppNow().toLocaleString()}</p>
@@ -94,24 +102,28 @@ export default function DeveloperPanelModal({ open, onClose, onOpenWrapped }: { 
             </label>
             <div className="mt-3 flex flex-wrap gap-2">
               {[50,250,1000].map((count) => (
-                <button key={count} type="button" disabled={busy !== ''} onClick={() => void run(`+${count} mock`, async () => { await seedMock(count, dev.mockRatioPc, false) })} className="rounded-full bg-elevated px-3 py-2 text-[11px] font-bold text-secondary hover:text-ink disabled:opacity-50">+{count} Event</button>
+                <button key={count} type="button" disabled={busy !== ''} onClick={() => void run(`+${count} mock`, async () => {
+                  const cloud = dev.allowCloudMocks && canCloud
+                  const res = await seedMock(count, dev.mockRatioPc, cloud)
+                  setStatus(`+${res.added} event mock${cloud ? ` • Cloud: ${res.cloud}` : ' lokal'}.`)
+                })} className="rounded-full bg-elevated px-3 py-2 text-[11px] font-bold text-secondary hover:text-ink disabled:opacity-50">+{count} Event</button>
               ))}
             </div>
             <label className={`mt-4 flex items-center gap-2 text-[11px] ${canCloud ? 'text-secondary' : 'text-muted'}`}>
-              <input type="checkbox" disabled={!canCloud} id="mock-cloud" />
-              Ikut simpan mock ke Supabase {canCloud ? '' : '(Lokal saja)'}
+              <input
+                type="checkbox"
+                disabled={!canCloud}
+                checked={dev.allowCloudMocks}
+                onChange={(e) => dev.setAllowCloudMocks(e.target.checked)}
+              />
+              Ikut simpan mock ke Firestore {canCloud ? '' : '(Lokal saja)'}
             </label>
+            <p className="mt-1 text-[10px] text-muted">Mock tidak pernah diunggah kecuali akun developer terverifikasi dan opsi ini aktif.</p>
             <div className="mt-3 flex flex-wrap gap-2">
-              <button type="button" disabled={busy !== ''} onClick={() => void run('Seed cloud', async () => {
-                const cloud = (document.getElementById('mock-cloud') as HTMLInputElement | null)?.checked ?? false
-                const res = await seedMock(250, dev.mockRatioPc, cloud && canCloud)
-                setStatus(`+250 event. Cloud: ${res.cloud}`)
-              })} className="rounded-full bg-accent px-4 py-2 text-xs font-bold text-canvas disabled:opacity-50">Seed +250 (sesuai opsi cloud)</button>
               <button type="button" disabled={busy !== ''} onClick={() => void run('Hapus mock', async () => {
-                const cloud = (document.getElementById('mock-cloud') as HTMLInputElement | null)?.checked ?? false
-                const res = await removeMock(cloud && canCloud)
+                const res = await removeMock(canCloud)
                 setStatus(`Hapus ${res.removed} mock. Cloud: ${res.cloud}`)
-              })} className="rounded-full bg-elevated px-4 py-2 text-xs font-bold text-secondary hover:text-ink disabled:opacity-50">Hapus Semua Data Mock</button>
+              })} className="rounded-full bg-[#EF4444] px-4 py-2 text-xs font-bold text-white hover:bg-[#DC2626] disabled:opacity-50">Hapus Semua Data Mock</button>
             </div>
           </div>
         </div>
@@ -120,11 +132,12 @@ export default function DeveloperPanelModal({ open, onClose, onOpenWrapped }: { 
       {tab === 'sync' && (
         <div className="space-y-4">
           <div className="rounded-2xl bg-panel p-4 text-sm text-secondary">
-            <p>Supabase: <span className="font-bold text-ink">{getSupabase() ? 'terkonfigurasi' : 'belum'}</span></p>
-            <p>User: <span className="font-bold text-ink">{auth.email || 'guest'}</span> • Role: <span className="font-bold text-ink">{auth.profile?.role || '-'}</span></p>
+            <p>Firebase: <span className="font-bold text-ink">{firebaseConfigured ? 'terkonfigurasi' : 'belum'}</span> • <span className="font-mono text-[11px]">{firebaseTarget()}</span></p>
+            <p>User: <span className="font-bold text-ink">{auth.email || 'guest'}</span> • Role: <span className="font-bold text-ink">{auth.profile?.role || '-'}</span> • Verifikasi: <span className="font-bold text-ink">{auth.emailVerified ? 'ya' : 'belum'}</span></p>
             <p>Asli: <span className="font-bold text-ink">{counts.real}</span> • Mock: <span className="font-bold text-ink">{counts.mock}</span></p>
             <p>PC: <span className="font-bold text-ink">{counts.pc}</span> • Android: <span className="font-bold text-ink">{counts.android}</span> • Unsynced: <span className="font-bold text-ink">{counts.unsynced}</span></p>
-            <p>Last sync: <span className="font-bold text-ink">{auth.lastSyncedAt ? new Date(auth.lastSyncedAt).toLocaleString() : '-'}</span></p>
+            <p>Sync: <span className="font-bold text-ink">{auth.syncStatus}</span> • Last sync: <span className="font-bold text-ink">{auth.lastSyncedAt ? new Date(auth.lastSyncedAt).toLocaleString() : '-'}</span></p>
+            {auth.syncError && <p className="mt-1 text-xs font-semibold text-[#EF4444]">{auth.syncError}</p>}
           </div>
           <div className="flex flex-wrap gap-2">
             <button type="button" disabled={!canCloud || busy !== ''} onClick={() => void run('Sync', async () => { await syncNow('manual') })} className="rounded-full bg-accent px-4 py-2 text-xs font-bold text-canvas disabled:opacity-50">Sinkronkan Sekarang</button>
@@ -135,8 +148,9 @@ export default function DeveloperPanelModal({ open, onClose, onOpenWrapped }: { 
 
       {tab === 'diag' && (
         <div className="space-y-3 rounded-2xl bg-panel p-4 text-[11px] text-secondary">
-          <p>Auth status: <span className="font-bold text-ink">{auth.status}</span> • Sync: <span className="font-bold text-ink">{auth.syncStatus}</span></p>
-          <p>Events: <span className="font-bold text-ink">{events.length}</span> • Unsynced: <span className="font-bold text-ink">{counts.unsynced}</span></p>
+          <p>Auth status: <span className="font-bold text-ink">{auth.status}</span> • Sync: <span className="font-bold text-ink">{auth.syncStatus}</span> • Visibility: <span className="font-bold text-ink">{typeof document !== 'undefined' ? document.visibilityState : '-'}</span></p>
+          <p>Events: <span className="font-bold text-ink">{events.length}</span> • Unsynced: <span className="font-bold text-ink">{counts.unsynced}</span> • Cloud mock: <span className="font-bold text-ink">{dev.allowCloudMocks ? 'aktif' : 'nonaktif'}</span></p>
+          <p>Firestore: <span className="font-bold text-ink">{firebaseConfigured ? `users/{uid}/listening_events • ${firebaseTarget()}` : 'belum dikonfigurasi'}</span></p>
           <p>App time: <span className="font-bold text-ink">{getAppNow().toISOString()}</span></p>
           <div className="flex flex-wrap gap-2 pt-2">
             <button type="button" onClick={() => { localStorage.removeItem('soniv-wrapped-banner-dismissed'); setStatus('Flag banner wrapped direset.') }} className="rounded-full bg-elevated px-3 py-2 font-bold text-secondary hover:text-ink">Reset Flag Banner</button>

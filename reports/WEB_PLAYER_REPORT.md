@@ -4288,3 +4288,92 @@ Dijalankan: `npx vitest run` lulus (4 file, 11 test); `npm run build` lulus (`ts
 ### A47.10 Dampak
 
 Pengguna dapat memakai soniv penuh tanpa akun; login menambah sinkronisasi lintas perangkat. Aktivitas PC/Android punya fondasi event idempoten tahan offline. Developer mendapat alat diagnostik aman. Wrapped/Stats memberi ringkasan tanpa mengganggu audio engine utama. Kontrak lama dipertahankan: zero-copy `streamLocal()`, Local Lossless Library, Offline Cache, Smart Automix, Visualizer, Floating Lyrics, Discord RPC, P0/P1, dan link APK Android lama.
+
+## A48. Firebase Google Auth, Sinkronisasi Firestore PC+Android, Developer Panel, Wrapped, dan Stats (Revisi 48)
+
+### A48.1 Ringkasan
+
+Revisi 48 mengganti fondasi akun Supabase dengan Firebase Authentication (Google) dan Cloud Firestore tanpa mengubah janji mode lokal. Saat konfigurasi Firebase kosong, perangkat offline, atau pengguna memilih "Lanjut Tanpa Akun", soniv tetap berjalan penuh secara lokal: pencarian, pemutaran, Local Lossless Library, Offline Cache, Smart Automix, Visualizer, Floating Lyrics, dan Discord RPC tidak bergantung pada jaringan. Login Google menambahkan sinkronisasi aktivitas mendengar lintas PC dan Android APK, Developer Panel, Wrapped 8 slide, dan dashboard `/app/stats`.
+
+Filosofi penyimpanan tetap lokal-first. Setiap event ditulis ke localStorage lebih dulu, baru dipush ke Firestore secara idempoten. Tarikan memakai cursor `updatedAt` dan fallback penuh, sehingga perangkat yang lama offline dapat menyusul tanpa menduplikasi lagu.
+
+### A48.2 Proyek Firebase & Konfigurasi
+
+- Proyek Firebase tunggal `dengerin-c2b40` (nomor proyek `133034370453`), Web App `soniv-desktop` (`1:133034370453:web:5162f8b119bd177c0b429c`).
+- Firestore Native default database aktif di region `asia-southeast2`; Authentication provider Google aktif dengan Web client OAuth yang sama dengan APK Android.
+- `.env.example` memuat tujuh kunci: `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`, `VITE_GOOGLE_OAUTH_CLIENT_ID`. Nilai asli hanya ada di `.env.local` yang diabaikan `.gitignore` (`.env.*`).
+- `src/app/lib/firebase.ts`: `firebaseConfigured` mensyaratkan apiKey, authDomain, projectId, dan appId; `getFirebaseAuth()` memakai `browserLocalPersistence`; `getFirestoreDb()` memakai `experimentalForceLongPolling` di Tauri agar WebChannel tidak diblokir webview/CSP; `firebaseTarget()` menyajikan nama proyek untuk diagnostik tanpa membocorkan kredensial.
+- `firebase@^12.19.0` (SDK modular v10+); `@supabase/supabase-js` dan `src/app/lib/supabase.ts` dihapus.
+- Domain `127.0.0.1` ditambahkan ke authorized domains Firebase Auth melalui Identity Toolkit Admin API agar popup loopback desktop sah.
+
+### A48.3 Login Google Desktop: Browser Sistem + Loopback
+
+Desktop tidak membuka popup di dalam webview. Alurnya:
+
+1. `POST /api/auth/google/start` membuat `state` + `nonce` sekali pakai (TTL 5 menit) dan mengembalikan URL halaman otorisasi.
+2. `openExternalUrl()` membuka browser sistem ke halaman loopback `127.0.0.1:3001` yang memuat Firebase compat dan memanggil `signInWithPopup`.
+3. Halaman mengirim `id_token` Google (atau `access_token` sebagai fallback resmi Firebase) ke `POST /api/auth/google/complete` bersama `state` + `nonce`.
+4. Klien desktop memanggil `GET /api/auth/google/poll?state=...` setiap 1,2 detik, maksimal 3 menit, dan dapat dibatalkan lewat `AbortController` + `DELETE /api/auth/google/start?state=...`.
+5. `GoogleAuthProvider.credential(idToken, accessToken)` + `signInWithCredential` menyelesaikan sesi Firebase di webview.
+
+Pengamanan rute: seluruh `/api/auth/google/*` hanya menerima request loopback; request LAN mengembalikan `403 { "code": "LOOPBACK_ONLY" }` bahkan untuk `OPTIONS`, sehingga tidak ada jalur CORS. `state`/`nonce` tidak cocok → `403`/`410`, sesi yang sudah dipakai → `409 STATE_ALREADY_USED`, dan polling setelah token diambil → `404`. Di web biasa, login memakai `signInWithPopup` langsung.
+
+### A48.4 Profil `users/{uid}` & Aturan Merge
+
+- Dokumen profil Android di `users/{uid}` tidak pernah ditimpa. `setDoc(..., { merge: true })` hanya mengisi field yang belum ada (`email`, `displayName`/`display_name`, `photoUrl`/`photo_url`), sehingga `photoUrl`, `totalXp`, `level`, `devBadge`, `spotifyDisplayName`, dan field Android lain tetap utuh.
+- `role` tidak pernah ditulis bila sudah ada. Hanya pengguna baru mendapat `role: 'user'`; developer ditentukan oleh `profile.role === 'developer'` atau email terverifikasi `ibrahimhafiz840@gmail.com`.
+- Perubahan nama tampilan dari web hanya menulis `displayName`, `profileUpdatedBy: 'web'`, dan `profileUpdatedAt`, bukan seluruh dokumen.
+- Firestore rules yang sudah terpasang membatasi baca/tulis ke pemilik `uid`, memblokir eskalasi `role`, dan mengizinkan tulisan event `isMock` hanya untuk developer.
+
+### A48.5 Sinkronisasi Aktivitas Firestore
+
+- Path event: `users/{uid}/listening_events/{clientEventId}`; push memakai `setDoc(..., { merge: true })` dalam batch maksimal 200 dokumen.
+- Tarikan inkremental: `where('updatedAt', '>', Timestamp.fromDate(cursor))` + `orderBy('updatedAt', 'asc')` + `limit(5000)`; bila index/field lama tidak cocok atau hasil kosong pada sinkronisasi pertama, tarikan penuh menjadi fallback.
+- `ListeningEvent` tetap kompatibel dengan APK Kotlin: normalizer menerima `snake_case`/`camelCase` dan `Timestamp`/ISO string/number millis; `playedAt`/`updatedAt` selalu dipetakan ke `Timestamp` saat menulis.
+- Mock tidak pernah diunggah kecuali pengguna adalah developer dan checkbox cloud-mock aktif. Event mock tetap bisa dipakai untuk menguji Wrapped/Stats secara lokal.
+- Cache dan cursor dipisah per `uid` (`soniv-activity-events-v1:<uid>`, `soniv-activity-sync-v2:<uid>`). Aktivitas tamu pra-login digabung ke akun pertama yang login, lalu akun berikutnya terisolasi penuh. Sign-out mengembalikan tampilan ke namespace tamu tanpa menghapus data akun.
+- Sinkronisasi otomatis berjalan saat login, saat `online`, dan setiap 5 menit; ditunda saat offline atau `document.hidden`. Sinkronisasi manual dan penuh tersedia dari UI akun.
+- Cermin disk `/api/activity` tetap dipakai untuk tamu agar perilaku lama P0/P1 tidak berubah; akun tidak menulis file global agar tidak saling menimpa.
+
+### A48.6 Developer Panel
+
+`DeveloperPanelModal.tsx` + `devStore.ts` (termasuk `allowCloudMocks`) menyediakan:
+
+- Time Machine: 15 Desember, 1 Januari, 15 Juni, dan Reset, hanya memengaruhi musim/tampilan Wrapped.
+- Mock seeder +50/+250/+1000 dengan rasio PC/Android bawaan 60/40; tombol +N menghormati checkbox cloud dan melaporkan jumlah lokal vs cloud.
+- Checkbox "cloud mock" hanya aktif untuk developer login; aksi cloud lain terkunci.
+- Tombol merah "Hapus Semua Data Mock" menghapus mock lokal dan, bila dipilih, mock cloud; hasil 0 event mock diverifikasi.
+- Sync Inspector menampilkan status, cursor, jumlah unsynced, dan error terakhir. System Diagnostics menampilkan target Firebase, konfigurasi, platform, dan reset flag lokal.
+
+### A48.7 soniv Wrapped 8 Slide
+
+`WrappedModal.tsx` mempertahankan tema dan menambah alur story:
+
+1. Intro musim, 2. Total menit/lagu, 3. Lagu teratas, 4. Artis teratas, 5. Jam/hari puncak, 6. Perangkat + streak, 7. Persona, 8. Poster/share.
+
+Auto-advance 6,5 detik per slide dengan progress segmented, berhenti saat pengguna menahan (hold) dan lanjut setelah dilepas. Navigasi keyboard (panah, Space, Esc), focus trap dan pemulihan fokus saat modal ditutup. Soundtrack memakai elemen audio terpisah, default mute, dan tidak menyentuh queue utama, resume, visualizer, atau Discord RPC. Poster diekspor 1080×1920 dengan empat tema: Hijau Neon `#25F16B`, Hitam Minimalis, Ungu Elektrik, Oranye Hangat.
+
+### A48.8 Dashboard `/app/stats`
+
+`StatsPage.tsx`:
+
+- Analitik di-memoize berdasarkan `(period, deviceFilter, year)` agar filter tidak menghitung ulang seluruh event.
+- Filter periode: 7 Hari, 30 Hari, Tahun Ini, Sepanjang Waktu. Filter perangkat: Semua, PC, Android APK.
+- Empat kartu KPI, bar perbandingan PC/Android, status sinkronisasi, Top 10 lagu dan artis yang bisa diklik, chart jam/bulanan aksesibel (label + nilai teks), ekspor JSON, dan reset lokal dengan konfirmasi.
+
+### A48.9 CSP Tauri & Validasi URL Rust
+
+- `src-tauri/tauri.conf.json` menambah host Firebase/Google pada `connect-src` (`*.googleapis.com`, `*.firebaseapp.com`, `*.firebaseio.com`, `securetoken.googleapis.com`, `identitytoolkit.googleapis.com`, `firestore.googleapis.com`, `accounts.google.com`, `apis.google.com`, `www.gstatic.com`), `frame-src`, `img-src`, dan `script-src` sesuai kebutuhan login.
+- `src-tauri/src/lib.rs`: `ALLOWED_EXTERNAL_HOSTS` mencakup host auth/Firebase/Google; `validate_external_url()` tetap menolak kredensial di URL dan skema selain HTTPS/loopback-LAN. Unit test Rust diperluas dan lulus.
+
+### A48.10 Verifikasi
+
+Dijalankan: `npx tsc --noEmit` bersih; `npm test` lulus (4 file, 13 test, termasuk normalisasi `Timestamp`/millis dan pemetaan dokumen Firestore); `npm run build` lulus (hanya peringatan ukuran chunk `AppPlayer`); `npm run backend:build` lulus; `cargo check` lulus; `cargo test --lib` lulus (3 test). Statis: 0 properti `border` di `src/`, 0 istilah terlarang proyek, `src/config/release.ts` dan `src/hooks/useRelease.ts` byte-identik, `.env.local` terverifikasi gitignored oleh `.gitignore:9`.
+
+Verifikasi runtime backend hasil build: `/health` loopback `200`; `/api/activity` loopback `200`, LAN `403`; `/api/auth/google/start` loopback `200` dengan `state` + URL otorisasi, LAN dan `OPTIONS` LAN `403 LOOPBACK_ONLY`; halaman authorize `200`; `complete` dengan access token `200`; poll mengembalikan token; poll kedua `404`; nonce salah `410`. Identity Toolkit `createAuthUri` mengembalikan `authUri` untuk client OAuth yang dikonfigurasi.
+
+`npm run tauri:build` lulus dan `copy-release` berhasil: `release/soniv.exe` (12.548.096 B), `release/soniv-setup.exe` (33.395.820 B), `release/node.exe` dan `release/node-x86_64-pc-windows-msvc.exe` (100.097.864 B), `release/resources/backend/standalone.mjs` (2.008.296 B).
+
+### A48.11 Dampak
+
+Mode lokal tetap utuh dan tidak memerlukan akun. Login Google kini menghubungkan PC dan APK Android lewat Firestore dengan idempotensi, cursor, dan isolasi akun yang jelas. Developer mendapat alat uji Wrapped/Stats yang aman, pengguna mendapat dashboard lintas perangkat, dan Wrapped menjadi pengalaman 8 slide yang dapat dibagikan sebagai poster 1080×1920. Kontrak lama dipertahankan: zero-copy `streamLocal()`, `Range`, `crossOrigin='anonymous'`, Local Lossless Library, Offline Cache, Smart Automix, Visualizer, Floating Lyrics, Discord RPC, P0 sidecar/`backend.log`, P1 `X-Soniv-Token`/`403 LOOPBACK_ONLY`, serta tautan APK Android.

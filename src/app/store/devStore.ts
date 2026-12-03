@@ -15,12 +15,14 @@ export interface DevState {
   wrappedPersonaOverride: WrappedPersonaId | ''
   wrappedOpenSlide: number
   mockRatioPc: number
+  allowCloudMocks: boolean
   setNowOverrideIso: (value: string) => void
   resetNowOverride: () => void
   setForceWrappedBanner: (value: boolean) => void
   setWrappedPersonaOverride: (value: WrappedPersonaId | '') => void
   setWrappedOpenSlide: (value: number) => void
   setMockRatioPc: (value: number) => void
+  setAllowCloudMocks: (value: boolean) => void
 }
 
 export const useDevStore = create<DevState>()(
@@ -31,12 +33,14 @@ export const useDevStore = create<DevState>()(
       wrappedPersonaOverride: '',
       wrappedOpenSlide: 0,
       mockRatioPc: 60,
+      allowCloudMocks: false,
       setNowOverrideIso: (value) => set({ nowOverrideIso: value }),
       resetNowOverride: () => set({ nowOverrideIso: '' }),
       setForceWrappedBanner: (value) => set({ forceWrappedBanner: value }),
       setWrappedPersonaOverride: (value) => set({ wrappedPersonaOverride: value }),
       setWrappedOpenSlide: (value) => set({ wrappedOpenSlide: Math.max(0, Math.min(7, Math.round(value))) }),
       setMockRatioPc: (value) => set({ mockRatioPc: Math.max(0, Math.min(100, Math.round(value))) }),
+      setAllowCloudMocks: (value) => set({ allowCloudMocks: value }),
     }),
     {
       name: 'soniv-dev-store-v1',

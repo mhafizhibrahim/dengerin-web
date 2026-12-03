@@ -407,7 +407,7 @@ fn focus_main_window(app: &AppHandle) {
 }
 
 /// Host HTTPS yang boleh dibuka dari aplikasi desktop.
-const ALLOWED_EXTERNAL_HOSTS: [&str; 7] = [
+const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "github.com",
     "objects.githubusercontent.com",
     "release-assets.githubusercontent.com",
@@ -415,6 +415,15 @@ const ALLOWED_EXTERNAL_HOSTS: [&str; 7] = [
     "soniv.my.id",
     "www.soniv.my.id",
     "soniv-web.vercel.app",
+    // Firebase Authentication + Google Sign-In (desktop loopback flow).
+    "dengerin-c2b40.firebaseapp.com",
+    "dengerin-c2b40.web.app",
+    "accounts.google.com",
+    "apis.google.com",
+    "www.gstatic.com",
+    "identitytoolkit.googleapis.com",
+    "securetoken.googleapis.com",
+    "firestore.googleapis.com",
 ];
 
 fn is_loopback_or_lan_host(host: &str) -> bool {
@@ -788,6 +797,13 @@ mod tests {
             "http://127.0.0.1:3001/connect?code=123456",
             "http://localhost:3001/connect",
             "http://192.168.1.2:3001/connect?code=123456",
+            "https://dengerin-c2b40.firebaseapp.com/__/auth/handler",
+            "https://accounts.google.com/o/oauth2/v2/auth",
+            "https://apis.google.com/js/api.js",
+            "https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js",
+            "https://identitytoolkit.googleapis.com/v1/accounts:lookup",
+            "https://securetoken.googleapis.com/v1/token",
+            "http://127.0.0.1:3001/api/auth/google/authorize?state=abc",
         ] {
             assert!(validate_external_url(url).is_ok(), "harus diterima: {url}");
         }

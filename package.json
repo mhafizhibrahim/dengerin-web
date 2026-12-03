@@ -18,8 +18,8 @@
     "node": ">=22.0.0"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.57.4",
     "@tauri-apps/api": "^2.13.0",
+    "firebase": "^12.19.0",
     "framer-motion": "^14.14.0",
     "music-metadata": "^11.16.1",
     "qrcode.react": "^4.2.0",

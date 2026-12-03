@@ -233,12 +233,284 @@ function serveStatic(req: IncomingMessage, res: ServerResponse, pathname: string
   createReadStream(file).pipe(res)
 }
 
-const server = createServer((req, res) => {
-  if (applyLocalHeaders(req, res)) return
+/* ------------------------------------------------------------------ *
+ * OAuth Google desktop lewat browser sistem + callback loopback.
+ * State & nonce sekali pakai, TTL 5 menit, polling maksimal 3 menit.
+ * ------------------------------------------------------------------ */
 
+type DesktopAuthConfig = {
+  apiKey: string
+  authDomain: string
+  projectId: string
+  storageBucket: string
+  messagingSenderId: string
+  appId: string
+}
+
+type DesktopAuthSession = {
+  nonce: string
+  createdAt: number
+  firebaseConfig: DesktopAuthConfig
+  idToken?: string
+  accessToken?: string
+}
+
+const DESKTOP_AUTH_TTL_MS = 5 * 60 * 1000
+const desktopAuthSessions = new Map<string, DesktopAuthSession>()
+
+function desktopAuthCleanup(): void {
+  const now = Date.now()
+  for (const [state, session] of desktopAuthSessions) {
+    if (now - session.createdAt > DESKTOP_AUTH_TTL_MS) desktopAuthSessions.delete(state)
+  }
+}
+
+function asNonEmptyString(value: unknown, max: number): string {
+  return typeof value === 'string' ? value.trim().slice(0, max) : ''
+}
+
+function parseDesktopConfig(value: unknown): DesktopAuthConfig | null {
+  if (!value || typeof value !== 'object') return null
+  const record = value as Record<string, unknown>
+  const config: DesktopAuthConfig = {
+    apiKey: asNonEmptyString(record.apiKey, 200),
+    authDomain: asNonEmptyString(record.authDomain, 200),
+    projectId: asNonEmptyString(record.projectId, 120),
+    storageBucket: asNonEmptyString(record.storageBucket, 200),
+    messagingSenderId: asNonEmptyString(record.messagingSenderId, 80),
+    appId: asNonEmptyString(record.appId, 200),
+  }
+  if (!config.apiKey || !config.authDomain || !config.projectId || !config.appId) return null
+  if (!/^[a-z0-9.-]+\.firebaseapp\.com$/i.test(config.authDomain)) return null
+  if (!/^[a-z0-9-]+$/i.test(config.projectId)) return null
+  return config
+}
+
+function readRequestBody(req: IncomingMessage, limit = 64 * 1024): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let size = 0
+    let tooLarge = false
+    const chunks: Buffer[] = []
+    req.on('data', (chunk: Buffer) => {
+      size += chunk.length
+      if (size > limit) {
+        tooLarge = true
+        return
+      }
+      chunks.push(chunk)
+    })
+    req.on('end', () => {
+      if (tooLarge) reject(new Error('BODY_TOO_LARGE'))
+      else resolve(Buffer.concat(chunks).toString('utf8'))
+    })
+    req.on('error', reject)
+  })
+}
+
+function sendHtml(res: ServerResponse, status: number, html: string): void {
+  res.statusCode = status
+  res.setHeader('Content-Type', 'text/html; charset=utf-8')
+  res.setHeader('Cache-Control', 'no-store')
+  res.setHeader('Referrer-Policy', 'no-referrer')
+  res.setHeader('X-Content-Type-Options', 'nosniff')
+  res.end(html)
+}
+
+function desktopAuthPage(state: string, nonce: string, config: DesktopAuthConfig): string {
+  const payload = JSON.stringify({ state, nonce, config }).replace(/</g, '\\u003c')
+  return `<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Masuk soniv</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0d0c;color:#f3f7f4;font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+.card{width:min(92vw,420px);background:#141816;border-radius:28px;padding:32px;box-shadow:0 30px 90px rgba(0,0,0,.65)}
+h1{margin:0;font-size:24px;letter-spacing:-.03em}p{color:#a7b0aa;font-size:14px;line-height:1.6}
+button{width:100%;height:48px;border:0;border-radius:999px;background:#25F16B;color:#04140a;font-size:15px;font-weight:800;cursor:pointer}
+button:disabled{opacity:.6;cursor:wait}.status{min-height:20px;font-size:13px;color:#25F16B}.err{color:#ff8080}.small{font-size:11px;color:#77807a}
+</style></head><body><main class="card">
+<p style="margin:0 0 6px;font-size:11px;font-weight:800;letter-spacing:.18em;color:#77807a">SONIV DESKTOP</p>
+<h1>Masuk dengan Google</h1>
+<p>Login ini menghubungkan aktivitas PC dan Android. Setelah selesai, kembali ke aplikasi soniv.</p>
+<button id="login" type="button">Lanjutkan dengan Google</button>
+<p id="status" class="status" role="status" aria-live="polite"></p>
+<p class="small">Halaman ini hanya dapat diakses dari perangkat ini. Jangan tutup sebelum login selesai.</p>
+</main>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-auth-compat.js"></script>
+<script>
+(function(){
+  var DATA = ${payload};
+  var status = document.getElementById('status');
+  var button = document.getElementById('login');
+  function setStatus(text, isError){ status.textContent = text; status.className = 'status' + (isError ? ' err' : ''); }
+  try { firebase.initializeApp(DATA.config); } catch (error) { setStatus('Firebase gagal dimuat: ' + error.message, true); return; }
+  var auth = firebase.auth();
+  button.addEventListener('click', function(){
+    button.disabled = true;
+    setStatus('Membuka jendela Google...');
+    var provider = new firebase.auth.GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    auth.signInWithPopup(provider).then(function(result){
+      var cred = result && result.credential ? result.credential : null;
+      var idToken = cred && cred.idToken ? cred.idToken : '';
+      var accessToken = cred && cred.accessToken ? cred.accessToken : '';
+      if (!idToken && !accessToken) throw new Error('Google tidak mengembalikan kredensial login.');
+      setStatus('Memverifikasi akun...');
+      return fetch('/api/auth/google/complete', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ state: DATA.state, nonce: DATA.nonce, idToken: idToken, accessToken: accessToken })
+      });
+    }).then(function(response){
+      if (!response.ok) throw new Error('Server menolak sesi login (' + response.status + ').');
+      setStatus('Berhasil! Kembali ke soniv...');
+      button.textContent = 'Login selesai';
+      setTimeout(function(){ window.close(); }, 1200);
+    }).catch(function(error){
+      button.disabled = false;
+      setStatus(error && error.message ? error.message : 'Login gagal. Coba lagi.', true);
+    });
+  });
+})();
+</script></body></html>`
+}
+
+async function handleDesktopAuth(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
+  const pathname = url.pathname
+  if (pathname === '/api/auth/google/start' && req.method === 'POST') {
+    desktopAuthCleanup()
+    let body: unknown
+    try {
+      body = JSON.parse(await readRequestBody(req))
+    } catch {
+      sendJson(res, 400, { error: 'Body login tidak sah', code: 'BAD_BODY' })
+      return true
+    }
+    const config = parseDesktopConfig((body as { firebaseConfig?: unknown } | null)?.firebaseConfig)
+    if (!config) {
+      sendJson(res, 400, { error: 'Konfigurasi Firebase tidak sah', code: 'BAD_FIREBASE_CONFIG' })
+      return true
+    }
+    const state = randomBytes(24).toString('hex')
+    const nonce = randomBytes(24).toString('hex')
+    desktopAuthSessions.set(state, { nonce, createdAt: Date.now(), firebaseConfig: config })
+    sendJson(res, 200, {
+      state,
+      url: `http://${LOOPBACK_HOST}:${PORT}/api/auth/google/authorize?state=${state}`,
+      expiresAt: Date.now() + DESKTOP_AUTH_TTL_MS,
+    })
+    return true
+  }
+
+  if (pathname === '/api/auth/google/start' && req.method === 'DELETE') {
+    const state = url.searchParams.get('state')?.trim() ?? ''
+    if (state) desktopAuthSessions.delete(state)
+    sendJson(res, 200, { ok: true })
+    return true
+  }
+
+  if (pathname === '/api/auth/google/authorize' && (req.method === 'GET' || req.method === 'HEAD')) {
+    desktopAuthCleanup()
+    const state = url.searchParams.get('state')?.trim() ?? ''
+    const session = desktopAuthSessions.get(state)
+    if (!session) {
+      sendHtml(res, 410, '<!doctype html><meta charset="utf-8"><title>Sesi berakhir</title><body style="background:#0b0d0c;color:#f3f7f4;font-family:sans-serif;padding:40px"><h1>Sesi login berakhir</h1><p>Kembali ke soniv lalu coba lagi.</p></body>')
+      return true
+    }
+    if (req.method === 'HEAD') {
+      res.statusCode = 200
+      res.setHeader('Content-Type', 'text/html; charset=utf-8')
+      res.end()
+      return true
+    }
+    sendHtml(res, 200, desktopAuthPage(state, session.nonce, session.firebaseConfig))
+    return true
+  }
+
+  if (pathname === '/api/auth/google/complete' && req.method === 'POST') {
+    desktopAuthCleanup()
+    let body: { state?: unknown; nonce?: unknown; idToken?: unknown; accessToken?: unknown }
+    try {
+      body = JSON.parse(await readRequestBody(req, 16 * 1024)) as typeof body
+    } catch {
+      sendJson(res, 400, { error: 'Body callback tidak sah', code: 'BAD_BODY' })
+      return true
+    }
+    const state = asNonEmptyString(body.state, 128)
+    const nonce = asNonEmptyString(body.nonce, 128)
+    const idToken = asNonEmptyString(body.idToken, 16 * 1024)
+    const accessToken = asNonEmptyString(body.accessToken, 4 * 1024)
+    const session = desktopAuthSessions.get(state)
+    if (!session) {
+      sendJson(res, 410, { error: 'Sesi login berakhir', code: 'STATE_NOT_FOUND' })
+      return true
+    }
+    if (session.nonce !== nonce) {
+      sendJson(res, 403, { error: 'Nonce login tidak cocok', code: 'NONCE_MISMATCH' })
+      return true
+    }
+    if (session.idToken || session.accessToken) {
+      sendJson(res, 409, { error: 'Sesi login sudah dipakai', code: 'STATE_ALREADY_USED' })
+      return true
+    }
+    // id_token Google berbentuk JWT; access token OAuth bersifat opaque.
+    if (idToken && idToken.split('.').length !== 3) {
+      sendJson(res, 400, { error: 'ID token tidak sah', code: 'BAD_ID_TOKEN' })
+      return true
+    }
+    if (!idToken && !accessToken) {
+      sendJson(res, 400, { error: 'Kredensial Google tidak dikirim', code: 'MISSING_CREDENTIAL' })
+      return true
+    }
+    session.idToken = idToken || undefined
+    session.accessToken = accessToken || undefined
+    sendJson(res, 200, { ok: true })
+    return true
+  }
+
+  if (pathname === '/api/auth/google/poll' && req.method === 'GET') {
+    desktopAuthCleanup()
+    const state = url.searchParams.get('state')?.trim() ?? ''
+    const session = desktopAuthSessions.get(state)
+    if (!session) {
+      sendJson(res, 404, { error: 'Sesi login tidak ditemukan', code: 'STATE_NOT_FOUND' })
+      return true
+    }
+    if (session.idToken || session.accessToken) {
+      const idToken = session.idToken ?? ''
+      const accessToken = session.accessToken ?? ''
+      desktopAuthSessions.delete(state)
+      sendJson(res, 200, { idToken, accessToken })
+      return true
+    }
+    sendJson(res, 200, { pending: true })
+    return true
+  }
+
+  sendJson(res, 404, { error: 'Rute login tidak ditemukan', code: 'ROUTE_NOT_FOUND' })
+  return true
+}
+
+const server = createServer((req, res) => {
   const url = new URL(req.url ?? '/', `http://${LOOPBACK_HOST}:${PORT}`)
   const pathname = url.pathname
   const loopback = isLoopbackRequest(req)
+
+  // Rute login tidak boleh menyentuh CORS/LAN sama sekali: non-loopback selalu 403.
+  if (pathname.startsWith('/api/auth/google/') && !loopback) {
+    sendJson(res, 403, { error: 'Hanya tersedia dari perangkat ini', code: 'LOOPBACK_ONLY' })
+    return
+  }
+
+  if (applyLocalHeaders(req, res)) return
+
+  if (pathname.startsWith('/api/auth/google/')) {
+    void handleDesktopAuth(req, res, url).catch((error) => {
+      if (res.headersSent || res.writableEnded) return
+      sendJson(res, 500, { error: error instanceof Error ? error.message : 'Login gagal', code: 'AUTH_INTERNAL' })
+    })
+    return
+  }
 
   if (pathname === '/health' && (req.method === 'GET' || req.method === 'HEAD')) {
     if (!loopback) {
