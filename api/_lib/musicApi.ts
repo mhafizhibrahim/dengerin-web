@@ -45,6 +45,12 @@ const YTM_PLAYLIST_TTL = 30 * 60 * 1000
 const YTM_PLAYLIST_MAX_PAGES = 100
 /** Anggaran waktu total untuk kontinuitas playlist besar (ms). */
 const YTM_PLAYLIST_BUDGET_MS = 25_000
+const RESOLVED_STREAM_CACHE_MAX = 120
+const RESOLVE_CACHE_MAX = 500
+const SPOTIFY_CACHE_MAX = 40
+const YTM_PLAYLIST_CACHE_MAX = 40
+const CATEGORY_CACHE_MAX = 64
+const COVER_CACHE_MAX = 64
 const SPOTIFY_PAGE_LIMIT = 100
 const SPOTIFY_EXTRA_BUDGET_MS = 18_000
 /** Batas konkurensi pencarian upstream agar tidak memicu rate-limit. */
@@ -89,13 +95,72 @@ interface StreamMetadata {
 
 type ResolvedStream = StreamInfo & { url: string; upstreamHeaders?: Record<string, string>; source?: 'googlevideo' | 'relay' }
 
+interface TtlEntry {
+  expiresAt: number
+}
+
+/**
+ * Cache TTL dengan batas jumlah entri. Map JavaScript mempertahankan urutan
+ * sisip, dan `get()` memindahkan entri yang dibaca ke akhir, sehingga entri
+ * paling depan selalu yang paling lama tidak dipakai (LRU). `sweep()` membuang
+ * entri kedaluwarsa tanpa menunggu akses berikutnya.
+ */
+class TtlCache<V extends TtlEntry> {
+  private readonly entries = new Map<string, V>()
+
+  constructor(
+    private readonly maxEntries: number,
+    private readonly ttlMs: number,
+  ) {}
+
+  get size(): number {
+    return this.entries.size
+  }
+
+  get(key: string): V | undefined {
+    const value = this.entries.get(key)
+    if (!value) return undefined
+    if (value.expiresAt <= Date.now()) {
+      this.entries.delete(key)
+      return undefined
+    }
+    this.entries.delete(key)
+    this.entries.set(key, value)
+    return value
+  }
+
+  set(key: string, value: V): void {
+    const now = Date.now()
+    // TTL entri tidak boleh melebihi batas cache, meski pemanggil lupa.
+    const expiresAt = Math.min(value.expiresAt, now + this.ttlMs)
+    const entry = expiresAt === value.expiresAt ? value : { ...value, expiresAt } as V
+    this.entries.delete(key)
+    this.entries.set(key, entry)
+    while (this.entries.size > this.maxEntries) {
+      const oldest = this.entries.keys().next().value
+      if (oldest === undefined) break
+      this.entries.delete(oldest)
+    }
+  }
+
+  delete(key: string): void {
+    this.entries.delete(key)
+  }
+
+  sweep(now = Date.now()): void {
+    for (const [key, value] of this.entries) {
+      if (value.expiresAt <= now) this.entries.delete(key)
+    }
+  }
+}
+
 const searchCache = new Map<string, { expiresAt: number; value: SearchResponse }>()
-const ytmPlaylistCache = new Map<string, { expiresAt: number; value: YtmPlaylistResponse }>()
+const ytmPlaylistCache = new TtlCache<{ expiresAt: number; value: YtmPlaylistResponse }>(YTM_PLAYLIST_CACHE_MAX, YTM_PLAYLIST_TTL)
 const ytmPlaylistPending = new Map<string, Promise<YtmPlaylistResponse>>()
-const spotifyCache = new Map<string, { expiresAt: number; value: SpotifyPlaylist }>()
-const resolveCache = new Map<string, { expiresAt: number; value: ResolvedTrack }>()
+const spotifyCache = new TtlCache<{ expiresAt: number; value: SpotifyPlaylist }>(SPOTIFY_CACHE_MAX, SPOTIFY_TTL)
+const resolveCache = new TtlCache<{ expiresAt: number; value: ResolvedTrack }>(RESOLVE_CACHE_MAX, RESOLVE_TTL)
 const artistCache = new Map<string, { expiresAt: number; value: ApiArtistDetail }>()
-const resolvedStreamCache = new Map<string, ResolvedStream>()
+const resolvedStreamCache = new TtlCache<ResolvedStream>(RESOLVED_STREAM_CACHE_MAX, DIRECT_URL_TTL)
 const streamCache = new Map<string, StreamMetadata>()
 /** Ukuran potongan terakhir yang diterima hulu, dipakai untuk menghindari probe gagal. */
 const upstreamChunkHints = new Map<string, { bytes: number; expiresAt: number }>()
@@ -288,9 +353,9 @@ interface CoverEntry {
   expiresAt: number
 }
 
-const coverCache = new Map<string, CoverEntry>()
+const coverCache = new TtlCache<CoverEntry>(COVER_CACHE_MAX, BROWSE_TTL)
 const coverPending = new Map<string, Promise<CoverEntry>>()
-const categoryCache = new Map<string, { expiresAt: number; value: CategoryTracksResponse }>()
+const categoryCache = new TtlCache<{ expiresAt: number; value: CategoryTracksResponse }>(CATEGORY_CACHE_MAX, CATEGORY_TTL)
 const categoryPending = new Map<string, Promise<CategoryTracksResponse>>()
 
 interface CachedImage {
@@ -2916,6 +2981,66 @@ export function createApiMiddleware() {
       return
     }
     void handleApiRequest(req, res)
+  }
+}
+
+/** Angka ukuran cache saja; tidak pernah memuat token, kode sesi, atau payload. */
+export interface ApiRuntimeStats {
+  caches: {
+    resolvedStreams: number
+    resolve: number
+    spotify: number
+    ytmPlaylists: number
+    categories: number
+    covers: number
+    searches: number
+    artists: number
+    streams: number
+    images: number
+    chunkHints: number
+  }
+  connectSessions: number
+  connectFailures: number
+}
+
+export function apiRuntimeStats(): ApiRuntimeStats {
+  return {
+    caches: {
+      resolvedStreams: resolvedStreamCache.size,
+      resolve: resolveCache.size,
+      spotify: spotifyCache.size,
+      ytmPlaylists: ytmPlaylistCache.size,
+      categories: categoryCache.size,
+      covers: coverCache.size,
+      searches: searchCache.size,
+      artists: artistCache.size,
+      streams: streamCache.size,
+      images: imageCache.size,
+      chunkHints: upstreamChunkHints.size,
+    },
+    connectSessions: connectSessions.size,
+    connectFailures: connectFailures.size,
+  }
+}
+
+/** Sapu entri kedaluwarsa; dipanggil berkala oleh backend desktop. */
+export function sweepApiCaches(): void {
+  const now = Date.now()
+  resolvedStreamCache.sweep(now)
+  resolveCache.sweep(now)
+  spotifyCache.sweep(now)
+  ytmPlaylistCache.sweep(now)
+  categoryCache.sweep(now)
+  coverCache.sweep(now)
+  for (const [key, entry] of searchCache) if (entry.expiresAt <= now) searchCache.delete(key)
+  for (const [key, entry] of artistCache) if (entry.expiresAt <= now) artistCache.delete(key)
+  for (const [key, entry] of streamCache) if (entry.expiresAt <= now) streamCache.delete(key)
+  for (const [key, entry] of imageCache) if (entry.expiresAt <= now) imageCache.delete(key)
+  for (const [key, entry] of upstreamChunkHints) if (entry.expiresAt <= now) upstreamChunkHints.delete(key)
+  if (homeCacheEntry && homeCacheEntry.expiresAt <= now) homeCacheEntry = null
+  cleanConnectSessions()
+  for (const [key, entry] of connectFailures) {
+    if (entry.resetAt <= now) connectFailures.delete(key)
   }
 }
 

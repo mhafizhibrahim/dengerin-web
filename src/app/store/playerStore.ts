@@ -16,6 +16,12 @@ import {
   SLEEP_TIMER_MINUTES,
 } from '../../../shared/types'
 import { coverCacheKey, dedupeByIdentity, spotifyTrackKey, trackIdentity } from '../lib/trackKey'
+import { describePersistenceError, markPersistenceDegraded } from '../lib/persistenceHealth'
+
+/** Batas cache sesi; ketiganya tidak lagi ikut dipersist ke localStorage. */
+const MAX_SPOTIFY_CACHE = 500
+const MAX_COVER_CACHE = 600
+const MAX_PLAYLIST_COVERS = 200
 
 export type PanelMode = 'info' | 'queue' | 'connect'
 export type RepeatMode = 'off' | 'all' | 'one'
@@ -217,6 +223,32 @@ function normalizeRecord(value: unknown): Record<string, string> {
   return result
 }
 
+/** Pertahankan entri terbaru; kunci yang sudah ada dipindah ke urutan akhir (LRU). */
+function rememberRecord(
+  record: Record<string, string>,
+  updates: Record<string, string>,
+  max: number,
+): Record<string, string> {
+  const next = { ...record }
+  for (const [key, value] of Object.entries(updates)) {
+    delete next[key]
+    next[key] = value
+  }
+  const keys = Object.keys(next)
+  if (keys.length > max) {
+    for (const key of keys.slice(0, keys.length - max)) delete next[key]
+  }
+  return next
+}
+
+function capRecord(record: Record<string, string>, max: number): Record<string, string> {
+  const keys = Object.keys(record)
+  if (keys.length <= max) return record
+  const next: Record<string, string> = {}
+  for (const key of keys.slice(keys.length - max)) next[key] = record[key]
+  return next
+}
+
 function makeId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`
 }
@@ -330,8 +362,10 @@ function createSafeStorage<T>(): PersistStorage<T> {
     setItem: (name, value) => {
       try {
         storage?.setItem(name, value)
-      } catch {
-        // Kapasitas penyimpanan habis: sesi putar tetap berjalan di memori.
+      } catch (error) {
+        // Jangan telan diam-diam: UI/Developer Panel perlu tahu penyimpanan menurun.
+        const failure = describePersistenceError(error)
+        markPersistenceDegraded(failure.reason, failure.detail)
       }
     },
     removeItem: (name) => {
@@ -576,10 +610,11 @@ export const usePlayerStore = create<PlayerState>()(
 
       addImportedPlaylist: (playlist) => set((state) => ({
         playlists: dedupePlaylists([{ ...playlist, tracks: capTracks(playlist.tracks) }, ...state.playlists]),
-        playlistCovers: {
-          ...(state.playlistCovers ?? {}),
-          [playlist.spotifyId || playlist.id]: playlist.coverUrl || '',
-        },
+        playlistCovers: rememberRecord(
+          state.playlistCovers ?? {},
+          { [playlist.spotifyId || playlist.id]: playlist.coverUrl || '' },
+          MAX_PLAYLIST_COVERS,
+        ),
       })),
 
       saveYtmPlaylist: (playlist) => {
@@ -608,7 +643,11 @@ export const usePlayerStore = create<PlayerState>()(
             coverUrl: playlist.coverUrl,
             description: playlist.author,
           }, ...state.playlists]),
-          playlistCovers: { ...(state.playlistCovers ?? {}), [id]: playlist.coverUrl },
+          playlistCovers: rememberRecord(
+            state.playlistCovers ?? {},
+            { [id]: playlist.coverUrl },
+            MAX_PLAYLIST_COVERS,
+          ),
         })
         return true
       },
@@ -690,11 +729,11 @@ export const usePlayerStore = create<PlayerState>()(
       clearHistory: () => set({ history: [] }),
 
       setResolvedVideoId: (key, videoId) => set((state) => ({
-        spotifyCache: { ...(state.spotifyCache ?? {}), [key]: videoId },
+        spotifyCache: rememberRecord(state.spotifyCache ?? {}, { [key]: videoId }, MAX_SPOTIFY_CACHE),
       })),
 
       setCoverCache: (key, coverUrl) => set((state) => ({
-        coverCache: { ...(state.coverCache ?? {}), [key]: coverUrl },
+        coverCache: rememberRecord(state.coverCache ?? {}, { [key]: coverUrl }, MAX_COVER_CACHE),
       })),
 
       setTrackArtwork: (trackId, coverUrl) => set((state) => {
@@ -714,7 +753,7 @@ export const usePlayerStore = create<PlayerState>()(
             ...playlist,
             tracks: playlist.tracks.map(patch),
           })),
-          coverCache: { ...(state.coverCache ?? {}), ...cacheUpdates },
+          coverCache: rememberRecord(state.coverCache ?? {}, cacheUpdates, MAX_COVER_CACHE),
         }
       }),
 
@@ -746,7 +785,7 @@ export const usePlayerStore = create<PlayerState>()(
             tracks: playlist.tracks.map(patch),
           })),
           coverCache: Object.keys(cacheUpdates).length
-            ? { ...(state.coverCache ?? {}), ...cacheUpdates }
+            ? rememberRecord(state.coverCache ?? {}, cacheUpdates, MAX_COVER_CACHE)
             : state.coverCache,
         }
       }),
@@ -772,7 +811,7 @@ export const usePlayerStore = create<PlayerState>()(
             ...playlist,
             tracks: playlist.tracks.map(patch),
           })),
-          spotifyCache,
+          spotifyCache: capRecord(spotifyCache, MAX_SPOTIFY_CACHE),
         }
       }),
 
@@ -783,9 +822,9 @@ export const usePlayerStore = create<PlayerState>()(
           : [],
         history: Array.isArray(backup.history) ? dedupeByIdentity(backup.history).slice(0, 50) : [],
         following: Array.isArray(backup.following) ? backup.following : [],
-        spotifyCache: normalizeRecord(backup.spotifyCache),
-        coverCache: normalizeRecord(backup.coverCache),
-        playlistCovers: normalizeRecord(backup.playlistCovers),
+        spotifyCache: capRecord(normalizeRecord(backup.spotifyCache), MAX_SPOTIFY_CACHE),
+        coverCache: capRecord(normalizeRecord(backup.coverCache), MAX_COVER_CACHE),
+        playlistCovers: capRecord(normalizeRecord(backup.playlistCovers), MAX_PLAYLIST_COVERS),
       })),
 
       setQuality: (value) => set({ quality: value }),
@@ -859,7 +898,7 @@ export const usePlayerStore = create<PlayerState>()(
     }),
     {
       name: 'dengerin-web-player-v1',
-      version: 6,
+      version: 7,
       storage: createSafeStorage(),
       partialize: (state) => ({
         queue: state.queue,
@@ -893,9 +932,6 @@ export const usePlayerStore = create<PlayerState>()(
         following: state.following,
         playlists: state.playlists,
         history: state.history,
-        spotifyCache: state.spotifyCache,
-        coverCache: state.coverCache,
-        playlistCovers: state.playlistCovers,
         contextName: state.contextName,
         contextPath: state.contextPath,
       }),
@@ -925,9 +961,9 @@ export const usePlayerStore = create<PlayerState>()(
           resumePending: Boolean(track && currentTime > 0),
           history: Array.isArray(state.history) ? dedupeByIdentity(state.history).slice(0, 50) : [],
           playlists: Array.isArray(state.playlists) ? dedupePlaylists(state.playlists) : [],
-          spotifyCache: normalizeRecord(state.spotifyCache),
-          coverCache: normalizeRecord(state.coverCache),
-          playlistCovers: normalizeRecord(state.playlistCovers),
+          spotifyCache: capRecord(normalizeRecord(state.spotifyCache), MAX_SPOTIFY_CACHE),
+          coverCache: capRecord(normalizeRecord(state.coverCache), MAX_COVER_CACHE),
+          playlistCovers: capRecord(normalizeRecord(state.playlistCovers), MAX_PLAYLIST_COVERS),
           contextName: typeof state.contextName === 'string' ? state.contextName : '',
           contextPath: typeof state.contextPath === 'string' ? state.contextPath : '',
         } as PlayerState
@@ -955,9 +991,9 @@ export const usePlayerStore = create<PlayerState>()(
           resumePending: Boolean(queue[index] && currentTime > 0),
           history: Array.isArray(state.history) ? dedupeByIdentity(state.history).slice(0, 50) : [],
           playlists: Array.isArray(state.playlists) ? dedupePlaylists(state.playlists) : [],
-          spotifyCache: normalizeRecord(state.spotifyCache),
-          coverCache: normalizeRecord(state.coverCache),
-          playlistCovers: normalizeRecord(state.playlistCovers),
+          spotifyCache: capRecord(normalizeRecord(state.spotifyCache), MAX_SPOTIFY_CACHE),
+          coverCache: capRecord(normalizeRecord(state.coverCache), MAX_COVER_CACHE),
+          playlistCovers: capRecord(normalizeRecord(state.playlistCovers), MAX_PLAYLIST_COVERS),
           contextName: typeof state.contextName === 'string' ? state.contextName : '',
           contextPath: typeof state.contextPath === 'string' ? state.contextPath : '',
         } as PlayerState

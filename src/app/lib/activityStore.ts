@@ -1,6 +1,7 @@
 ﻿import type { ListeningEvent } from './activityTypes'
 import { mergeListeningEvents, normalizeListeningEvent, pruneListeningEvents } from './activityEvents'
 import { apiPath, isDesktopApp } from './api'
+import { describePersistenceError, markPersistenceDegraded } from './persistenceHealth'
 
 const KEY_PREFIX = 'soniv-activity-events-v2'
 const LEGACY_KEY = 'soniv-activity-events-v1'
@@ -37,7 +38,13 @@ function writeLocal(payload: StoredActivity, uid: string | null | undefined): St
   } catch {
     const pruned = pruneListeningEvents(events, 1_500_000)
     next.events = pruned
-    try { localStorage.setItem(key, JSON.stringify(next)) } catch { /* memory-only fallback */ }
+    try {
+      localStorage.setItem(key, JSON.stringify(next))
+    } catch (error) {
+      // Dua percobaan gagal: catat agar UI bisa memberi satu peringatan ringan.
+      const failure = describePersistenceError(error)
+      markPersistenceDegraded(failure.reason, failure.detail)
+    }
   }
   return next
 }

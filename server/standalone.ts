@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { networkInterfaces } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { createApiMiddleware, createLocalApiMiddleware } from '../api/_lib/musicApi.js'
+import { apiRuntimeStats, createApiMiddleware, createLocalApiMiddleware, sweepApiCaches } from '../api/_lib/musicApi.js'
 import { createDesktopLocalRoutes, isLocalOnlyPath } from './localRoutes.js'
 
 /**
@@ -517,6 +517,7 @@ const server = createServer((req, res) => {
       sendJson(res, 403, { error: 'Hanya tersedia dari perangkat ini', code: 'LOOPBACK_ONLY' })
       return
     }
+    const runtime = apiRuntimeStats()
     res.statusCode = 200
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     res.setHeader('Cache-Control', 'no-store')
@@ -525,6 +526,9 @@ const server = createServer((req, res) => {
       service: 'soniv-backend',
       version: BUILD_INFO.version,
       buildId: BUILD_INFO.buildId,
+      caches: runtime.caches,
+      connectSessions: runtime.connectSessions,
+      connectFailures: runtime.connectFailures,
     }))
     return
   }
@@ -590,6 +594,23 @@ const server = createServer((req, res) => {
     })
   })
 })
+
+/** Sapu cache dan sesi sambung tiap lima menit agar memori tidak menumpuk saat idle. */
+const CACHE_SWEEP_INTERVAL_MS = 5 * 60 * 1000
+const cacheSweepTimer = setInterval(sweepApiCaches, CACHE_SWEEP_INTERVAL_MS)
+cacheSweepTimer.unref()
+
+function shutdown(signal: string): void {
+  clearInterval(cacheSweepTimer)
+  console.log(`[soniv] backend berhenti (${signal})`)
+  server.close(() => process.exit(0))
+  // Stream yang masih terbuka dapat menahan server.close(); batasi waktu tunggu.
+  const forceExit = setTimeout(() => process.exit(0), 3000)
+  forceExit.unref()
+}
+
+process.once('SIGINT', () => shutdown('SIGINT'))
+process.once('SIGTERM', () => shutdown('SIGTERM'))
 
 // Potongan audio berikutnya memakai koneksi yang sama; kurangi jeda antar Range.
 server.keepAliveTimeout = 65_000

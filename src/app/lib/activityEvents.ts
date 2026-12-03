@@ -18,6 +18,27 @@ function toText(value: unknown, max = 500): string {
   return typeof value === 'string' ? value.trim().slice(0, max) : ''
 }
 
+const ARTWORK_MAX = 512
+
+/** URL sampul kepanjangan atau data URI besar tidak layak masuk localStorage. */
+function compactArtwork(value: unknown): string {
+  const text = toText(value, ARTWORK_MAX)
+  if (!text || /^data:/i.test(text)) return ''
+  return text
+}
+
+function compactListeningEvent(event: ListeningEvent): ListeningEvent {
+  return {
+    ...event,
+    title: toText(event.title, 300),
+    artist: toText(event.artist, 300),
+    artwork: compactArtwork(event.artwork),
+    videoId: toText(event.videoId, 64),
+    trackId: toText(event.trackId, 300),
+    deviceName: toText(event.deviceName, 120) || 'soniv',
+  }
+}
+
 function toNumber(value: unknown): number {
   const num = typeof value === 'number' ? value : typeof value === 'string' ? Number(value) : NaN
   return Number.isFinite(num) ? num : 0
@@ -93,7 +114,7 @@ export function normalizeListeningEvent(raw: unknown, fallbackSynced = false): L
     trackId: toText(pick(record, ['trackId', 'track_id']), 300),
     title,
     artist,
-    artwork: toText(pick(record, ['artwork', 'coverUrl', 'cover_url', 'thumbnail']), 2000),
+    artwork: compactArtwork(pick(record, ['artwork', 'coverUrl', 'cover_url', 'thumbnail'])),
     videoId: toText(pick(record, ['videoId', 'video_id']), 64),
     durationSec,
     listenedSec,
@@ -135,7 +156,11 @@ export function mergeListeningEvents(...groups: Array<readonly ListeningEvent[] 
 }
 
 export function pruneListeningEvents(events: ListeningEvent[], maxBytes = 3_500_000): ListeningEvent[] {
-  const sorted = [...events].sort((a, b) => (Date.parse(a.playedAt) || 0) - (Date.parse(b.playedAt) || 0))
+  // Ringkas field panjang lebih dulu: data URI/base64 sampul bisa menghabiskan
+  // kuota tanpa menambah nilai statistik, dan pemangkasan event jadi berlebihan.
+  const sorted = events
+    .map(compactListeningEvent)
+    .sort((a, b) => (Date.parse(a.playedAt) || 0) - (Date.parse(b.playedAt) || 0))
   const size = () => JSON.stringify(sorted).length
   if (size() <= maxBytes) return sorted
   const removeAt = (predicate: (event: ListeningEvent) => boolean) => {
