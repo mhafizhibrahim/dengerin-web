@@ -4,7 +4,7 @@ import { usePlayerStore } from '../store/playerStore'
 
 const REDUCE_QUERY = '(prefers-reduced-motion: reduce)'
 
-/** True saat sistem meminta gerak minimal; dipakai juga oleh driver progres. */
+/** True saat sistem meminta gerak minimal; dipakai juga oleh hook lirik. */
 export function prefersReducedMotion(): boolean {
   if (typeof window === 'undefined') return false
   return window.matchMedia?.(REDUCE_QUERY).matches ?? false
@@ -31,10 +31,9 @@ export function useLyricMotion(): LyricMotion {
 }
 
 /**
- * Kelas bersama untuk semua permukaan lirik. Satu set kelas berarti
- * koreografi Aurora Sweep/Focus Rise/Calm identik di panel, layar penuh,
- * dan Floating Lyrics. Animasi hanya menyentuh transform, opacity, dan
- * custom property `--lyric-progress`.
+ * Kelas bersama untuk semua permukaan lirik. Fokus naik halus dan Calm
+ * memakai kontras yang sama, sehingga panel, layar penuh, dan Floating
+ * Lyrics tidak pernah memakai koreografi yang berbeda.
  */
 export function lyricLineClass(motion: LyricMotion, active: boolean, past: boolean): string {
   return `soniv-lyric-line soniv-lyric-${motion}${active ? ' is-active' : ''}${past ? ' is-past' : ''}`

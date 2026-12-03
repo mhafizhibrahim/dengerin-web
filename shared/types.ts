@@ -1,7 +1,7 @@
 export type AudioQuality = 'standard' | 'saver' | 'lossless'
 
 /** Mode koreografi baris lirik; Calm otomatis dipakai saat reduced-motion aktif. */
-export type LyricMotion = 'aurora' | 'focus' | 'calm'
+export type LyricMotion = 'focus' | 'calm'
 
 /** Batas satu playlist/antrean: 10.000 lagu, mengikuti kapasitas pemutar desktop. */
 export const MAX_PLAYLIST_TRACKS = 10_000

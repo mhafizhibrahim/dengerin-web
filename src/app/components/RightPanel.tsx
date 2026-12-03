@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { QRCodeSVG } from 'qrcode.react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
@@ -425,7 +425,7 @@ function ArtistCard({ track }: { track: Track }) {
   const image = artist?.thumbnail || track.thumbnail
 
   return (
-    <section className="mt-3 overflow-hidden rounded-xl bg-elevated shadow-[0_10px_30px_rgba(0,0,0,0.25)]">
+    <section className="shrink-0 overflow-hidden rounded-2xl bg-panel shadow-[0_14px_36px_rgba(0,0,0,0.3)]">
       <div className="relative h-44 overflow-hidden bg-elevated">
         <img
           src={safeArtworkUrl(artist?.banner || image)}
@@ -435,7 +435,7 @@ function ArtistCard({ track }: { track: Track }) {
           referrerPolicy="no-referrer"
           className="h-full w-full object-cover"
         />
-        <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-transparent to-elevated" />
+        <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-transparent to-panel" />
         <p className="absolute left-4 top-4 text-sm font-bold text-white">Tentang artis</p>
       </div>
       <div className="p-5">
@@ -460,7 +460,7 @@ function ArtistCard({ track }: { track: Track }) {
   )
 }
 
-function LyricsCard({ track, children }: { track: Track | null; children?: ReactNode }) {
+function LyricsCard({ track }: { track: Track }) {
   const navigate = useNavigate()
   const seek = usePlayerStore((state) => state.seek)
   const { lines, hasTiming, offset, setOffset, active, motion: lyricMotion, loading, error, containerRef, activeLineRef, autoScrollPaused, resumeAutoScroll } = useLyrics(track, true)
@@ -468,11 +468,11 @@ function LyricsCard({ track, children }: { track: Track | null; children?: React
   if (!track) return null
 
   return (
-    <section className="relative mt-3 flex min-h-0 flex-1 flex-col overflow-hidden">
-      <div className="flex shrink-0 flex-col gap-2">
+    <section className="relative flex h-[320px] max-h-[44vh] shrink-0 flex-col overflow-hidden rounded-2xl bg-panel shadow-[0_14px_36px_rgba(0,0,0,0.3)]">
+      <div className="flex shrink-0 flex-col gap-2 px-4 pb-2 pt-4">
         <div className="flex items-center justify-between gap-2">
           <div className="min-w-0">
-            <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/60">Lirik</p>
+            <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/60">LIRIK</p>
             <p className="mt-0.5 truncate text-[11px] text-white/70">
               {offsetSubtitle(hasTiming, offset)}
             </p>
@@ -491,7 +491,7 @@ function LyricsCard({ track, children }: { track: Track | null; children?: React
 
       <div
         ref={containerRef}
-        className="soniv-scroll mt-3 min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain pb-36 pr-1 pt-10"
+        className="soniv-scroll min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-auto px-4 pb-10 pr-3 pt-4"
       >
         {loading && <p className="py-4 text-xs text-white/60">Mencari lirik…</p>}
         {!loading && error && <p className="py-4 text-xs text-white/60">{error}</p>}
@@ -507,16 +507,7 @@ function LyricsCard({ track, children }: { track: Track | null; children?: React
               data-line={index}
               type="button"
               onClick={() => hasTiming && seek(Math.max(0, line.time - offset))}
-              className={`${lyricLineClass(lyricMotion, isActive, hasTiming && index < active)} block w-full break-words rounded-lg px-2 text-left text-[19px] font-bold leading-[1.32] tracking-[-0.02em] transition-[color,opacity,transform] duration-300 ease-soft xl:text-[21px] ${
-                isActive
-                  ? 'text-white'
-                  : hasTiming && index < active
-                    ? 'text-white/35 hover:text-white/75'
-                    : 'text-white/65 hover:text-white'
-              }`}
-              style={{
-                textShadow: isActive ? '0 0 24px rgba(255,255,255,0.18)' : undefined,
-              }}
+              className={`${lyricLineClass(lyricMotion, isActive, hasTiming && index < active)} block w-full break-words rounded-lg px-2 text-left text-[19px] font-bold leading-[1.35] tracking-[-0.02em] text-white transition-[color,opacity,transform] duration-300 ease-soft xl:text-[21px]`}
             >
               <span className="soniv-lyric-text">{line.text}</span>
             </button>
@@ -525,7 +516,6 @@ function LyricsCard({ track, children }: { track: Track | null; children?: React
         {!loading && lines.length > 0 && !hasTiming && (
           <p className="px-2 pt-2 text-[10px] text-white/50">Lirik tanpa sinkronisasi waktu</p>
         )}
-        {children}
       </div>
 
       <AnimatePresence initial={false}>
@@ -558,7 +548,7 @@ function CreditsCard({ track }: { track: Track }) {
   const active = following.includes(id)
 
   return (
-    <section className="mt-3 rounded-xl bg-elevated p-5 shadow-[0_10px_30px_rgba(0,0,0,0.25)]">
+    <section className="shrink-0 rounded-2xl bg-panel p-5 shadow-[0_14px_36px_rgba(0,0,0,0.3)]">
       <div className="flex items-center justify-between gap-2">
         <h4 className="text-sm font-bold text-ink">Credits</h4>
         <button
@@ -613,7 +603,7 @@ function NextQueueCard() {
   const next = queue[index + 1] ?? null
 
   return (
-    <section className="mt-3 rounded-xl bg-elevated p-5 shadow-[0_10px_30px_rgba(0,0,0,0.25)]">
+    <section className="shrink-0 rounded-2xl bg-panel p-5 shadow-[0_14px_36px_rgba(0,0,0,0.3)]">
       <div className="flex items-center justify-between gap-2">
         <h4 className="text-sm font-bold text-ink">Next in queue</h4>
         <button
@@ -660,73 +650,72 @@ function NowPlayingView({ track }: { track: Track | null }) {
   const coverSrc = safeArtworkUrl(track.coverUrl || track.thumbnail, track.videoId)
 
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden px-5 pb-3 pt-2">
-      <div className="flex shrink-0 flex-col items-center">
-        <div className="relative h-[min(270px,35vh)] w-[min(270px,35vh)] shrink-0 aspect-square">
-          <div
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-6 rounded-full opacity-60 blur-3xl"
-            style={{ background: 'radial-gradient(circle at 50% 45%, var(--soniv-glow-1), transparent 70%)' }}
-          />
-          <div className="relative h-full w-full overflow-hidden rounded-lg bg-elevated shadow-[0_20px_50px_rgba(0,0,0,0.45)]">
-            <img
-              src={coverSrc}
-              alt=""
-              decoding="async"
-              referrerPolicy="no-referrer"
-              className={`h-full w-full object-cover ${squareCropClass(coverSrc)}`}
+    <div className="soniv-scroll flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-6 pt-2">
+      <section className="shrink-0 rounded-2xl bg-panel p-4 shadow-[0_14px_36px_rgba(0,0,0,0.3)]">
+        <div className="flex flex-col items-center">
+          <div className="relative h-[min(230px,30vh)] w-[min(230px,30vh)] shrink-0 aspect-square">
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-6 rounded-full opacity-60 blur-3xl"
+              style={{ background: 'radial-gradient(circle at 50% 45%, var(--soniv-glow-1), transparent 70%)' }}
             />
-            <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/85 to-transparent" />
+            <div className="relative h-full w-full overflow-hidden rounded-xl bg-elevated shadow-[0_20px_50px_rgba(0,0,0,0.45)]">
+              <img
+                src={coverSrc}
+                alt=""
+                decoding="async"
+                referrerPolicy="no-referrer"
+                className={`h-full w-full object-cover ${squareCropClass(coverSrc)}`}
+              />
+              <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/85 to-transparent" />
+            </div>
+          </div>
+
+          <AudioVisualizer className="mt-2 shrink-0 px-1" />
+
+          <div className="mt-3 flex w-full shrink-0 items-start justify-between gap-2">
+            <div className="min-w-0">
+              <h3 className="truncate text-xl font-bold leading-tight text-ink">{track.title}</h3>
+              <Link
+                to={`/app/artist/${encodeURIComponent(track.channelId || track.artist)}?name=${encodeURIComponent(track.artist)}`}
+                className="mt-1 block max-w-full truncate text-sm text-secondary hover:text-ink hover:underline"
+              >
+                {track.artist}
+              </Link>
+              {(track.localId || track.lossless || track.hiRes) && (
+                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+                  {track.localId && (
+                    <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.08em] text-accent">Lokal</span>
+                  )}
+                  {track.hiRes && (
+                    <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.08em] text-secondary">Hi-Res</span>
+                  )}
+                  {track.lossless && (
+                    <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.08em] text-secondary">Lossless</span>
+                  )}
+                  {track.format && (
+                    <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.08em] text-secondary">
+                      {track.format}
+                      {track.bitDepth ? ` • ${track.bitDepth}-bit` : ''}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+            <div className="flex shrink-0 items-center gap-0.5">
+              <TrackMenu track={track} />
+              <IconAction label={isLiked ? 'Hapus dari Disukai' : 'Tambah ke Disukai'} onClick={() => toggleLike(track)} active={isLiked}>
+                {isLiked ? <CheckIcon className="h-[18px] w-[18px]" /> : <PlusIcon className="h-[18px] w-[18px]" />}
+              </IconAction>
+            </div>
           </div>
         </div>
+      </section>
 
-        <AudioVisualizer className="mt-2 shrink-0 px-1" />
-
-        <div className="mt-3 flex w-full shrink-0 items-start justify-between gap-2">
-          <div className="min-w-0">
-            <h3 className="truncate text-xl font-bold leading-tight text-ink">{track.title}</h3>
-            <Link
-              to={`/app/artist/${encodeURIComponent(track.channelId || track.artist)}?name=${encodeURIComponent(track.artist)}`}
-              className="mt-1 block max-w-full truncate text-sm text-secondary hover:text-ink hover:underline"
-            >
-              {track.artist}
-            </Link>
-            {(track.localId || track.lossless || track.hiRes) && (
-              <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                {track.localId && (
-                  <span className="rounded-full bg-accent/15 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.08em] text-accent">Lokal</span>
-                )}
-                {track.hiRes && (
-                  <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.08em] text-secondary">Hi-Res</span>
-                )}
-                {track.lossless && (
-                  <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.08em] text-secondary">Lossless</span>
-                )}
-                {track.format && (
-                  <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.08em] text-secondary">
-                    {track.format}
-                    {track.bitDepth ? ` • ${track.bitDepth}-bit` : ''}
-                  </span>
-                )}
-              </div>
-            )}
-          </div>
-          <div className="flex shrink-0 items-center gap-0.5">
-            <TrackMenu track={track} />
-            <IconAction label={isLiked ? 'Hapus dari Disukai' : 'Tambah ke Disukai'} onClick={() => toggleLike(track)} active={isLiked}>
-              {isLiked ? <CheckIcon className="h-[18px] w-[18px]" /> : <PlusIcon className="h-[18px] w-[18px]" />}
-            </IconAction>
-          </div>
-        </div>
-      </div>
-
-      <div className="mt-2 flex min-h-0 flex-1 flex-col overflow-hidden">
-        <LyricsCard track={track}>
-          <ArtistCard track={track} />
-          <CreditsCard track={track} />
-          <NextQueueCard />
-        </LyricsCard>
-      </div>
+      <LyricsCard track={track} />
+      <ArtistCard track={track} />
+      <CreditsCard track={track} />
+      <NextQueueCard />
     </div>
   )
 }

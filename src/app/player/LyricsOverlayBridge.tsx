@@ -16,7 +16,6 @@ import {
   type LyricsOverlayState,
 } from '../lib/lyricsOverlay'
 import { selectCurrentTrack, usePlayerStore } from '../store/playerStore'
-import { useLyricMotion } from '../lib/lyricMotion'
 import { getProgressTime } from './playbackProgress'
 
 /**
@@ -29,7 +28,6 @@ export default function LyricsOverlayBridge() {
   const isPlaying = usePlayerStore((state) => state.isPlaying)
   const isLoading = usePlayerStore((state) => state.isLoading)
   const { settings } = useLyricsOverlaySettings()
-  const lyricMotion = useLyricMotion()
   const [lines, setLines] = useState<LyricLine[]>([])
   const [hasTiming, setHasTiming] = useState(false)
   const [active, setActive] = useState(-1)
@@ -97,15 +95,6 @@ export default function LyricsOverlayBridge() {
 
   const payload = useMemo<LyricsOverlayState>(() => {
     const activeIndex = active >= 0 ? active : -1
-    const current = getProgressTime() + offsetMs / 1000
-    const activeLine = activeIndex >= 0 ? lines[activeIndex] : undefined
-    const nextLine = activeIndex >= 0 ? lines[activeIndex + 1] : undefined
-    const lineDuration = hasTiming && activeLine && nextLine
-      ? Math.min(14, Math.max(0.4, nextLine.time - activeLine.time))
-      : 0
-    const progress = hasTiming && activeLine
-      ? Math.min(1, Math.max(0, (current - activeLine.time) / (lineDuration || 5)))
-      : 0
     return {
       hasTrack: Boolean(track),
       hasLyrics: lines.length > 0,
@@ -120,12 +109,9 @@ export default function LyricsOverlayBridge() {
       isLoading,
       activeText: activeIndex >= 0 ? lines[activeIndex]?.text ?? '' : '',
       nextText: activeIndex >= 0 ? lines[activeIndex + 1]?.text ?? '' : '',
-      motion: lyricMotion,
-      progress,
-      lineDuration,
       ...settings,
     }
-  }, [active, hasTiming, isLoading, isPlaying, lines, lyricMotion, offsetMs, settings, track])
+  }, [active, hasTiming, isLoading, isPlaying, lines, offsetMs, settings, track])
 
   const payloadRef = useRef(payload)
   useEffect(() => {

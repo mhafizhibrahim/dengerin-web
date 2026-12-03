@@ -153,7 +153,7 @@ export default function SettingsPage() {
         <section id="lirik" className="mt-7 scroll-mt-24">
           <h2 className="soniv-text-section">Floating Lyrics</h2>
           <p className="mt-1 text-sm text-secondary">
-            Atur warna, transparansi, dan ukuran lirik yang selalu di atas game atau aplikasi lain.
+            Pilih template, warna, font, transparansi, dan ukuran lirik yang selalu di atas game atau aplikasi lain.
           </p>
           <div className="mt-4">
             <FloatingLyricsSettings />

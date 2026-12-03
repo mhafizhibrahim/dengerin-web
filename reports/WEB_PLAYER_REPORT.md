@@ -2,11 +2,11 @@
 
 Tanggal: 3 Desember 2026
 
-Versi: **Revisi 45** — Pustaka lossless lokal, cache offline, lossless hybrid, Smart Automix, visualizer real-time, dan animasi lirik Aurora Sweep yang konsisten di semua permukaan.
+Versi: **Revisi 46** — Lirik tanpa Aurora Sweep, Floating Lyrics dengan enam template dan kustomisasi penuh, serta kartu lirik dan kartu artis terpisah dengan scroll berantai.
 
 Lingkup: modul `/app/*`, rute `/connect`, API impor/resolve/stream/connect-session/img, backend lokal Node + Tauri v2, aset merek, dokumentasi open-source, dan artefak rilis Windows.
 
-Catatan: §1–§14 adalah riwayat Revisi 1–10. §15–§17 adalah catatan Revisi 11 dan perbaikan HTTP 500; §18 adalah catatan Revisi 12. **§19 adalah catatan Revisi 13 dan menggantikan bagian lama yang bertentangan, terutama lokasi `server/musicApi.ts`, TTL 10 menit, potongan lanjutan 512 KB, dan `UniversalCache(false)`.** Riwayat Revisi 14–34 tetap dipertahankan. **§35 mencatat rebranding `soniv`, single-instance, MediaSession, cek pembaruan desktop, Discord RPC, dan dokumentasi MIT. §36 mencatat peningkatan Discord Rich Presence ke mode `Listening` dengan cover, progress bar, tombol unduh, dan Application ID bawaan.** Referensi `Dengerin`/`X-Dengerin-Token` di §1–§34 bersifat historis; kode aktif memakai `soniv`/`X-Soniv-Token`, kecuali konfigurasi APK Android lama di `src/config/release.ts` dan `src/hooks/useRelease.ts` yang sengaja tidak diubah. **§37–§41 mencatat Revisi 37–41, dan §42 adalah catatan panel Info Lagu tanpa scroll serta scroller lirik tunggal yang menjaga baris akhir tetap terlihat. §43 menggantikan catatan mask di §42: mask gradien dikembalikan bersama padding baca 18vh/38vh, sekaligus memisahkan mode lirik biasa dari layar penuh dan membedakan badge offset dari tombol penggeser. §44 mencatat panel yang dapat diubah ukuran, kolom lirik yang menyatu, dan sampul playlist resmi. §45 mencatat pustaka lossless lokal, cache offline, lossless hybrid, Smart Automix, visualizer, dan animasi lirik yang konsisten di semua permukaan.**
+Catatan: §1–§14 adalah riwayat Revisi 1–10. §15–§17 adalah catatan Revisi 11 dan perbaikan HTTP 500; §18 adalah catatan Revisi 12. **§19 adalah catatan Revisi 13 dan menggantikan bagian lama yang bertentangan, terutama lokasi `server/musicApi.ts`, TTL 10 menit, potongan lanjutan 512 KB, dan `UniversalCache(false)`.** Riwayat Revisi 14–34 tetap dipertahankan. **§35 mencatat rebranding `soniv`, single-instance, MediaSession, cek pembaruan desktop, Discord RPC, dan dokumentasi MIT. §36 mencatat peningkatan Discord Rich Presence ke mode `Listening` dengan cover, progress bar, tombol unduh, dan Application ID bawaan.** Referensi `Dengerin`/`X-Dengerin-Token` di §1–§34 bersifat historis; kode aktif memakai `soniv`/`X-Soniv-Token`, kecuali konfigurasi APK Android lama di `src/config/release.ts` dan `src/hooks/useRelease.ts` yang sengaja tidak diubah. **§37–§41 mencatat Revisi 37–41, dan §42 adalah catatan panel Info Lagu tanpa scroll serta scroller lirik tunggal yang menjaga baris akhir tetap terlihat. §43 menggantikan catatan mask di §42: mask gradien dikembalikan bersama padding baca 18vh/38vh, sekaligus memisahkan mode lirik biasa dari layar penuh dan membedakan badge offset dari tombol penggeser. §44 mencatat panel yang dapat diubah ukuran, kolom lirik yang menyatu, dan sampul playlist resmi. §45 mencatat pustaka lossless lokal, cache offline, lossless hybrid, Smart Automix, visualizer, dan animasi lirik yang konsisten di semua permukaan. §46 mencatat penghapusan Aurora Sweep, enam template Floating Lyrics, serta pemisahan kartu lirik dan kartu artis dengan scroll berantai.**
 
 ---
 
@@ -4115,3 +4115,115 @@ Catatan build: tidak ada proses `soniv.exe`, `soniv-desktop.exe`, atau sidecar `
 - Smart Automix membuat perpindahan lagu mengikuti BPM dan energi outro, sementara visualizer memberi umpan balik langsung dari audio yang benar-benar terdengar.
 - Lirik terasa hidup dengan **Aurora Sweep**, tetap tenang pada **Focus Rise**/**Calm**, dan otomatis mengurangi gerak bagi pengguna yang memintanya.
 - Semua fitur Revisi 35–44, keamanan LAN, zero-copy audio, dan tautan APK Android lama tetap berjalan tanpa perubahan kontrak.
+
+## 46. Revisi 46 — lirik tanpa Aurora Sweep, Floating Lyrics bertemplate, dan kartu panel kanan yang terpisah
+
+### 46.1 Ringkasan eksekutif
+
+Revisi 46 menyederhanakan koreografi lirik dengan menghapus seluruh efek Aurora Sweep, Karaoke Fill, Aurora Ribbon, Echo Comet, dan titik cahaya bergerak. Dua mode yang tersisa adalah **Focus Rise** sebagai bawaan dan **Calm** yang otomatis aktif saat `prefers-reduced-motion: reduce`. Floating Lyrics kini memiliki enam template visual yang dapat diklik, serta kontrol warna teks aktif, warna teks berikutnya, gaya huruf, ukuran, perataan, opacity latar, blur, sudut panel, info lagu permanen, dan kunci klik tembus. Panel kanan mode **Sedang Diputar** dipecah menjadi kartu info lagu, kartu lirik, kartu artis, kartu credits, dan kartu antrean berikutnya; daftar lirik memakai scroll berantai sehingga guliran berlanjut ke kartu artis.
+
+### 46.2 Penghapusan Aurora Sweep dan penyederhanaan koreografi
+
+- `shared/types.ts`: `LyricMotion` sekarang hanya `'focus' | 'calm'`.
+- `src/app/store/playerStore.ts`: nilai tersimpan `'aurora'` dimigrasikan otomatis ke `'focus'` lewat `normalizeLyricMotion()`. Default baru adalah `'focus'`, dan `setLyricMotion()` tidak lagi menerima nilai di luar dua mode tersebut.
+- `src/app/lib/lyricMotion.ts`: komentar dan kelas bersama disesuaikan; `lyricLineClass()` tetap menjadi satu sumber untuk panel, layar penuh, dan overlay.
+- `src/app/hooks/useLyrics.ts`: driver `requestAnimationFrame` untuk `--lyric-progress` dihapus. Pemantauan baris aktif tetap berjalan dengan rAF tanpa menulis style per frame.
+- `src/index.css`: keyframes `lyric-bloom`, `lyric-aurora-ribbon`, `lyric-breath`, dan `lyric-focus-breathe` dihapus, begitu pula seluruh aturan `soniv-lyric-aurora`, `soniv-lyric-bloom`, pseudo-element ribbon/comet, dan `--lyric-progress`. Keyframe baru `lyric-fade-rise` hanya dipakai overlay untuk fade + geser 8px.
+- `src/app/components/SettingsModal.tsx`: pilihan animasi lirik tinggal **Focus Rise** dan **Calm**, dengan dekripsi baru dan tata letak dua kolom.
+- `src/app/components/LyricsSplitView.tsx` dan `src/app/components/RightPanel.tsx`: warna baris diserahkan ke opacity CSS bersama, sehingga baris aktif putih penuh, baris lampau `0.32`, dan baris mendatang `0.48`. Tipografi memakai `leading-[1.35]` dan `tracking-[-0.02em]`.
+- `src/app/pages/LyricsOverlayPage.tsx` dan `src/app/player/LyricsOverlayBridge.tsx`: payload `motion`, `progress`, dan `lineDuration` dihapus. Pergantian baris overlay memakai `soniv-lyric-enter` dengan fade + `translateY(8px → 0)`.
+
+### 46.3 Model pengaturan Floating Lyrics
+
+`src/app/lib/lyricsOverlay.ts` sekarang menyimpan:
+
+| Field | Nilai |
+| --- | --- |
+| `template` | `clean`, `frosted`, `pill`, `neon`, `editorial`, `cinema` |
+| `color` | warna teks aktif, default `#FFFFFF` |
+| `nextColor` / `nextColorAuto` | warna baris berikutnya, atau redup otomatis dari warna aktif |
+| `fontFamily` | `sans`, `serif`, `mono` |
+| `fontSize` | `sm`, `md`, `lg`, `xl` |
+| `align` | `left`, `center` |
+| `bgOpacity` | `0–90` |
+| `blur` | `off`, `soft`, `strong` |
+| `radius` | `sharp`, `medium`, `round` |
+| `showTrackInfo`, `locked` | preferensi lama yang dipertahankan |
+
+Semua nilai dinormalisasi saat dibaca dari `localStorage` dengan kunci `soniv:lyrics-overlay-settings`. Pengaturan lama tanpa field baru tetap aman dan memakai default. `applyLyricsOverlayTemplate()` menerapkan paket gaya template tanpa mengubah preferensi lain, sehingga pengguna dapat kembali ke gaya awal dengan tombol **Kembalikan gaya template**.
+
+### 46.4 Enam template Floating Lyrics
+
+1. **Minimal Clean** — latar transparan, teks putih, bayangan tegas agar terbaca di latar apa pun.
+2. **Frosted Glass** — permukaan translusen dengan `backdrop-blur` kuat dan sudut membulat.
+3. **Dark Pill** — permukaan `#121212`, bentuk kapsul, dan indikator aksen `#25F16B`.
+4. **Neon Glow** — latar gelap tipis dengan pendar mengikuti warna aktif dan indikator aksen.
+5. **Editorial Serif** — Georgia/Playfair Display/serif, latar hangat, dan perataan kiri.
+6. **Cinema Subtitle** — perataan tengah dengan bayangan tebal khas subtitle film.
+
+Kartu template di `src/app/components/FloatingLyricsSettings.tsx` menampilkan pratinjau mini yang benar-benar memakai warna, font, latar, blur, sudut, dan perataan template tersebut. Setelah template dipilih, semua kontrol manual tetap dapat diubah.
+
+### 46.5 Overlay yang tetap bersih
+
+- `src/app/pages/LyricsOverlayPage.tsx` merender satu kartu dengan margin aman `12px` dari tepi jendela, latar sesuai template dan opacity pengguna, blur sesuai level, serta sudut sesuai pilihan.
+- Tidak ada panel pengaturan di dalam overlay. Seluruh perubahan dikirim dari jendela utama lewat `localStorage`, event `soniv:lyrics-overlay:prefs`, dan payload Tauri.
+- Baris aktif memakai warna pilihan pengguna, baris berikutnya memakai warna redup otomatis atau warna kustom, dan track info hanya muncul bila diaktifkan.
+- Bilah kontrol hover tetap menyediakan putar/jeda, lagu sebelumnya/berikutnya, kunci klik tembus, dan tutup overlay.
+
+### 46.6 Pemisahan kartu panel kanan dan scroll berantai
+
+`src/app/components/RightPanel.tsx` mode `info` sekarang memakai kontainer:
+
+`soniv-scroll min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-2 flex flex-col gap-4`
+
+Isinya adalah kartu terpisah tanpa properti `border`:
+
+- **Info lagu aktif** — sampul, visualizer, judul, artis, badge kualitas, menu lagu, dan tombol suka.
+- **LyricsCard** — `h-[320px] max-h-[44vh] flex flex-col rounded-2xl overflow-hidden`; header `LIRIK` dan offset tetap di atas, daftar lirik `flex-1 min-h-0 overflow-y-auto overscroll-auto`.
+- **ArtistCard** — gambar artis, tautan profil, bio, dan tombol follow.
+- **CreditsCard** — sumber audio, kualitas aktif, dan rilisan.
+- **NextQueueCard** — lagu berikutnya dan tautan ke antrean penuh.
+
+Daftar lirik memakai `overscroll-auto`, bukan `overscroll-contain`, sehingga saat lirik mencapai ujung guliran berlanjut ke panel luar dan kartu artis terlihat. `LyricsSplitView` tetap memakai `overscroll-contain` karena itu scroller halaman lirik penuh, bukan kartu sidebar.
+
+### 46.7 Verifikasi
+
+```text
+npm run build
+595 modules transformed.
+0 error TypeScript, 0 warning Vite.
+
+npm run backend:build
+standalone.mjs terbentuk, aset LAN disalin, runtime Node disiapkan.
+
+cargo check --manifest-path src-tauri/Cargo.toml
+Finished `dev` profile [unoptimized + debuginfo] target(s) in 17.13s.
+
+npm run tauri:build
+Finished `release` profile [optimized] target(s) in 29.14s.
+1 bundle NSIS dibuat: soniv_1.0.0_x64-setup.exe (31,52 MiB).
+
+Pemeriksaan statis:
+- 0 kecocokan "border" di src/.
+- 0 kecocokan "aurora", "karaoke", "ribbon", "comet", "lyric-progress", dan "lyric-bloom" di src/.
+- 0 istilah terlarang proyek di src/.
+- `overscroll-contain` hanya tersisa pada scroller lirik layar penuh dan panel antrean/connect.
+```
+
+Artefak rilis setelah penyaluran ulang:
+
+| Berkas | Ukuran |
+| --- | --- |
+| `release/soniv.exe` | 12.375.040 byte |
+| `release/soniv-setup.exe` | 33.053.049 byte |
+| `release/node.exe` | 100.097.864 byte |
+| `release/resources/backend/standalone.mjs` | 1.991.213 byte |
+
+Catatan build: proses `soniv.exe` dihentikan sebelum build. Pada percobaan pertama, sidecar `node-x86_64-pc-windows-msvc.exe` dari folder `release/` masih berjalan saat penyaluran dan menyebabkan `EBUSY`; proses itu dihentikan, lalu build dijalankan ulang sampai seluruh artefak tersalin tanpa galat.
+
+### 46.8 Dampak
+
+- Lirik terasa lebih tenang dan mudah dibaca: tidak ada sapuan warna, ribbon, komet, atau titik cahaya yang bergerak.
+- Pengguna dapat memilih satu dari enam gaya Floating Lyrics, lalu menyesuaikan warna, font, ukuran, perataan, latar, blur, dan sudut tanpa panel tambahan di overlay.
+- Panel kanan tidak lagi memaksa lirik dan kartu artis berbagi satu scroller; lirik tetap fokus, dan kartu artis mudah dijangkau dengan guliran berantai.
+- Zero-copy `streamLocal()`, Pustaka Lossless Lokal, cache offline, Smart Automix, visualizer, P0 sidecar/`backend.log`, P1 keamanan LAN `X-Soniv-Token`, Discord RPC, serta tautan APK Android lama di `src/config/release.ts` dan `src/hooks/useRelease.ts` tidak berubah.

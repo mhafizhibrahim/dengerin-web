@@ -1,15 +1,26 @@
 import { useCallback, useEffect, useState } from 'react'
 import { invoke } from '@tauri-apps/api/core'
-import type { LyricMotion } from '../../../shared/types'
 
 export type LyricsOverlayFontSize = 'sm' | 'md' | 'lg' | 'xl'
+export type LyricsOverlayTemplate = 'clean' | 'frosted' | 'pill' | 'neon' | 'editorial' | 'cinema'
+export type LyricsOverlayFontFamily = 'sans' | 'serif' | 'mono'
+export type LyricsOverlayAlign = 'left' | 'center'
+export type LyricsOverlayBlur = 'off' | 'soft' | 'strong'
+export type LyricsOverlayRadius = 'sharp' | 'medium' | 'round'
 
 export type LyricsOverlayCommand = 'toggle' | 'next' | 'previous' | 'toggle-lock' | 'close'
 
 export type LyricsOverlaySettings = {
+  template: LyricsOverlayTemplate
   color: string
-  bgOpacity: number
+  nextColor: string
+  nextColorAuto: boolean
+  fontFamily: LyricsOverlayFontFamily
   fontSize: LyricsOverlayFontSize
+  align: LyricsOverlayAlign
+  bgOpacity: number
+  blur: LyricsOverlayBlur
+  radius: LyricsOverlayRadius
   showTrackInfo: boolean
   locked: boolean
 }
@@ -26,9 +37,18 @@ export type LyricsOverlayState = LyricsOverlaySettings & {
   isLoading: boolean
   activeText: string
   nextText: string
-  motion: LyricMotion
-  progress: number
-  lineDuration: number
+}
+
+type TemplatePreset = Pick<
+  LyricsOverlaySettings,
+  'color' | 'nextColorAuto' | 'fontFamily' | 'fontSize' | 'align' | 'bgOpacity' | 'blur' | 'radius'
+>
+
+export type LyricsOverlayTemplateOption = {
+  id: LyricsOverlayTemplate
+  label: string
+  hint: string
+  preset: TemplatePreset
 }
 
 export const LYRICS_OVERLAY_COLORS = ['#25F16B', '#FFFFFF', '#38BDF8', '#F472B6', '#FACC15'] as const
@@ -42,10 +62,116 @@ export const LYRICS_OVERLAY_FONT_SIZES: Record<LyricsOverlayFontSize, { label: s
   xl: { label: 'XL', px: 36 },
 }
 
+export const LYRICS_OVERLAY_FONT_FAMILIES: Record<LyricsOverlayFontFamily, { label: string; stack: string }> = {
+  sans: { label: 'Sans Modern', stack: "'Plus Jakarta Sans', 'Inter', system-ui, sans-serif" },
+  serif: { label: 'Serif Estetik', stack: "Georgia, 'Playfair Display', 'Times New Roman', serif" },
+  mono: { label: 'Mono Minimalis', stack: "'JetBrains Mono', 'SFMono-Regular', ui-monospace, monospace" },
+}
+
+export const LYRICS_OVERLAY_TEMPLATES: LyricsOverlayTemplateOption[] = [
+  {
+    id: 'clean',
+    label: 'Minimal Clean',
+    hint: 'Transparan, teks putih, fokus penuh.',
+    preset: {
+      color: '#FFFFFF',
+      nextColorAuto: true,
+      fontFamily: 'sans',
+      fontSize: 'md',
+      align: 'center',
+      bgOpacity: 0,
+      blur: 'off',
+      radius: 'medium',
+    },
+  },
+  {
+    id: 'frosted',
+    label: 'Frosted Glass',
+    hint: 'Kaca buram lembut dengan sudut membulat.',
+    preset: {
+      color: '#FFFFFF',
+      nextColorAuto: true,
+      fontFamily: 'sans',
+      fontSize: 'md',
+      align: 'center',
+      bgOpacity: 48,
+      blur: 'strong',
+      radius: 'round',
+    },
+  },
+  {
+    id: 'pill',
+    label: 'Dark Pill',
+    hint: 'Kapsul gelap dengan aksen hijau soniv.',
+    preset: {
+      color: '#FFFFFF',
+      nextColorAuto: true,
+      fontFamily: 'sans',
+      fontSize: 'md',
+      align: 'center',
+      bgOpacity: 84,
+      blur: 'soft',
+      radius: 'round',
+    },
+  },
+  {
+    id: 'neon',
+    label: 'Neon Glow',
+    hint: 'Pendar futuristik yang mengikuti warna aksen.',
+    preset: {
+      color: '#25F16B',
+      nextColorAuto: true,
+      fontFamily: 'sans',
+      fontSize: 'md',
+      align: 'center',
+      bgOpacity: 14,
+      blur: 'off',
+      radius: 'medium',
+    },
+  },
+  {
+    id: 'editorial',
+    label: 'Editorial Serif',
+    hint: 'Serif hangat, rata kiri, seperti majalah.',
+    preset: {
+      color: '#F5E9D7',
+      nextColorAuto: true,
+      fontFamily: 'serif',
+      fontSize: 'md',
+      align: 'left',
+      bgOpacity: 72,
+      blur: 'soft',
+      radius: 'sharp',
+    },
+  },
+  {
+    id: 'cinema',
+    label: 'Cinema Subtitle',
+    hint: 'Subtitle film dengan bayangan tegas.',
+    preset: {
+      color: '#FFFFFF',
+      nextColorAuto: true,
+      fontFamily: 'sans',
+      fontSize: 'md',
+      align: 'center',
+      bgOpacity: 18,
+      blur: 'soft',
+      radius: 'sharp',
+    },
+  },
+]
+
 export const DEFAULT_LYRICS_OVERLAY_SETTINGS: LyricsOverlaySettings = {
-  color: '#25F16B',
-  bgOpacity: 35,
+  template: 'clean',
+  color: '#FFFFFF',
+  nextColor: '#A7A7A7',
+  nextColorAuto: true,
+  fontFamily: 'sans',
   fontSize: 'md',
+  align: 'center',
+  bgOpacity: 0,
+  blur: 'off',
+  radius: 'medium',
   showTrackInfo: false,
   locked: false,
 }
@@ -70,22 +196,69 @@ function normalizeColor(value: unknown, fallback: string): string {
   return typeof value === 'string' && HEX_COLOR.test(value) ? value : fallback
 }
 
+function normalizeTemplate(value: unknown): LyricsOverlayTemplate {
+  return LYRICS_OVERLAY_TEMPLATES.some((template) => template.id === value)
+    ? (value as LyricsOverlayTemplate)
+    : DEFAULT_LYRICS_OVERLAY_SETTINGS.template
+}
+
+function normalizeOption<T extends string>(value: unknown, allowed: readonly T[], fallback: T): T {
+  return typeof value === 'string' && (allowed as readonly string[]).includes(value)
+    ? (value as T)
+    : fallback
+}
+
 export function normalizeLyricsOverlaySettings(value: unknown): LyricsOverlaySettings {
   const source = value && typeof value === 'object' ? (value as Partial<LyricsOverlaySettings>) : {}
   const opacity = Number(source.bgOpacity)
-  const fontSize = source.fontSize
   return {
+    template: normalizeTemplate(source.template),
     color: normalizeColor(source.color, DEFAULT_LYRICS_OVERLAY_SETTINGS.color),
+    nextColor: normalizeColor(source.nextColor, DEFAULT_LYRICS_OVERLAY_SETTINGS.nextColor),
+    nextColorAuto: source.nextColorAuto === undefined
+      ? DEFAULT_LYRICS_OVERLAY_SETTINGS.nextColorAuto
+      : Boolean(source.nextColorAuto),
+    fontFamily: normalizeOption(
+      source.fontFamily,
+      ['sans', 'serif', 'mono'] as const,
+      DEFAULT_LYRICS_OVERLAY_SETTINGS.fontFamily,
+    ),
+    fontSize: normalizeOption(
+      source.fontSize,
+      ['sm', 'md', 'lg', 'xl'] as const,
+      DEFAULT_LYRICS_OVERLAY_SETTINGS.fontSize,
+    ),
+    align: normalizeOption(
+      source.align,
+      ['left', 'center'] as const,
+      DEFAULT_LYRICS_OVERLAY_SETTINGS.align,
+    ),
     bgOpacity: Number.isFinite(opacity)
       ? Math.min(90, Math.max(0, Math.round(opacity)))
       : DEFAULT_LYRICS_OVERLAY_SETTINGS.bgOpacity,
-    fontSize:
-      fontSize && fontSize in LYRICS_OVERLAY_FONT_SIZES
-        ? fontSize
-        : DEFAULT_LYRICS_OVERLAY_SETTINGS.fontSize,
+    blur: normalizeOption(
+      source.blur,
+      ['off', 'soft', 'strong'] as const,
+      DEFAULT_LYRICS_OVERLAY_SETTINGS.blur,
+    ),
+    radius: normalizeOption(
+      source.radius,
+      ['sharp', 'medium', 'round'] as const,
+      DEFAULT_LYRICS_OVERLAY_SETTINGS.radius,
+    ),
     showTrackInfo: Boolean(source.showTrackInfo),
     locked: Boolean(source.locked),
   }
+}
+
+/** Terapkan paket gaya bawaan sebuah template tanpa mengubah preferensi lain. */
+export function applyLyricsOverlayTemplate(
+  settings: LyricsOverlaySettings,
+  template: LyricsOverlayTemplate,
+): LyricsOverlaySettings {
+  const option = LYRICS_OVERLAY_TEMPLATES.find((item) => item.id === template)
+  if (!option) return { ...settings, template }
+  return { ...settings, ...option.preset, template: option.id }
 }
 
 export function loadLyricsOverlaySettings(): LyricsOverlaySettings {

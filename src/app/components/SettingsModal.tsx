@@ -48,9 +48,8 @@ const QUALITY_OPTIONS: Array<{ id: AudioQuality; title: string; extra: string }>
 ]
 
 const LYRIC_MOTION_OPTIONS: Array<{ id: LyricMotion; title: string; desc: string }> = [
-  { id: 'aurora', title: 'Aurora Sweep', desc: 'Karaoke fill, ribbon aurora, echo comet, dan breath lead-in.' },
-  { id: 'focus', title: 'Focus Rise', desc: 'Baris aktif naik lembut dengan sorotan tenang.' },
-  { id: 'calm', title: 'Calm', desc: 'Hanya opacity dan warna; paling hemat gerak.' },
+  { id: 'focus', title: 'Focus Rise', desc: 'Baris aktif naik tipis dengan sorotan putih yang tenang.' },
+  { id: 'calm', title: 'Calm', desc: 'Hanya opacity dan kontras; paling hemat gerak.' },
 ]
 
 type SettingsModalProps = {
@@ -269,11 +268,11 @@ export default function SettingsModal({ open, onClose, initialTab = 'audio' }: S
             <div>
               <h4 className="text-sm font-bold text-ink">Animasi Lirik</h4>
               <p className="mt-1 text-[11px] leading-relaxed text-secondary">
-                Koreografi yang sama dipakai di lirik tersemat, layar penuh, panel Now Playing, dan Floating Lyrics.
+                Koreografi yang sama dipakai di lirik tersemat, layar penuh, dan panel Now Playing.
                 Reduced-motion otomatis memakai Calm.
               </p>
             </div>
-            <div className="mt-3 grid gap-2 sm:grid-cols-3">
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
               {LYRIC_MOTION_OPTIONS.map((option) => {
                 const selected = lyricMotion === option.id
                 return (

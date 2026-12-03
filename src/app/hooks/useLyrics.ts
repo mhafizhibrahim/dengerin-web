@@ -89,23 +89,11 @@ export function useLyrics(track: Track | null, autoScroll = true) {
         found = index
       }
       setActive((previous) => (previous === found ? previous : found))
-
-      // Karaoke fill digerakkan langsung lewat custom property pada node aktif,
-      // bukan lewat state React, sehingga tidak ada re-render per frame.
-      const node = activeLineRef.current
-      if (lyricMotion === 'aurora' && node && found >= 0) {
-        const start = lines[found].time
-        const nextTime = lines[found + 1]?.time
-        const span = nextTime === undefined ? 5 : Math.min(14, Math.max(0.4, nextTime - start))
-        const progress = Math.min(1, Math.max(0, (current - start) / span))
-        node.style.setProperty('--lyric-progress', progress.toFixed(4))
-      }
-
       frame = window.requestAnimationFrame(tick)
     }
     frame = window.requestAnimationFrame(tick)
     return () => window.cancelAnimationFrame(frame)
-  }, [lines, offsetMs, hasTiming, ended, lyricMotion])
+  }, [lines, offsetMs, hasTiming, ended])
 
   useEffect(() => {
     if (!ended || !lines.length) return

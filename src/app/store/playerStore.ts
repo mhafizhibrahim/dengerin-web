@@ -275,8 +275,8 @@ function isAudioQuality(value: unknown): value is AudioQuality {
   return value === 'standard' || value === 'saver' || value === 'lossless'
 }
 
-function isLyricMotion(value: unknown): value is LyricMotion {
-  return value === 'aurora' || value === 'focus' || value === 'calm'
+function normalizeLyricMotion(value: unknown): LyricMotion {
+  return value === 'calm' ? 'calm' : 'focus'
 }
 
 function normalizeAudioSettings(state: Partial<PlayerState>): Partial<PlayerState> {
@@ -290,7 +290,7 @@ function normalizeAudioSettings(state: Partial<PlayerState>): Partial<PlayerStat
       : 0,
     automixEnabled: typeof state.automixEnabled === 'boolean' ? state.automixEnabled : false,
     visualizerEnabled: typeof state.visualizerEnabled === 'boolean' ? state.visualizerEnabled : true,
-    lyricMotion: isLyricMotion(state.lyricMotion) ? state.lyricMotion : 'aurora',
+    lyricMotion: normalizeLyricMotion(state.lyricMotion),
     eqEnabled: typeof state.eqEnabled === 'boolean' ? state.eqEnabled : false,
     eqPreset: isEqPreset(state.eqPreset) ? state.eqPreset : 'flat',
     eqBands: normalizeEqBands(state.eqBands),
@@ -364,7 +364,7 @@ export const usePlayerStore = create<PlayerState>()(
       crossfadeSeconds: 0,
       automixEnabled: false,
       visualizerEnabled: true,
-      lyricMotion: 'aurora',
+      lyricMotion: 'focus',
       eqEnabled: false,
       eqPreset: 'flat',
       eqBands: [...EQ_PRESETS.flat],
@@ -787,7 +787,7 @@ export const usePlayerStore = create<PlayerState>()(
       }),
       setAutomixEnabled: (value) => set({ automixEnabled: Boolean(value) }),
       setVisualizerEnabled: (value) => set({ visualizerEnabled: Boolean(value) }),
-      setLyricMotion: (value) => set({ lyricMotion: isLyricMotion(value) ? value : 'aurora' }),
+      setLyricMotion: (value) => set({ lyricMotion: normalizeLyricMotion(value) }),
 
       markOfflineTracks: (ids) => set((state) => {
         const ready = new Set(ids)
