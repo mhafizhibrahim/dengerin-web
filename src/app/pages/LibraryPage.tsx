@@ -32,11 +32,13 @@ export default function LibraryPage() {
     setLoading(true)
     fetchLocalLibrary(signal)
       .then((data) => {
+        if (signal?.aborted) return
         setLibrary(data)
         setError('')
         setLoading(false)
       })
       .catch((reason: unknown) => {
+        if (signal?.aborted) return
         if (reason instanceof DOMException && reason.name === 'AbortError') return
         setError(reason instanceof Error ? reason.message : 'Perpustakaan lokal tidak dapat dimuat.')
         setLoading(false)

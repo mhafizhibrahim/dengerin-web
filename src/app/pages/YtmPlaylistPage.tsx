@@ -30,19 +30,25 @@ export default function YtmPlaylistPage() {
       return
     }
     const controller = new AbortController()
+    let cancelled = false
     setLoading(true)
     setError('')
     fetchYtmPlaylist(id, controller.signal)
       .then((value) => {
+        if (cancelled) return
         setPlaylist(value)
         setLoading(false)
       })
       .catch((reason: unknown) => {
+        if (cancelled) return
         if (reason instanceof DOMException && reason.name === 'AbortError') return
         setError(reason instanceof Error ? reason.message : 'Playlist gagal dimuat')
         setLoading(false)
       })
-    return () => controller.abort()
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
   }, [id])
 
   useEffect(() => {

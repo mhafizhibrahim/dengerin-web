@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { selectCurrentTrack, usePlayerStore, type PanelMode } from '../store/playerStore'
 import { useProgressBuffered, useProgressTime } from '../player/playbackProgress'
+import { audioEngine } from '../player/audioEngine'
 import { isDesktopApp } from '../lib/api'
 import { formatTime } from '../lib/format'
 import { openSettingsModal } from '../lib/modalEvents'
@@ -212,6 +213,7 @@ export default function PlayerBar() {
   const track = usePlayerStore(selectCurrentTrack)
   const isPlaying = usePlayerStore((state) => state.isPlaying)
   const isLoading = usePlayerStore((state) => state.isLoading)
+  const loadingStalled = usePlayerStore((state) => state.loadingStalled)
   const duration = usePlayerStore((state) => state.duration)
   const volume = usePlayerStore((state) => state.volume)
   const muted = usePlayerStore((state) => state.muted)
@@ -303,10 +305,42 @@ export default function PlayerBar() {
     void toggleLyricsOverlay().catch(() => {})
   }
 
+  const retryCurrentLoad = () => {
+    usePlayerStore.getState().setLoadingStalled(false)
+    audioEngine.retryCurrentLoad()
+  }
+
+  const skipStalledTrack = () => {
+    usePlayerStore.getState().setLoadingStalled(false)
+    next(false)
+  }
+
   return (
     <>
       {pipOpen && <PiPWindow onClose={() => setPipOpen(false)} />}
       <footer className="relative z-30 flex h-[84px] shrink-0 items-center justify-between gap-6 bg-canvas px-4">
+        {isLoading && loadingStalled && (
+          <div
+            role="status"
+            className="absolute -top-10 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-elevated px-3 py-1.5 text-[11px] font-semibold text-secondary shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+          >
+            <span>Streaming lambat…</span>
+            <button
+              type="button"
+              onClick={retryCurrentLoad}
+              className="rounded-full bg-ink px-2.5 py-1 text-[11px] font-bold text-canvas transition-transform duration-200 hover:scale-[1.03] active:scale-95"
+            >
+              Coba Lagi
+            </button>
+            <button
+              type="button"
+              onClick={skipStalledTrack}
+              className="rounded-full bg-hover px-2.5 py-1 text-[11px] font-bold text-ink transition-colors duration-200 hover:bg-ink/10"
+            >
+              Lewati
+            </button>
+          </div>
+        )}
         <div className="flex w-[26%] min-w-[180px] max-w-[280px] items-center gap-3">
           <AnimatePresence mode="wait" initial={false}>
             <motion.div

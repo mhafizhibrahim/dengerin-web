@@ -334,19 +334,25 @@ export default function SearchPage() {
       return
     }
     const controller = new AbortController()
+    let cancelled = false
     setLoading(true)
     setError('')
     searchMusic(query, filter as SearchType, controller.signal)
       .then((data) => {
+        if (cancelled) return
         setResult(data)
         setLoading(false)
       })
       .catch((reason: unknown) => {
+        if (cancelled) return
         if (reason instanceof DOMException && reason.name === 'AbortError') return
         setError(reason instanceof Error ? reason.message : 'Pencarian gagal')
         setLoading(false)
       })
-    return () => controller.abort()
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
   }, [query, filter])
 
   useEffect(() => {

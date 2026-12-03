@@ -54,20 +54,26 @@ export default function LyricsOverlayBridge() {
       return
     }
     const controller = new AbortController()
+    let cancelled = false
     setLines([])
     setHasTiming(false)
     setActive(-1)
     fetchLyrics(track, controller.signal)
       .then((result) => {
+        if (cancelled) return
         setLines(result.lines)
         setHasTiming(result.hasTiming)
       })
       .catch((reason: unknown) => {
+        if (cancelled) return
         if (reason instanceof DOMException && reason.name === 'AbortError') return
         setLines([])
         setHasTiming(false)
       })
-    return () => controller.abort()
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
   }, [track?.id])
 
   useEffect(() => {

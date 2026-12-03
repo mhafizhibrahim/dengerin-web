@@ -28,19 +28,25 @@ export default function ArtistPage() {
 
   useEffect(() => {
     const controller = new AbortController()
+    let cancelled = false
     setLoading(true)
     setError('')
     fetchArtist(id, name, controller.signal)
       .then((value) => {
+        if (cancelled) return
         setArtist(value)
         setLoading(false)
       })
       .catch((reason: unknown) => {
+        if (cancelled) return
         if (reason instanceof DOMException && reason.name === 'AbortError') return
         setError(reason instanceof Error ? reason.message : 'Artis gagal dimuat')
         setLoading(false)
       })
-    return () => controller.abort()
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
   }, [id, name])
 
   const title = artist?.name || name || 'Artis'

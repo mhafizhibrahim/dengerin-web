@@ -54,6 +54,8 @@ interface PlayerState {
   index: number
   isPlaying: boolean
   isLoading: boolean
+  /** true bila pemuatan melewati ambang aman; hanya status UI, stream tetap jalan. */
+  loadingStalled: boolean
   currentTime: number
   resumeTime: number
   duration: number
@@ -116,6 +118,7 @@ interface PlayerState {
   setDuration: (seconds: number) => void
   setBufferedRatio: (ratio: number) => void
   setLoading: (value: boolean) => void
+  setLoadingStalled: (value: boolean) => void
   setVolume: (value: number) => void
   toggleMute: () => void
   cycleRepeat: () => void
@@ -348,6 +351,7 @@ export const usePlayerStore = create<PlayerState>()(
       index: 0,
       isPlaying: false,
       isLoading: false,
+      loadingStalled: false,
       currentTime: 0,
       resumeTime: 0,
       duration: 0,
@@ -409,6 +413,7 @@ export const usePlayerStore = create<PlayerState>()(
           seekToken: state.seekToken + 1,
           isPlaying: true,
           isLoading: alreadyPlaying ? state.isLoading : true,
+          loadingStalled: alreadyPlaying ? state.loadingStalled : false,
           duration: queue[index]?.duration ?? track.duration ?? 0,
           contextName: playbackContext?.name ?? state.contextName,
           contextPath: playbackContext?.path ?? state.contextPath,
@@ -432,6 +437,7 @@ export const usePlayerStore = create<PlayerState>()(
           seekToken: state.seekToken + 1,
           isPlaying: true,
           isLoading: alreadyPlaying ? state.isLoading : true,
+          loadingStalled: alreadyPlaying ? state.loadingStalled : false,
           duration: capped[safeIndex]?.duration ?? 0,
           contextName: playbackContext?.name ?? state.contextName,
           contextPath: playbackContext?.path ?? state.contextPath,
@@ -463,6 +469,7 @@ export const usePlayerStore = create<PlayerState>()(
             seekToken: current.seekToken + 1,
             isPlaying: true,
             isLoading: true,
+            loadingStalled: false,
             endedTrackId: null,
           }))
           return
@@ -517,7 +524,10 @@ export const usePlayerStore = create<PlayerState>()(
       setBufferedRatio: (ratio) => set({
         bufferedRatio: Number.isFinite(ratio) ? Math.max(0, Math.min(1, ratio)) : 0,
       }),
-      setLoading: (value) => set({ isLoading: value }),
+      setLoading: (value) => set(value
+        ? { isLoading: true }
+        : { isLoading: false, loadingStalled: false }),
+      setLoadingStalled: (value) => set({ loadingStalled: Boolean(value) }),
 
       setVolume: (value) => {
         const volume = Math.max(0, Math.min(1, value))
@@ -668,6 +678,7 @@ export const usePlayerStore = create<PlayerState>()(
           resumePending: false,
           bufferedRatio: 0,
           isLoading: false,
+          loadingStalled: false,
           endedTrackId: null,
         }
       }),
@@ -905,6 +916,7 @@ export const usePlayerStore = create<PlayerState>()(
           index,
           isPlaying: false,
           isLoading: false,
+          loadingStalled: false,
           currentTime,
           resumeTime: currentTime,
           duration,
@@ -934,6 +946,7 @@ export const usePlayerStore = create<PlayerState>()(
           index,
           isPlaying: false,
           isLoading: false,
+          loadingStalled: false,
           currentTime,
           resumeTime: currentTime,
           duration: clampTime(state.duration),

@@ -59,6 +59,7 @@ export function useLyrics(track: Track | null, autoScroll = true) {
       return
     }
     const controller = new AbortController()
+    let cancelled = false
     setLoading(true)
     setError('')
     setLines([])
@@ -66,16 +67,21 @@ export function useLyrics(track: Track | null, autoScroll = true) {
     setActive(-1)
     fetchLyrics(track, controller.signal)
       .then((result) => {
+        if (cancelled) return
         setLines(result.lines)
         setHasTiming(result.hasTiming)
         setLoading(false)
       })
       .catch((reason: unknown) => {
+        if (cancelled) return
         if (reason instanceof DOMException && reason.name === 'AbortError') return
         setError(reason instanceof Error ? reason.message : 'Lirik gagal dimuat')
         setLoading(false)
       })
-    return () => controller.abort()
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
   }, [track?.id])
 
   useEffect(() => {

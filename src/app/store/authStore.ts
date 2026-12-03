@@ -57,6 +57,15 @@ let authUnsubscribe: (() => void) | null = null
 let desktopAbort: AbortController | null = null
 let desktopState = ''
 
+/**
+ * Versi monotonik untuk setiap penerapan user. `applyUser` melakukan await
+ * (profil Firestore) sebelum menulis state, sehingga hasil lama bisa datang
+ * terlambat dan menimpa akun yang lebih baru. Setiap penerapan menaikkan versi
+ * dan hanya versi terbaru yang boleh menulis. Sign-out juga menaikkan versi
+ * agar permintaan profil yang sedang berjalan tidak menghidupkan sesi lama.
+ */
+let authApplyVersion = 0
+
 function isDeveloperUser(user: User | null): boolean {
   return Boolean(
     user
@@ -147,6 +156,7 @@ async function ensureProfile(user: User): Promise<AuthProfile> {
 export const useAuthStore = create<AuthState>()(
   (set, get) => {
       const applyUser = async (user: User | null) => {
+        const version = ++authApplyVersion
         if (!user) {
           set({ ...blankState() })
           return
@@ -159,6 +169,9 @@ export const useAuthStore = create<AuthState>()(
           profile = profileFrom(null, user)
           syncError = error instanceof Error ? error.message : 'Profil Firestore tidak dapat dimuat.'
         }
+        // Ada penerapan user yang lebih baru (atau sign-out) selama await.
+        // Hasil basi tidak boleh menimpa state akun aktif.
+        if (version !== authApplyVersion) return
         set({
           status: 'authenticated',
           userId: user.uid,
@@ -177,6 +190,7 @@ export const useAuthStore = create<AuthState>()(
         initialize: async () => {
           const auth = getFirebaseAuth()
           if (!auth) {
+            authApplyVersion += 1
             set({ ...blankState(), syncStatus: 'auth-missing' })
             return
           }
@@ -256,6 +270,9 @@ export const useAuthStore = create<AuthState>()(
 
         signOut: async () => {
           const auth = getFirebaseAuth()
+          // Naikkan versi lebih dulu agar profil yang sedang dimuat tidak
+          // menghidupkan kembali sesi yang baru saja keluar.
+          authApplyVersion += 1
           await get().cancelGoogleSignIn()
           if (auth) {
             try { await firebaseSignOut(auth) } catch { /* sesi lokal tetap dibersihkan */ }

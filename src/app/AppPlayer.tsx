@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
 import { Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import ErrorBoundary from '../components/ErrorBoundary'
 import { useDesktopLayout } from './hooks/useDesktopLayout'
 import { useDesktopShortcuts } from './hooks/useDesktopShortcuts'
 import { useOfflineLibrary } from './hooks/useOfflineLibrary'
@@ -249,145 +250,147 @@ export default function AppPlayer() {
   }, [location.pathname, navigate, layout.overlayPanel, panelOpen])
 
   return (
-    <MotionConfig reducedMotion="user">
-      <div
-        data-soniv-shell
-        style={theme === 'frosted' ? themeStyle : undefined}
-        className={`fixed inset-0 h-dvh w-screen select-none flex flex-col overflow-clip transition-colors duration-300 ${
-          theme === 'frosted' ? 'bg-[rgba(11,13,12,0.72)] backdrop-blur-2xl' : 'bg-canvas'
-        }`}
-      >
-        {theme === 'frosted' && <MeshBackdrop className="-z-10 opacity-40" />}
-        <AudioBridge />
-        <LyricsOverlayBridge />
-        <ContextMenuLayer />
-        <DesktopTitleBar />
-        <BackendStatusBanner />
-        <TopBar />
+    <ErrorBoundary label="player">
+      <MotionConfig reducedMotion="user">
+        <div
+          data-soniv-shell
+          style={theme === 'frosted' ? themeStyle : undefined}
+          className={`fixed inset-0 h-dvh w-screen select-none flex flex-col overflow-clip transition-colors duration-300 ${
+            theme === 'frosted' ? 'bg-[rgba(11,13,12,0.72)] backdrop-blur-2xl' : 'bg-canvas'
+          }`}
+        >
+          {theme === 'frosted' && <MeshBackdrop className="-z-10 opacity-40" />}
+          <AudioBridge />
+          <LyricsOverlayBridge />
+          <ContextMenuLayer />
+          <DesktopTitleBar />
+          <BackendStatusBanner />
+          <TopBar />
 
-        <div className="flex min-h-0 flex-1 gap-2 overflow-clip px-2">
-          <div className="relative flex min-h-0 shrink-0">
-            <Sidebar compact={layout.compactSidebar} width={sidebarWidth} />
-            {!layout.compactSidebar && (
-              <PanelResizeHandle
-                edge="right"
-                value={sidebarValue}
-                min={SIDEBAR_WIDTH.compact}
-                max={SIDEBAR_WIDTH.max}
-                label="Atur lebar koleksi"
-                className="-right-2.5"
-                onResize={resizeSidebar}
-                onKeyboardStep={stepSidebar}
-                onReset={() => {
-                  setSidebarCollapsed(false)
-                  resetSidebar()
-                }}
+          <div className="flex min-h-0 flex-1 gap-2 overflow-clip px-2">
+            <div className="relative flex min-h-0 shrink-0">
+              <Sidebar compact={layout.compactSidebar} width={sidebarWidth} />
+              {!layout.compactSidebar && (
+                <PanelResizeHandle
+                  edge="right"
+                  value={sidebarValue}
+                  min={SIDEBAR_WIDTH.compact}
+                  max={SIDEBAR_WIDTH.max}
+                  label="Atur lebar koleksi"
+                  className="-right-2.5"
+                  onResize={resizeSidebar}
+                  onKeyboardStep={stepSidebar}
+                  onReset={() => {
+                    setSidebarCollapsed(false)
+                    resetSidebar()
+                  }}
+                />
+              )}
+            </div>
+
+            <main
+              className={`relative min-w-0 flex-1 rounded-lg ${
+                lyricsView ? 'overflow-hidden' : 'soniv-scroll overflow-y-auto'
+              } ${
+                theme === 'frosted' ? 'bg-canvas/60 backdrop-blur-xl' : 'bg-canvas'
+              }`}
+            >
+              <div
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-x-0 top-0 h-72 opacity-25 transition-colors duration-700"
+                style={{ background: `linear-gradient(180deg, ${gradient} 0%, rgba(18,18,18,0) 100%)` }}
               />
-            )}
-          </div>
+              <div className={lyricsView ? 'relative h-full min-h-0' : 'relative min-h-full'}>
+                <AnimatePresence mode="wait" initial={false}>
+                  <motion.div
+                    key={location.pathname}
+                    variants={pageVariants}
+                    initial="initial"
+                    animate="animate"
+                    exit="exit"
+                    className={lyricsView ? 'relative h-full min-h-0' : 'relative'}
+                  >
+                    <Routes location={location}>
+                      <Route index element={<HomePage />} />
+                      <Route path="search" element={<SearchPage />} />
+                      <Route path="category/:id" element={<CategoryPage />} />
+                      <Route path="lyrics" element={<LyricsPage />} />
+                      <Route path="lyrics/layar-penuh" element={<LyricsFullscreenPage />} />
+                      <Route path="library" element={<LibraryPage />} />
+                      <Route path="downloads" element={<DownloadsPage />} />
+                      <Route path="liked" element={<CollectionPage variant="liked" />} />
+                      <Route path="playlist/:id" element={<CollectionPage />} />
+                      <Route path="ytm-playlist/:id" element={<YtmPlaylistPage />} />
+                      <Route path="artist/:id" element={<ArtistPage />} />
+                      <Route path="stats" element={<StatsPage />} />
+                      <Route path="settings" element={<SettingsPage />} />
+                      <Route path="*" element={<HomePage />} />
+                    </Routes>
+                  </motion.div>
+                </AnimatePresence>
+              </div>
+            </main>
 
-          <main
-            className={`relative min-w-0 flex-1 rounded-lg ${
-              lyricsView ? 'overflow-hidden' : 'soniv-scroll overflow-y-auto'
-            } ${
-              theme === 'frosted' ? 'bg-canvas/60 backdrop-blur-xl' : 'bg-canvas'
-            }`}
-          >
-            <div
-              aria-hidden="true"
-              className="pointer-events-none absolute inset-x-0 top-0 h-72 opacity-25 transition-colors duration-700"
-              style={{ background: `linear-gradient(180deg, ${gradient} 0%, rgba(18,18,18,0) 100%)` }}
-            />
-            <div className={lyricsView ? 'relative h-full min-h-0' : 'relative min-h-full'}>
-              <AnimatePresence mode="wait" initial={false}>
+            <AnimatePresence initial={false}>
+              {panelOpen && (
                 <motion.div
-                  key={location.pathname}
-                  variants={pageVariants}
+                  key={layout.overlayPanel ? 'right-panel-overlay' : 'right-panel'}
+                  variants={panelVariants}
                   initial="initial"
                   animate="animate"
                   exit="exit"
-                  className={lyricsView ? 'relative h-full min-h-0' : 'relative'}
+                  className={layout.overlayPanel
+                    ? 'fixed inset-x-2 bottom-[84px] top-24 z-40 flex justify-end'
+                    : 'relative flex min-h-0 shrink-0'}
                 >
-                  <Routes location={location}>
-                    <Route index element={<HomePage />} />
-                    <Route path="search" element={<SearchPage />} />
-                    <Route path="category/:id" element={<CategoryPage />} />
-                    <Route path="lyrics" element={<LyricsPage />} />
-                    <Route path="lyrics/layar-penuh" element={<LyricsFullscreenPage />} />
-                    <Route path="library" element={<LibraryPage />} />
-                    <Route path="downloads" element={<DownloadsPage />} />
-                    <Route path="liked" element={<CollectionPage variant="liked" />} />
-                    <Route path="playlist/:id" element={<CollectionPage />} />
-                    <Route path="ytm-playlist/:id" element={<YtmPlaylistPage />} />
-                    <Route path="artist/:id" element={<ArtistPage />} />
-                    <Route path="stats" element={<StatsPage />} />
-                    <Route path="settings" element={<SettingsPage />} />
-                    <Route path="*" element={<HomePage />} />
-                  </Routes>
+                  {!layout.overlayPanel && (
+                    <PanelResizeHandle
+                      edge="left"
+                      value={rightWidth}
+                      min={RIGHT_WIDTH.min}
+                      max={RIGHT_WIDTH.max}
+                      label="Atur lebar panel kanan"
+                      className="-left-2.5"
+                      onResize={resizeRight}
+                      onKeyboardStep={stepRight}
+                      onReset={resetRight}
+                    />
+                  )}
+                  {layout.overlayPanel && (
+                    <button
+                      type="button"
+                      aria-label="Tutup panel"
+                      data-panel-backdrop="true"
+                      onClick={() => usePlayerStore.getState().closePanel()}
+                      className="absolute inset-0 bg-black/60 backdrop-blur-[2px]"
+                    />
+                  )}
+                  <div className={layout.overlayPanel ? 'relative flex min-h-0 overflow-hidden rounded-lg' : 'flex min-h-0 overflow-hidden rounded-lg'}>
+                    <RightPanel overlay={layout.overlayPanel} width={rightWidth} />
+                  </div>
                 </motion.div>
-              </AnimatePresence>
-            </div>
-          </main>
+              )}
+            </AnimatePresence>
+          </div>
 
-          <AnimatePresence initial={false}>
-            {panelOpen && (
-              <motion.div
-                key={layout.overlayPanel ? 'right-panel-overlay' : 'right-panel'}
-                variants={panelVariants}
-                initial="initial"
-                animate="animate"
-                exit="exit"
-                className={layout.overlayPanel
-                  ? 'fixed inset-x-2 bottom-[84px] top-24 z-40 flex justify-end'
-                  : 'relative flex min-h-0 shrink-0'}
-              >
-                {!layout.overlayPanel && (
-                  <PanelResizeHandle
-                    edge="left"
-                    value={rightWidth}
-                    min={RIGHT_WIDTH.min}
-                    max={RIGHT_WIDTH.max}
-                    label="Atur lebar panel kanan"
-                    className="-left-2.5"
-                    onResize={resizeRight}
-                    onKeyboardStep={stepRight}
-                    onReset={resetRight}
-                  />
-                )}
-                {layout.overlayPanel && (
-                  <button
-                    type="button"
-                    aria-label="Tutup panel"
-                    data-panel-backdrop="true"
-                    onClick={() => usePlayerStore.getState().closePanel()}
-                    className="absolute inset-0 bg-black/60 backdrop-blur-[2px]"
-                  />
-                )}
-                <div className={layout.overlayPanel ? 'relative flex min-h-0 overflow-hidden rounded-lg' : 'flex min-h-0 overflow-hidden rounded-lg'}>
-                  <RightPanel overlay={layout.overlayPanel} width={rightWidth} />
-                </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+          <PlayerBar />
+
+          <DownloadApkModal open={downloadModalOpen} onClose={() => setDownloadModalOpen(false)} />
+          <SettingsModal
+            open={settingsModalOpen}
+            initialTab={settingsTab}
+            onClose={() => setSettingsModalOpen(false)}
+            onOpenAuth={() => setAuthOpen(true)}
+            onOpenDeveloper={() => setDevOpen(true)}
+          />
+          <QuickSearchModal open={quickSearchOpen} onClose={() => setQuickSearchOpen(false)} />
+          <ShortcutGuideModal open={shortcutGuideOpen} onClose={() => setShortcutGuideOpen(false)} />
+          <StatsModal open={statsOpen} onClose={() => setStatsOpen(false)} />
+          <AuthModal open={authOpen} onClose={() => setAuthOpen(false)} />
+          <DeveloperPanelModal open={devOpen} onClose={() => setDevOpen(false)} onOpenWrapped={(year) => { setWrappedYear(year); setWrappedOpen(true) }} />
+          <WrappedModal open={wrappedOpen} year={wrappedYear} onClose={() => setWrappedOpen(false)} />
         </div>
-
-        <PlayerBar />
-
-        <DownloadApkModal open={downloadModalOpen} onClose={() => setDownloadModalOpen(false)} />
-        <SettingsModal
-          open={settingsModalOpen}
-          initialTab={settingsTab}
-          onClose={() => setSettingsModalOpen(false)}
-          onOpenAuth={() => setAuthOpen(true)}
-          onOpenDeveloper={() => setDevOpen(true)}
-        />
-        <QuickSearchModal open={quickSearchOpen} onClose={() => setQuickSearchOpen(false)} />
-        <ShortcutGuideModal open={shortcutGuideOpen} onClose={() => setShortcutGuideOpen(false)} />
-        <StatsModal open={statsOpen} onClose={() => setStatsOpen(false)} />
-        <AuthModal open={authOpen} onClose={() => setAuthOpen(false)} />
-        <DeveloperPanelModal open={devOpen} onClose={() => setDevOpen(false)} onOpenWrapped={(year) => { setWrappedYear(year); setWrappedOpen(true) }} />
-        <WrappedModal open={wrappedOpen} year={wrappedYear} onClose={() => setWrappedOpen(false)} />
-      </div>
-    </MotionConfig>
+      </MotionConfig>
+    </ErrorBoundary>
   )
 }

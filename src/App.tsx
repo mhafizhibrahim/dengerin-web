@@ -1,4 +1,5 @@
 import { Navigate, Route, Routes } from 'react-router-dom'
+import ErrorBoundary from './components/ErrorBoundary'
 import DesktopOnlyGuard from './app/DesktopOnlyGuard'
 import { isLyricsOverlayWindow } from './app/lib/lyricsOverlay'
 import LyricsOverlayPage from './app/pages/LyricsOverlayPage'
@@ -20,24 +21,32 @@ export default function App() {
       (window.location.pathname === '/lyrics-overlay' ||
         new URLSearchParams(window.location.search).get('overlay') === 'lyrics'))
 
-  if (isLyricsOverlay) return <LyricsOverlayPage />
+  if (isLyricsOverlay) {
+    return (
+      <ErrorBoundary label="lyrics-overlay">
+        <LyricsOverlayPage />
+      </ErrorBoundary>
+    )
+  }
 
   return (
-    <Routes>
-      <Route path="/lyrics-overlay" element={<LyricsOverlayPage />} />
-      <Route element={<Layout />}>
-        <Route path="/" element={isDesktopApp ? redirectToPlayer : <LandingPage />} />
-        <Route path="/pembaruan" element={isDesktopApp ? redirectToPlayer : <ChangelogPage />} />
-        <Route path="/cara-pasang" element={isDesktopApp ? redirectToPlayer : <InstallGuidePage />} />
-        <Route path="*" element={isDesktopApp ? redirectToPlayer : <NotFoundPage />} />
-      </Route>
-      <Route path="/connect" element={isDesktopApp ? redirectToPlayer : <ConnectReceiverPage />} />
-      <Route
-        path="/app/*"
-        element={
-          isDesktopApp || isWebPlayerEnabled ? <DesktopOnlyGuard /> : <WebComingSoonPage />
-        }
-      />
-    </Routes>
+    <ErrorBoundary label="app">
+      <Routes>
+        <Route path="/lyrics-overlay" element={<LyricsOverlayPage />} />
+        <Route element={<Layout />}>
+          <Route path="/" element={isDesktopApp ? redirectToPlayer : <LandingPage />} />
+          <Route path="/pembaruan" element={isDesktopApp ? redirectToPlayer : <ChangelogPage />} />
+          <Route path="/cara-pasang" element={isDesktopApp ? redirectToPlayer : <InstallGuidePage />} />
+          <Route path="*" element={isDesktopApp ? redirectToPlayer : <NotFoundPage />} />
+        </Route>
+        <Route path="/connect" element={isDesktopApp ? redirectToPlayer : <ConnectReceiverPage />} />
+        <Route
+          path="/app/*"
+          element={
+            isDesktopApp || isWebPlayerEnabled ? <DesktopOnlyGuard /> : <WebComingSoonPage />
+          }
+        />
+      </Routes>
+    </ErrorBoundary>
   )
 }

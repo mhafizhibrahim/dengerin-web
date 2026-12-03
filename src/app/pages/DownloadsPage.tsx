@@ -37,10 +37,12 @@ export default function DownloadsPage() {
     if (!isDesktopApp) return
     fetchOfflineState(signal)
       .then((next) => {
+        if (signal?.aborted) return
         apply(next)
         setError('')
       })
       .catch((reason: unknown) => {
+        if (signal?.aborted) return
         if (reason instanceof DOMException && reason.name === 'AbortError') return
         setError(reason instanceof Error ? reason.message : 'Cache offline tidak dapat dimuat.')
       })

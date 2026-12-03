@@ -25,6 +25,20 @@ interface Crossfade {
 const SLEEP_FADE_MS = 2000
 /** Store Zustand dipersistenkan; progres ditulis hanya pada laju rendah. */
 const STORE_TIME_INTERVAL_MS = 250
+/**
+ * Ambang aman sebelum UI menawarkan Coba Lagi / Lewati. Timer ini hanya
+ * memberi status ramah dan tidak pernah menghentikan stream yang sehat.
+ */
+const LOAD_GUARD_MS = 18_000
+
+const AUDIO_DEBUG = (() => {
+  try {
+    if (import.meta.env.DEV) return true
+    return typeof window !== 'undefined' && window.localStorage.getItem('soniv:audio-debug') === '1'
+  } catch {
+    return Boolean(import.meta.env.DEV)
+  }
+})()
 
 /**
  * Satu graf Web Audio dipakai dua elemen audio: satu lagu aktif dan satu
@@ -62,6 +76,60 @@ class AudioEngine {
   private recoveryTrackId = ''
   /** Saat offline, lagu ditahan di tempatnya: tidak ada next() otomatis. */
   private offlineHeld = false
+  /** Timer status "lambat" non-destruktif; dibersihkan pada setiap terminal. */
+  private loadGuardTimer: number | null = null
+
+  private logTransition(
+    event: 'load' | 'waiting' | 'stalled' | 'error' | 'recovered' | 'failed',
+    detail = '',
+  ): void {
+    if (!AUDIO_DEBUG) return
+    try {
+      const state = usePlayerStore.getState()
+      const track = selectCurrentTrack(state)
+      console.debug(`[soniv:audio] ${event}`, {
+        track: track?.id ?? '',
+        quality: state.quality,
+        loading: state.isLoading,
+        stalled: state.loadingStalled,
+        ...(detail ? { detail } : {}),
+      })
+    } catch {
+      // Logging tidak boleh mengganggu pemutaran.
+    }
+  }
+
+  private clearLoadGuard(): void {
+    if (this.loadGuardTimer !== null) {
+      window.clearTimeout(this.loadGuardTimer)
+      this.loadGuardTimer = null
+    }
+  }
+
+  /** Mulai timer status lambat sekali; tidak memotong stream yang sedang sehat. */
+  private armLoadGuard(): void {
+    if (this.loadGuardTimer !== null) return
+    const token = this.token
+    this.loadGuardTimer = window.setTimeout(() => {
+      this.loadGuardTimer = null
+      if (token !== this.token) return
+      const state = usePlayerStore.getState()
+      if (!state.isLoading) return
+      if (this.isHoldingOffline()) return
+      const audio = this.audio
+      // Audio yang benar-benar mengalir tidak perlu dinyatakan macet.
+      if (audio && !audio.paused && !audio.seeking && audio.readyState >= 3) return
+      state.setLoadingStalled(true)
+      this.logTransition('stalled', 'guard-timeout')
+    }, LOAD_GUARD_MS)
+  }
+
+  private finishLoading(): void {
+    this.clearLoadGuard()
+    const state = usePlayerStore.getState()
+    state.setLoading(false)
+    state.setLoadingStalled(false)
+  }
 
   private ctx: AudioContext | null = null
   private master: GainNode | null = null
@@ -86,11 +154,13 @@ class AudioEngine {
   /** Tahan spinner dan niat putar tanpa mengganti lagu atau membersihkan src. */
   holdForOffline(): void {
     this.offlineHeld = true
+    this.clearLoadGuard()
     if (this.recoveryTimer !== null) {
       window.clearTimeout(this.recoveryTimer)
       this.recoveryTimer = null
     }
     const state = usePlayerStore.getState()
+    state.setLoadingStalled(false)
     if (state.isPlaying || state.resumePending || state.isLoading) state.setLoading(true)
     syncMediaState(this.audio)
   }
@@ -123,7 +193,10 @@ class AudioEngine {
     const onOnline = () => {
       this.releaseOfflineHold()
       const state = usePlayerStore.getState()
-      if (state.isPlaying || state.resumePending) state.setLoading(true)
+      if (state.isPlaying || state.resumePending) {
+        state.setLoading(true)
+        this.armLoadGuard()
+      }
     }
     window.addEventListener('offline', onOffline)
     window.addEventListener('online', onOnline)
@@ -144,6 +217,8 @@ class AudioEngine {
   loadCurrent(): void {
     const state = usePlayerStore.getState()
     if (this.isHoldingOffline() && (state.isPlaying || state.resumePending)) {
+      this.clearLoadGuard()
+      state.setLoadingStalled(false)
       state.setLoading(true)
       syncMediaMetadata(selectCurrentTrack(state))
       return
@@ -196,7 +271,7 @@ class AudioEngine {
       }
       window.dispatchEvent(new CustomEvent('soniv:save-resume'))
       this.audio.pause()
-      usePlayerStore.getState().setLoading(false)
+      this.finishLoading()
     }
     syncMediaState(this.audio)
   }
@@ -220,6 +295,27 @@ class AudioEngine {
       return
     }
     this.failCurrentTrack(trackId)
+  }
+
+  /** Jalur resolve eksternal (AudioBridge): tampilkan loading sekaligus pasang timer lambat. */
+  markLoadingPending(): void {
+    usePlayerStore.getState().setLoading(true)
+    this.armLoadGuard()
+  }
+
+  /** Dipicu tombol Coba Lagi: muat ulang lagu aktif tanpa menunggu pemulihan. */
+  retryCurrentLoad(): void {
+    const state = usePlayerStore.getState()
+    const track = selectCurrentTrack(state)
+    if (!track) return
+    this.recoveryAttempts.delete(track.id)
+    this.recoveryExcludes.delete(track.id)
+    if (this.recoveryTimer !== null) {
+      window.clearTimeout(this.recoveryTimer)
+      this.recoveryTimer = null
+    }
+    this.load(track, state.quality, state.isPlaying, true)
+    syncMediaMetadata(track)
   }
 
   seekTo(seconds: number): void {
@@ -268,6 +364,7 @@ class AudioEngine {
     this.refCount -= 1
     if (this.refCount > 0) return
     this.cancelCrossfade()
+    this.clearLoadGuard()
     if (this.recoveryTimer !== null) {
       window.clearTimeout(this.recoveryTimer)
       this.recoveryTimer = null
@@ -285,6 +382,7 @@ class AudioEngine {
         element.load()
       }
       usePlayerStore.getState().setPlaying(false)
+      this.finishLoading()
     }
     this.token += 1
   }
@@ -325,7 +423,9 @@ class AudioEngine {
       this.ensureContext(true)
       this.failureStreak = 0
       this.lastFailureKey = ''
-      usePlayerStore.getState().setLoading(false)
+      const wasLoading = usePlayerStore.getState().isLoading || usePlayerStore.getState().loadingStalled
+      this.finishLoading()
+      if (wasLoading) this.logTransition('recovered')
       this.releaseOfflineHold()
       this.maybeResolveNext(usePlayerStore.getState())
       this.resumeIntendedPlayback(element)
@@ -335,15 +435,20 @@ class AudioEngine {
       // Buffer sementara bukan kegagalan; elemen native yang memulihkan sendiri.
       if (element !== this.audio) return
       usePlayerStore.getState().setLoading(true)
+      this.armLoadGuard()
+      this.logTransition('waiting')
     }
     const onStalled = () => {
       if (element !== this.audio) return
       usePlayerStore.getState().setLoading(true)
+      this.armLoadGuard()
+      this.logTransition('stalled', 'element')
     }
     const onError = () => {
       // waiting/stalled tetap tidak menyentuh src; hanya error nyata yang dipulihkan.
       if (this.transition?.to === element) this.cancelCrossfade()
       if (element !== this.audio) return
+      this.logTransition('error', this.audio?.error?.message ?? '')
       this.handleMediaError()
     }
     const onEnded = () => {
@@ -536,6 +641,7 @@ class AudioEngine {
     this.audio = to
     this.partner = from
     this.pendingLoadKey = key
+    this.clearLoadGuard()
     this.resumeAt = 0
     this.recordedHistory.clear()
     this.listenedMs = 0
@@ -740,15 +846,22 @@ class AudioEngine {
     this.lastTime = 0
     this.lastStoredTimeAt = 0
     resetPlaybackProgress()
+    this.clearLoadGuard()
+    usePlayerStore.getState().setLoadingStalled(false)
+    this.logTransition('load', retry ? 'retry' : '')
     if (!track || !id) {
       // Lagu impor masih menunggu resolusi: indikator loading tetap menyala.
-      usePlayerStore.getState().setLoading(Boolean(track && (autoplay || this.resumeAt > 0)))
+      const pending = Boolean(track && (autoplay || this.resumeAt > 0))
+      usePlayerStore.getState().setLoading(pending)
+      if (pending) this.armLoadGuard()
       return
     }
     this.pendingLoadKey = loadKey
     audio.src = this.sourceFor(track, quality, retry)
     audio.load()
-    usePlayerStore.getState().setLoading(Boolean(autoplay || this.resumeAt > 0))
+    const pending = Boolean(autoplay || this.resumeAt > 0)
+    usePlayerStore.getState().setLoading(pending)
+    if (pending) this.armLoadGuard()
     if (autoplay) void this.safePlay()
   }
 
@@ -777,15 +890,17 @@ class AudioEngine {
     const attempt = this.token
     const play = (async () => {
       usePlayerStore.getState().setLoading(true)
+      this.armLoadGuard()
       try {
         await audio.play()
-        if (attempt === this.token) usePlayerStore.getState().setLoading(false)
+        if (attempt === this.token) this.finishLoading()
       } catch {
         // Percobaan lama sudah digantikan lagu/sumber baru; abaikan.
         if (attempt !== this.token) return
         // play() dibatalkan buffer atau perpindahan sumber. Pertahankan niat
         // bermain dan biarkan spinner sampai peristiwa playing benar-benar terjadi.
         usePlayerStore.getState().setLoading(true)
+        this.armLoadGuard()
       }
     })()
     this.playPending = play
@@ -842,6 +957,7 @@ class AudioEngine {
           }
           this.failureStreak = 0
           this.lastFailureKey = ''
+          this.logTransition('recovered', 'resolved-new-candidate')
           this.loadCurrent()
         })
         .catch(() => {
@@ -871,7 +987,8 @@ class AudioEngine {
     }
     const state = usePlayerStore.getState()
     if (selectCurrentTrack(state)?.id !== trackId) return
-    state.setLoading(false)
+    this.logTransition('failed', 'no-playable-source')
+    this.finishLoading()
     if (state.queue.length <= 1 || !state.isPlaying) return
 
     this.failureStreak = this.lastFailureKey === trackId ? this.failureStreak : this.failureStreak + 1

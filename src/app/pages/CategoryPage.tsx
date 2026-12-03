@@ -17,20 +17,26 @@ export default function CategoryPage() {
 
   useEffect(() => {
     const controller = new AbortController()
+    let cancelled = false
     setLoading(true)
     setError('')
     setTracks([])
     fetchCategoryTracks(id, controller.signal)
       .then((data) => {
+        if (cancelled) return
         setTracks(data.tracks)
         setLoading(false)
       })
       .catch((reason: unknown) => {
+        if (cancelled) return
         if (reason instanceof DOMException && reason.name === 'AbortError') return
         setError(reason instanceof Error ? reason.message : 'Kategori tidak dapat dimuat')
         setLoading(false)
       })
-    return () => controller.abort()
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
   }, [id])
 
   if (!def) {

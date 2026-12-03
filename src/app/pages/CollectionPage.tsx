@@ -135,16 +135,22 @@ export default function CollectionPage({ variant = 'local' }: { variant?: 'local
   useEffect(() => {
     if (variant === 'liked' || !state?.title || local || id === 'history' || state.context?.length) return
     const controller = new AbortController()
+    let cancelled = false
     setLoadingRemote(true)
     searchMusic(state.title, 'all', controller.signal)
       .then((result) => {
+        if (cancelled) return
         setRemoteTracks(result.songs)
         setLoadingRemote(false)
       })
       .catch((reason: unknown) => {
+        if (cancelled) return
         if (!(reason instanceof DOMException && reason.name === 'AbortError')) setLoadingRemote(false)
       })
-    return () => controller.abort()
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
   }, [id, variant, state, local])
 
   const playAll = () => {

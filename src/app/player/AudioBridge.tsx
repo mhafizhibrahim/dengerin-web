@@ -113,7 +113,7 @@ export default function AudioBridge() {
       audioEngine.loadCurrent()
       return () => { cancelled = true }
     }
-    if ((state.isPlaying || state.resumePending) && !audioEngine.matchesCurrent(track)) state.setLoading(true)
+    if ((state.isPlaying || state.resumePending) && !audioEngine.matchesCurrent(track)) audioEngine.markLoadingPending()
     if (isOffline() && !track.localId && !track.offlineReady) {
       audioEngine.holdForOffline()
       return () => { cancelled = true }

@@ -52,17 +52,23 @@ export default function HomePage() {
 
   useEffect(() => {
     const controller = new AbortController()
+    let cancelled = false
     fetchHome(controller.signal)
       .then((data) => {
+        if (cancelled) return
         setSections(data.sections)
         setLoading(false)
       })
       .catch((reason: unknown) => {
+        if (cancelled) return
         if (reason instanceof DOMException && reason.name === 'AbortError') return
         setError(reason instanceof Error ? reason.message : 'Beranda gagal dimuat')
         setLoading(false)
       })
-    return () => controller.abort()
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
   }, [])
 
   const recentTracks = useMemo(() => dedupeByIdentity(history).slice(0, 6), [history])

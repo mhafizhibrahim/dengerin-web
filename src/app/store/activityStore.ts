@@ -296,6 +296,7 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
     let events = persist(mergeListeningEvents(get().events, added))
     set({ events })
     let cloud: 'skipped' | 'saved' | 'failed' = 'skipped'
+    const uidAtStart = activeUid
     if (saveToCloud) {
       const auth = useAuthStore.getState()
       const db = getFirestoreDb()
@@ -308,6 +309,7 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
             }
             await batch.commit()
           }
+          if (activeUid !== uidAtStart) return { added: added.length, cloud: 'saved' }
           const ids = new Set(added.map((event) => event.clientEventId))
           events = persist(events.map((event) => ids.has(event.clientEventId) ? { ...event, synced: true } : event))
           set({ events })
@@ -367,6 +369,11 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
 
     set({ syncing: true, lastError: null })
     const userId = auth.userId
+    // Penjaga akun: sinkronisasi punya beberapa await (batch Firestore).
+    // Bila akun berganti di tengah jalan, hasil lama tidak boleh menulis ke
+    // namespace/localStorage akun yang baru.
+    const uidAtStart = activeUid
+    const stillCurrent = () => activeUid === uidAtStart && useAuthStore.getState().userId === userId
     auth.setSyncState({ syncStatus: 'syncing', syncError: null, unsyncedCount: summarizeUnsynced(get().events) })
     try {
       const canUploadMock = auth.profile?.role === 'developer' && useDevStore.getState().allowCloudMocks
@@ -380,6 +387,7 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
           await batch.commit()
         }
         const ids = new Set(unsynced.map((event) => event.clientEventId))
+        if (!stillCurrent()) return
         set({ events: persist(get().events.map((event) => ids.has(event.clientEventId) ? { ...event, synced: true } : event)) })
       }
 
@@ -413,12 +421,14 @@ export const useActivityStore = create<ActivityState>((set, get) => ({
 
       let merged = get().events
       if (incoming.length || reason === 'full') merged = mergeListeningEvents(merged, incoming)
+      if (!stillCurrent()) return
       merged = persist(merged)
       const nextSync = new Date().toISOString()
       saveMeta(userId, nextSync)
       set({ events: merged, lastSyncedAt: nextSync, lastError: null })
       auth.setSyncState({ syncStatus: 'success', lastSyncedAt: nextSync, syncError: null, unsyncedCount: summarizeUnsynced(merged) })
     } catch (error) {
+      if (!stillCurrent()) return
       const message = error instanceof Error ? error.message : 'Sinkronisasi gagal.'
       set({ lastError: message })
       useAuthStore.getState().setSyncState({ syncStatus: 'error', syncError: message, unsyncedCount: summarizeUnsynced(get().events) })

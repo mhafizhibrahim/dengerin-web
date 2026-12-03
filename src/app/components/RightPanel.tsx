@@ -422,10 +422,14 @@ function ArtistCard({ track }: { track: Track }) {
 
   useEffect(() => {
     const controller = new AbortController()
+    let cancelled = false
     fetchArtist(track.channelId ?? '', track.artist, controller.signal)
-      .then(setArtist)
-      .catch(() => setArtist(null))
-    return () => controller.abort()
+      .then((value) => { if (!cancelled) setArtist(value) })
+      .catch(() => { if (!cancelled) setArtist(null) })
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
   }, [track.channelId, track.artist])
 
   const name = artist?.name || track.artist
