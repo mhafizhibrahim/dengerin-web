@@ -65,6 +65,7 @@ function ConnectView() {
 
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
   const [error, setError] = useState('')
+  const [connectLinkError, setConnectLinkError] = useState('')
   const [copied, setCopied] = useState(false)
   const [modal, setModal] = useState<'about' | 'help' | null>(null)
   const [connectBase, setConnectBase] = useState(() => (
@@ -297,11 +298,18 @@ function ConnectView() {
                 if (!isDesktopApp) return
                 event.preventDefault()
                 void openExternalUrl(url)
+                  .then(() => setConnectLinkError(''))
+                  .catch((reason: unknown) => {
+                    setConnectLinkError(reason instanceof Error ? reason.message : 'Tautan tidak dapat dibuka.')
+                  })
               }}
               className="mt-2 block text-[11px] font-bold text-accent hover:underline"
             >
               Buka halaman ponsel
             </a>
+            {connectLinkError && (
+              <p className="mt-2 text-[11px] leading-relaxed text-accent" role="alert">{connectLinkError}</p>
+            )}
           </div>
         </div>
         <div className="mt-4 rounded-xl bg-elevated p-3">

@@ -68,6 +68,7 @@ type SettingsModalProps = {
 export default function SettingsModal({ open, onClose, initialTab = 'audio', onOpenAuth, onOpenDeveloper }: SettingsModalProps) {
   const [tab, setTab] = useState<SettingsModalTab>(initialTab)
   const [message, setMessage] = useState('')
+  const [releaseError, setReleaseError] = useState('')
   const [devTap, setDevTap] = useState(0)
   const fileRef = useRef<HTMLInputElement>(null)
   const update = useDesktopUpdate()
@@ -443,12 +444,20 @@ export default function SettingsModal({ open, onClose, initialTab = 'audio', onO
             </div>
             <button
               type="button"
-              onClick={() => void openExternalUrl(update.url)}
+              onClick={() => {
+                setReleaseError('')
+                void openExternalUrl(update.url).catch((reason: unknown) => {
+                  setReleaseError(reason instanceof Error ? reason.message : 'Tautan tidak dapat dibuka.')
+                })
+              }}
               className="mt-4 inline-flex items-center gap-2 rounded-full bg-elevated px-4 py-2.5 text-xs font-bold text-secondary transition-colors duration-200 hover:bg-hover hover:text-ink"
             >
               <DownloadIcon className="h-4 w-4" />
               Buka halaman rilis
             </button>
+            {releaseError && (
+              <p className="mt-2 text-[11px] leading-relaxed text-accent" role="alert">{releaseError}</p>
+            )}
           </div>
 
           <div className="flex items-start justify-between gap-4 rounded-xl bg-elevated p-4">

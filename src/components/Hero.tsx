@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { resolveApkUrl } from '../config/release'
 import { useRelease } from '../hooks/useRelease'
 import AmbientGlow from './AmbientGlow'
+import ExternalLink from './ExternalLink'
 import PhoneMockup from './PhoneMockup'
 import type { PhoneTab } from './PhoneTabs'
 import QrDownload from './QrDownload'
@@ -38,14 +39,12 @@ export default function Hero() {
           </p>
 
           <div className="mt-9 flex flex-col gap-3 sm:flex-row sm:items-center">
-            <a
+            <ExternalLink
               href={apkHref}
-              target="_blank"
-              rel="noopener noreferrer"
               className="inline-flex items-center justify-center rounded-full bg-accent px-6 py-3.5 text-sm font-extrabold text-canvas transition-[transform,opacity] duration-200 ease-soft hover:brightness-105 active:scale-[0.98]"
             >
               Unduh APK Android
-            </a>
+            </ExternalLink>
             <Link
               to="/app"
               className="inline-flex items-center justify-center rounded-full bg-elevated px-6 py-3.5 text-sm font-bold text-ink transition-[transform,opacity] duration-200 ease-soft hover:bg-hover active:scale-[0.98]"

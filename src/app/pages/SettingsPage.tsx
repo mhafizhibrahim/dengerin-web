@@ -28,6 +28,7 @@ export default function SettingsPage() {
   const clearHistory = usePlayerStore((state) => state.clearHistory)
   const fileRef = useRef<HTMLInputElement>(null)
   const [message, setMessage] = useState('')
+  const [releaseError, setReleaseError] = useState('')
   const location = useLocation()
   const update = useDesktopUpdate()
 
@@ -183,12 +184,20 @@ export default function SettingsPage() {
             </p>
             <button
               type="button"
-              onClick={() => void openExternalUrl(update.url)}
+              onClick={() => {
+                setReleaseError('')
+                void openExternalUrl(update.url).catch((reason: unknown) => {
+                  setReleaseError(reason instanceof Error ? reason.message : 'Tautan tidak dapat dibuka.')
+                })
+              }}
               className="mt-4 inline-flex items-center gap-2 rounded-full bg-elevated px-4 py-2.5 text-xs font-bold text-secondary transition-colors duration-200 hover:bg-hover hover:text-ink"
             >
               <DownloadIcon className="h-4 w-4" />
               Buka halaman rilis
             </button>
+            {releaseError && (
+              <p className="mt-2 text-[11px] leading-relaxed text-accent" role="alert">{releaseError}</p>
+            )}
           </div>
         </div>
 

@@ -1,4 +1,5 @@
 import { ISSUES_URL, RELEASES_PAGE_URL } from '../config/release'
+import ExternalLink from './ExternalLink'
 import SonivLogo from './SonivLogo'
 import { ArrowRightIcon } from './Icons'
 
@@ -16,24 +17,20 @@ export default function Footer() {
         </p>
 
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
-          <a
+          <ExternalLink
             href={RELEASES_PAGE_URL}
-            target="_blank"
-            rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-ink"
           >
             GitHub Releases
             <ArrowRightIcon className="h-3.5 w-3.5" />
-          </a>
-          <a
+          </ExternalLink>
+          <ExternalLink
             href={ISSUES_URL}
-            target="_blank"
-            rel="noopener noreferrer"
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-ink"
           >
             Laporkan Bug / Saran
             <ArrowRightIcon className="h-3.5 w-3.5" />
-          </a>
+          </ExternalLink>
           <span className="text-xs text-muted">© {new Date().getFullYear()} soniv</span>
         </div>
       </div>

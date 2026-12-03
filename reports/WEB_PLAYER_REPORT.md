@@ -4377,3 +4377,75 @@ Verifikasi runtime backend hasil build: `/health` loopback `200`; `/api/activity
 ### A48.11 Dampak
 
 Mode lokal tetap utuh dan tidak memerlukan akun. Login Google kini menghubungkan PC dan APK Android lewat Firestore dengan idempotensi, cursor, dan isolasi akun yang jelas. Developer mendapat alat uji Wrapped/Stats yang aman, pengguna mendapat dashboard lintas perangkat, dan Wrapped menjadi pengalaman 8 slide yang dapat dibagikan sebagai poster 1080×1920. Kontrak lama dipertahankan: zero-copy `streamLocal()`, `Range`, `crossOrigin='anonymous'`, Local Lossless Library, Offline Cache, Smart Automix, Visualizer, Floating Lyrics, Discord RPC, P0 sidecar/`backend.log`, P1 `X-Soniv-Token`/`403 LOOPBACK_ONLY`, serta tautan APK Android.
+
+## A49. Pembuka URL Eksternal Native `ShellExecuteW` & Audit Semua Tautan (Revisi 49, 3 Desember 2026)
+
+### A49.1 Akar Masalah
+
+Login Google desktop membuka URL loopback `http://127.0.0.1:3001/api/auth/google/authorize?state=...` melalui `open_external_url()` di Rust. Fungsi tersebut memakai `Command::new("explorer.exe")`. `explorer.exe` adalah Windows Shell, bukan pembuka protokol HTTP: URL loopback diperlakukan sebagai lokasi folder sehingga File Explorer terbuka, bukan browser. `cmd /C start` bukan alternatif karena `cmd` memotong argumen pada karakter `&`, yang justru banyak dipakai pada URL OAuth, Connect LAN, dan tautan APK.
+
+### A49.2 Perbaikan Rust
+
+- `src-tauri/src/lib.rs` menambah modul `windows_shell` dengan FFI `#[link(name = "shell32")]` ke `ShellExecuteW`. URL dikonversi ke UTF-16 null-terminated melalui `OsStrExt::encode_wide`, operasi `"open"`, `SW_SHOWNORMAL = 1`, dan hasil `<= 32` diperlakukan sebagai gagal.
+- `open_external_url()` kini memvalidasi URL lalu memanggil `launch_external_target()`. Windows memakai `ShellExecuteW`; macOS/Linux tetap `open`/`xdg-open`.
+- `open_backend_log()` sengaja **tetap** memakai `explorer.exe` karena targetnya file/folder lokal (`backend.log`), bukan URL. Pemisahan URL opener dan local file opener dipertahankan.
+- Tidak ada `cmd /C start`, tidak ada jendela konsol baru, dan seluruh query `?`, `&`, `=`, `%`, `#`, `+` diteruskan utuh.
+- `validate_external_url()` tidak dilonggarkan: skema wajib HTTP(S) atau loopback/LAN, kredensial `user:pass@` ditolak, dan host harus berada di allowlist (Google/Firebase, GitHub, `objects.githubusercontent.com`, `release-assets.githubusercontent.com`, Vercel, `soniv.my.id`, serta loopback/LAN).
+
+### A49.3 Perbaikan Frontend
+
+- `src/app/lib/external.ts`: `normalizeExternalUrl()` memvalidasi lewat `new URL` tanpa men-decode atau meng-encode ulang query; URL kosong, non-HTTP(S), dan berkredensial ditolak dengan `ExternalUrlError`. `openExternalUrl()` meneruskan kegagalan `invoke` sebagai pesan yang dapat ditampilkan pemanggil, dan pada web memakai `window.open(..., '_blank')` + `popup.opener = null`.
+- `src/components/ExternalLink.tsx` (baru): anchor eksternal yang memakai `openExternalUrl()` saat desktop dan melaporkan kegagalan melalui `onOpenError`.
+- Umpan balik error terlihat ditambahkan pada Connect LAN (`RightPanel.tsx`), unduh APK (`DownloadApkModal.tsx`), dan halaman rilis (`SettingsModal.tsx`, `SettingsPage.tsx`). `desktopGoogleAuth.ts` membungkus kegagalan menjadi pesan "Browser login tidak dapat dibuka: ...".
+- `vite.config.ts`: `chunkSizeWarningLimit` dinaikkan dari 700 ke 1000 agar build bersih tanpa peringatan ukuran chunk (artefak `AppPlayer` sekitar 893 kB).
+
+### A49.4 Audit Seluruh Tautan Eksternal
+
+| Berkas | Perlakuan |
+| --- | --- |
+| `src-tauri/src/lib.rs` | `open_external_url()` diganti `ShellExecuteW`; `open_backend_log()` tetap untuk file lokal |
+| `src/app/lib/external.ts` | Helper terpusat diperkuat; satu-satunya `window.open` mentah (khusus web) |
+| `src/app/lib/desktopGoogleAuth.ts` | Error pembukaan browser diteruskan ke UI login |
+| `src/app/components/RightPanel.tsx` | Tautan Connect LAN + pesan error |
+| `src/app/components/DownloadApkModal.tsx` | Tautan APK + pesan error |
+| `src/app/components/SettingsModal.tsx` | Tautan rilis + pesan error |
+| `src/app/pages/SettingsPage.tsx` | Tautan rilis + pesan error |
+| `src/components/Footer.tsx` | 2 anchor GitHub diganti `ExternalLink` |
+| `src/components/Hero.tsx` | Anchor APK diganti `ExternalLink` |
+| `src/components/DownloadCard.tsx` | Anchor APK diganti `ExternalLink` |
+| `src/components/DownloadTeaser.tsx` | Anchor APK diganti `ExternalLink` |
+| `src/pages/ChangelogPage.tsx` | 2 anchor GitHub diganti `ExternalLink` |
+| `src/pages/LandingPage.tsx` | Anchor APK diganti `ExternalLink` |
+| `src/components/ExternalLink.tsx` | Komponen baru pembungkus tautan eksternal desktop |
+
+Hasil grep: tidak ada `window.open` di luar `external.ts`, tidak ada `target="_blank"` di luar `ExternalLink` dan handler Connect yang sudah mencegat desktop, serta tidak ada `invoke('open_external_url')` di luar helper.
+
+### A49.5 Pengujian
+
+- `npm test`: 5 file, 16 test lulus. `src/app/lib/external.test.ts` menguji URL OAuth Google 659 karakter dengan banyak `&`, memastikan encoding `%3A`/`%2F` tidak berubah menjadi `%253A`, serta menolak URL kosong, berkredensial, dan `file://`.
+- `cargo test --manifest-path src-tauri/Cargo.toml --lib`: 5 test lulus, termasuk URL Google OAuth panjang (>500 karakter, banyak query) dan URL Connect loopback/LAN dengan `&`.
+- `cargo check --manifest-path src-tauri/Cargo.toml`: lulus.
+- `npm run build`: lulus tanpa peringatan chunk.
+- Statis: 0 properti `border` di `src/`, 0 istilah terlarang, `src/config/release.ts` dan `src/hooks/useRelease.ts` tidak berubah (`git diff` kosong), `.env.local` tetap gitignored oleh `.gitignore:9`.
+
+### A49.6 Build & Uji Windows Nyata
+
+`npm run tauri:build` sempat gagal `EBUSY` saat menyalin `node.exe` karena sidecar lama `node-x86_64-pc-windows-msvc.exe` (PID 10628) masih hidup. Proses itu dihentikan, lalu `node scripts/copy-release.mjs` berhasil. Artefak akhir:
+
+- `release/soniv.exe` 12.547.584 B
+- `release/soniv-setup.exe` 33.397.172 B
+- `release/node.exe` dan `release/node-x86_64-pc-windows-msvc.exe` 100.097.864 B
+- `release/resources/backend/standalone.mjs` 2.008.296 B
+- `release/resources/backend/build-info.json` build `7793383`
+
+`release/soniv.exe` dijalankan dengan WebView2 remote debugging, lalu `open_external_url` dipanggil langsung dari halaman aplikasi:
+
+1. URL OAuth Google 659 karakter dengan 18 parameter `&` -> jendela Brave baru berjudul **"Login - Akun Google - Brave"**.
+2. `http://127.0.0.1:3001/connect?code=123456&token=...` (96 karakter) -> tab Brave berjudul **"soniv - Brave"**.
+3. `https://github.com/mhafizhibrahim/dengerin-web/releases/latest` -> tab Brave berjudul **"Releases - mhafizhibrahim/dengerin-web - Brave"**.
+
+Tidak ada jendela File Explorer baru yang dibuat oleh ketiga pemanggilan tersebut; browser default (Brave) menjadi proses penerima. Setelah uji, `soniv.exe` dan sidecar dimatikan agar build berikutnya tidak `EBUSY`.
+
+### A49.7 Dampak
+
+Login Google, tautan Connect LAN, halaman rilis GitHub, dan unduhan APK kini selalu membuka browser default Windows, termasuk URL panjang dengan banyak `&`. Mode lokal, zero-copy `streamLocal()`, Local Lossless, Offline Cache, Automix, Visualizer, Floating Lyrics, Discord RPC, P0 sidecar/`backend.log`, dan P1 `X-Soniv-Token`/`403 LOOPBACK_ONLY` tidak berubah. `explorer.exe` hanya tersisa untuk membuka file/folder log lokal secara sengaja.

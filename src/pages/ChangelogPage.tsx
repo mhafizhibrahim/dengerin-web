@@ -1,4 +1,5 @@
 import DownloadCard from '../components/DownloadCard'
+import ExternalLink from '../components/ExternalLink'
 import { ArrowRightIcon } from '../components/Icons'
 import Reveal from '../components/Reveal'
 import SpotlightCard from '../components/SpotlightCard'
@@ -65,14 +66,12 @@ export default function ChangelogPage() {
                 )}
 
                 {entry.url && (
-                  <a
+                  <ExternalLink
                     href={entry.url}
-                    target="_blank"
-                    rel="noopener noreferrer"
                     className="mt-6 inline-block text-xs font-semibold text-secondary hover:text-ink"
                   >
                     Lihat rincian di GitHub
-                  </a>
+                  </ExternalLink>
                 )}
               </article>
             ))}
@@ -81,15 +80,13 @@ export default function ChangelogPage() {
       </Reveal>
 
       <div className="mt-16">
-        <a
+        <ExternalLink
           href={ISSUES_URL}
-          target="_blank"
-          rel="noopener noreferrer"
           className="inline-flex items-center gap-2 text-sm font-bold text-secondary hover:text-ink"
         >
           Laporkan Bug / Saran
           <ArrowRightIcon className="h-4 w-4" />
-        </a>
+        </ExternalLink>
       </div>
     </div>
   )

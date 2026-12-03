@@ -60,7 +60,12 @@ export async function beginDesktopGoogleSignIn(config: DesktopFirebaseConfig): P
   if (!response.ok) throw new Error(await readError(response))
   const payload = await response.json() as Partial<DesktopAuthStart>
   if (!payload.state || !payload.url) throw new Error('Server tidak mengembalikan sesi login.')
-  await openExternalUrl(payload.url)
+  try {
+    await openExternalUrl(payload.url)
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : 'Penyebab tidak diketahui.'
+    throw new Error(`Browser login tidak dapat dibuka: ${reason}`)
+  }
   return {
     state: payload.state,
     url: payload.url,

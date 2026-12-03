@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { APK_FILENAME, MIN_ANDROID, MIN_SDK, resolveApkUrl } from '../config/release'
 import { useRelease } from '../hooks/useRelease'
 import { CheckIcon, CopyIcon } from './Icons'
+import ExternalLink from './ExternalLink'
 import QrDownload from './QrDownload'
 
 type CopiedField = 'sha' | 'link' | null
@@ -70,14 +71,12 @@ export default function DownloadCard() {
       </div>
 
       <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-        <a
+        <ExternalLink
           href={apkHref}
-          target="_blank"
-          rel="noopener noreferrer"
           className="flex-1 inline-flex items-center justify-center rounded-full bg-accent px-6 py-3.5 text-sm font-extrabold text-canvas transition-[transform,opacity] duration-200 ease-soft hover:brightness-105 active:scale-[0.99]"
         >
           Unduh Sekarang
-        </a>
+        </ExternalLink>
         <button
           type="button"
           onClick={() => void handleCopy('link', apkHref)}

@@ -22,6 +22,57 @@ use tauri::{
 
 mod discord_rpc;
 
+/// Pembuka URL native Windows. `ShellExecuteW` menyerahkan tautan ke handler
+/// protokol default (browser) tanpa melewati shell, sehingga query dengan `&`
+/// tetap utuh dan URL loopback tidak dibuka sebagai folder File Explorer.
+#[cfg(target_os = "windows")]
+mod windows_shell {
+    use std::ffi::{c_void, OsStr};
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "shell32")]
+    extern "system" {
+        fn ShellExecuteW(
+            hwnd: *mut c_void,
+            operation: *const u16,
+            file: *const u16,
+            parameters: *const u16,
+            directory: *const u16,
+            show: i32,
+        ) -> *mut c_void;
+    }
+
+    fn wide(value: &str) -> Vec<u16> {
+        OsStr::new(value)
+            .encode_wide()
+            .chain(std::iter::once(0))
+            .collect()
+    }
+
+    pub fn open(target: &str) -> Result<(), String> {
+        let operation = wide("open");
+        let file = wide(target);
+        // SW_SHOWNORMAL = 1: jendela browser tampil normal, tanpa konsol.
+        let result = unsafe {
+            ShellExecuteW(
+                std::ptr::null_mut(),
+                operation.as_ptr(),
+                file.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null(),
+                1,
+            )
+        };
+        let code = result as isize;
+        if code <= 32 {
+            return Err(format!(
+                "Windows gagal membuka tautan (ShellExecuteW kode {code})"
+            ));
+        }
+        Ok(())
+    }
+}
+
 const MAIN_WINDOW: &str = "main";
 const LYRICS_OVERLAY: &str = "lyrics-overlay";
 const BACKEND_PORT: u16 = 3001;
@@ -459,28 +510,34 @@ fn validate_external_url(raw: &str) -> Result<Url, String> {
     }
 }
 
-/// Buka tautan rilis di browser sistem, bukan di webview pemutar.
+#[cfg(target_os = "windows")]
+fn launch_external_target(target: &str) -> Result<(), String> {
+    windows_shell::open(target)
+}
+
+#[cfg(not(target_os = "windows"))]
+fn launch_external_target(target: &str) -> Result<(), String> {
+    let program = if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    Command::new(program)
+        .arg(target)
+        .spawn()
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+/// Buka tautan di browser sistem, bukan di webview pemutar.
+///
+/// Windows memakai `ShellExecuteW`; `explorer.exe` dan `cmd /C start` sengaja
+/// tidak dipakai karena explorer memperlakukan URL loopback sebagai folder dan
+/// cmd memotong argumen pada karakter `&`.
 #[tauri::command]
 fn open_external_url(url: &str) -> Result<(), String> {
     let parsed = validate_external_url(url)?;
-    let target = parsed.as_str();
-
-    #[cfg(windows)]
-    let spawned = {
-        let mut command = Command::new("explorer.exe");
-        command.arg(target);
-        command.creation_flags(CREATE_NO_WINDOW);
-        command.spawn()
-    };
-
-    #[cfg(not(windows))]
-    let spawned = if cfg!(target_os = "macos") {
-        Command::new("open").arg(target).spawn()
-    } else {
-        Command::new("xdg-open").arg(target).spawn()
-    };
-
-    spawned.map(|_| ()).map_err(|error| error.to_string())
+    launch_external_target(parsed.as_str())
 }
 
 #[tauri::command]
@@ -804,6 +861,39 @@ mod tests {
             "https://identitytoolkit.googleapis.com/v1/accounts:lookup",
             "https://securetoken.googleapis.com/v1/token",
             "http://127.0.0.1:3001/api/auth/google/authorize?state=abc",
+        ] {
+            assert!(validate_external_url(url).is_ok(), "harus diterima: {url}");
+        }
+    }
+
+    #[test]
+    fn accepts_long_google_oauth_url_with_many_query_parameters() {
+        let url = concat!(
+            "https://accounts.google.com/o/oauth2/v2/auth?",
+            "client_id=1234567890-abcdefghijklmnopqrstuvwxyz.apps.googleusercontent.com",
+            "&redirect_uri=http%3A%2F%2F127.0.0.1%3A3001%2Fapi%2Fauth%2Fgoogle%2Fcomplete",
+            "&response_type=code",
+            "&scope=openid%20email%20profile%20https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fuserinfo.email",
+            "&state=0123456789abcdef0123456789abcdef0123456789abcdef",
+            "&nonce=fedcba9876543210fedcba9876543210fedcba9876543210",
+            "&prompt=select_account",
+            "&access_type=offline",
+            "&include_granted_scopes=true",
+            "&login_hint=desktop.user%40example.com",
+            "&g_csrf_token=long-token-with-dots.and-dashes_and_underscores",
+            "&custom_param=value+with+plus%23fragment"
+        );
+        assert!(url.len() > 500, "URL uji harus panjang: {}", url.len());
+        assert!(validate_external_url(url).is_ok());
+    }
+
+    #[test]
+    fn accepts_loopback_and_lan_connect_urls_with_ampersands() {
+        for url in [
+            "http://127.0.0.1:3001/connect?code=123456&token=0123456789abcdef0123456789abcdef0123456789abcdef",
+            "http://localhost:3001/connect?code=654321&token=abcdef",
+            "http://192.168.1.20:3001/connect?code=111111&token=fedcba9876543210fedcba9876543210",
+            "http://[::1]:3001/connect?code=222222&token=abcdef0123456789",
         ] {
             assert!(validate_external_url(url).is_ok(), "harus diterima: {url}");
         }

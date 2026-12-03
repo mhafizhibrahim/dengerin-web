@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import DownloadTeaser from '../components/DownloadTeaser'
+import ExternalLink from '../components/ExternalLink'
 import FeatureBento from '../components/FeatureBento'
 import Hero from '../components/Hero'
 import Reveal from '../components/Reveal'
@@ -49,15 +50,13 @@ export default function LandingPage() {
               Android 8.0+ • siap dipasang
             </p>
           </div>
-          <a
+          <ExternalLink
             href={apkHref}
-            target="_blank"
-            rel="noopener noreferrer"
             tabIndex={showDownloadBar ? undefined : -1}
             className="shrink-0 rounded-full bg-accent px-5 py-2.5 text-xs font-extrabold text-canvas transition-[transform,opacity] duration-200 ease-soft active:scale-[0.98]"
           >
             Unduh APK
-          </a>
+          </ExternalLink>
         </div>
       </div>
     </div>

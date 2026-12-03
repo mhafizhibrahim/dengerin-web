@@ -23,10 +23,14 @@ type DownloadApkModalProps = {
 export default function DownloadApkModal({ open, onClose }: DownloadApkModalProps) {
   const { release, loading } = useRelease()
   const [tab, setTab] = useState<DownloadTab>('apk')
+  const [openError, setOpenError] = useState('')
   const downloadUrl = resolveApkUrl(release.apkUrl)
 
   useEffect(() => {
-    if (open) setTab('apk')
+    if (open) {
+      setTab('apk')
+      setOpenError('')
+    }
   }, [open])
 
   return (
@@ -75,12 +79,20 @@ export default function DownloadApkModal({ open, onClose }: DownloadApkModalProp
 
           <button
             type="button"
-            onClick={() => void openExternalUrl(downloadUrl)}
+            onClick={() => {
+              setOpenError('')
+              void openExternalUrl(downloadUrl).catch((reason: unknown) => {
+                setOpenError(reason instanceof Error ? reason.message : 'Tautan tidak dapat dibuka.')
+              })
+            }}
             className="inline-flex items-center gap-2 rounded-full bg-accent px-5 py-3 text-xs font-extrabold text-canvas transition-[transform,filter] duration-200 hover:brightness-105 active:scale-[0.98]"
           >
             <DownloadCircleIcon className="h-4 w-4" />
             Buka tautan di browser eksternal
           </button>
+          {openError && (
+            <p className="text-xs font-semibold leading-relaxed text-accent" role="alert">{openError}</p>
+          )}
 
           <div className="flex items-start gap-3 rounded-xl bg-white/[0.04] p-4">
             <CheckCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-accent" />
