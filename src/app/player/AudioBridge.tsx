@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react'
+﻿import { useEffect, useRef, useState } from 'react'
 import { clearConnectCommand, fetchConnectSession, isDesktopApp, isOffline, isOfflineLikeError, updateConnectSession } from '../lib/api'
 import { discordArtworkFor } from '../lib/artwork'
 import { clearDiscordPresence, updateDiscordPresence } from '../lib/discord'
 import { trackNeedsResolve } from '../lib/spotify'
+import { recordListeningEvent } from '../store/activityStore'
+import { shouldRecordListening } from '../lib/activityEvents'
 import { selectCurrentTrack, usePlayerStore } from '../store/playerStore'
 import { audioEngine } from './audioEngine'
 import { tryResolve } from './resolveTrack'
@@ -21,7 +23,6 @@ function saveResumePosition(): void {
   if (next >= 0) state.setResumeTime(next)
 }
 
-/** Kirim snapshot lagu aktif dengan sampul publik 1:1 HD. */
 function sendDiscordPresence(artworkUrl: string | undefined): void {
   const state = usePlayerStore.getState()
   const track = selectCurrentTrack(state)
@@ -48,8 +49,6 @@ function pushDiscordPresence(): void {
   sendDiscordPresence(artwork.immediate || undefined)
   if (!artwork.deferred) return
 
-  // Lookup iTunes selesai belakangan: kirim ulang agar kartu Discord langsung
-  // memakai sampul album persegi yang tajam, selama lagunya belum berganti.
   const trackId = track.id
   void artwork.deferred.then((url) => {
     if (!url) return
@@ -57,6 +56,15 @@ function pushDiscordPresence(): void {
     if (!latest.discordRpcEnabled || selectCurrentTrack(latest)?.id !== trackId) return
     sendDiscordPresence(url)
   })
+}
+
+function deviceName(): string {
+  if (isDesktopApp) return 'soniv PC (Windows)'
+  if (typeof navigator === 'undefined') return 'soniv Web'
+  const ua = navigator.userAgent
+  if (/Android/i.test(ua)) return 'soniv Android'
+  if (/iPhone|iPad|iPod/i.test(ua)) return 'soniv iOS'
+  return 'soniv Web'
 }
 
 export default function AudioBridge() {
@@ -79,6 +87,7 @@ export default function AudioBridge() {
   const connectOutputTarget = usePlayerStore((state) => state.connectOutputTarget)
   const connectSinkId = usePlayerStore((state) => state.connectSinkId)
   const [networkToken, setNetworkToken] = useState(0)
+  const listenRef = useRef({ sessionId: '', trackId: '', listenedSec: 0, lastAt: 0, recorded: false, startedAt: '' })
 
   useEffect(() => {
     const refresh = () => setNetworkToken((value) => value + 1)
@@ -99,12 +108,12 @@ export default function AudioBridge() {
     let cancelled = false
     const state = usePlayerStore.getState()
     const track = state.queue[state.index] ?? null
+    listenRef.current = { sessionId: `${track?.id ?? 'none'}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`, trackId: track?.id ?? '', listenedSec: 0, lastAt: 0, recorded: false, startedAt: new Date().toISOString() }
     if (!track) {
       audioEngine.loadCurrent()
       return () => { cancelled = true }
     }
     if ((state.isPlaying || state.resumePending) && !audioEngine.matchesCurrent(track)) state.setLoading(true)
-    // Lagu lokal/cache tetap diputar saat jaringan putus.
     if (isOffline() && !track.localId && !track.offlineReady) {
       audioEngine.holdForOffline()
       return () => { cancelled = true }
@@ -176,6 +185,43 @@ export default function AudioBridge() {
   useEffect(() => {
     audioEngine.applyAudioSettings()
   }, [eqEnabled, eqPreset, eqBands, crossfadeEnabled, crossfadeSeconds, sleepTimerMode, sleepTimerEndAt])
+
+  useEffect(() => {
+    const interval = window.setInterval(() => {
+      const state = usePlayerStore.getState()
+      const track = selectCurrentTrack(state)
+      const listen = listenRef.current
+      if (!track || !state.isPlaying || state.isLoading) {
+        listen.lastAt = 0
+        return
+      }
+      if (listen.trackId !== track.id) return
+      const nowMs = Date.now()
+      if (listen.lastAt > 0) {
+        const delta = Math.max(0, Math.min(2, (nowMs - listen.lastAt) / 1000))
+        listen.listenedSec += delta
+      }
+      listen.lastAt = nowMs
+      const durationSec = Math.max(0, Math.round(state.duration || track.duration || 0))
+      if (!listen.recorded && shouldRecordListening(listen.listenedSec, durationSec)) {
+        listen.recorded = true
+        recordListeningEvent({
+          trackId: track.localId || track.videoId || track.id,
+          title: track.title,
+          artist: track.artist,
+          artwork: track.coverUrl || track.thumbnail || '',
+          videoId: track.videoId || '',
+          durationSec,
+          listenedSec: Math.round(listen.listenedSec),
+          audioSource: track.localId ? 'local' : track.offlineReady ? 'offline' : 'online',
+          playedAt: listen.startedAt || new Date().toISOString(),
+          deviceType: isDesktopApp ? 'pc' : 'web',
+          deviceName: deviceName(),
+        })
+      }
+    }, 1000)
+    return () => window.clearInterval(interval)
+  }, [])
 
   useEffect(() => {
     if (!/^\d{6}$/.test(connectCode)) return

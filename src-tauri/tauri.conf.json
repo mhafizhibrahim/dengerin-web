@@ -25,7 +25,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self' blob: data:; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:3001 http://localhost:3001 ws://localhost:5173 https://lrclib.net https://api.github.com https://github.com https://objects.githubusercontent.com https://itunes.apple.com; media-src 'self' blob: http://127.0.0.1:3001 http://localhost:3001; img-src 'self' asset: http://asset.localhost blob: data: http://127.0.0.1:3001 http://localhost:3001 https://i.ytimg.com https://yt3.googleusercontent.com https://lh3.googleusercontent.com https://i.scdn.co https://mosaic.scdn.co https://*.mzstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
+      "csp": "default-src 'self' blob: data:; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:3001 http://localhost:3001 ws://localhost:5173 https://lrclib.net https://api.github.com https://github.com https://objects.githubusercontent.com https://itunes.apple.com https://*.supabase.co wss://*.supabase.co; media-src 'self' blob: http://127.0.0.1:3001 http://localhost:3001; img-src 'self' asset: http://asset.localhost blob: data: http://127.0.0.1:3001 http://localhost:3001 https://i.ytimg.com https://yt3.googleusercontent.com https://lh3.googleusercontent.com https://i.scdn.co https://mosaic.scdn.co https://*.mzstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; script-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'"
     }
   },
   "bundle": {

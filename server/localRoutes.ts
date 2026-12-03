@@ -1,4 +1,4 @@
-import type { IncomingMessage, ServerResponse } from 'node:http'
+﻿import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { AudioQuality } from '../shared/types.js'
 import { mimeFor, streamFile } from './httpFile.js'
 import {
@@ -20,6 +20,7 @@ import {
   offlineState,
   startDownload,
 } from './offlineCache.js'
+import { readActivityFile, readJsonBody, sendJson as sendActivityJson, writeActivityFile, normalizeEvent } from './activityStore.js'
 
 function sendJson(res: ServerResponse, status: number, value: unknown): void {
   if (res.writableEnded || res.headersSent) return
@@ -68,7 +69,7 @@ export function isLoopbackRequest(req: IncomingMessage): boolean {
 }
 
 export function isLocalOnlyPath(pathname: string): boolean {
-  return pathname.startsWith('/api/local/') || pathname.startsWith('/api/offline')
+  return pathname.startsWith('/api/local/') || pathname.startsWith('/api/offline') || pathname === '/api/activity'
 }
 
 /**
@@ -88,6 +89,29 @@ export function createDesktopLocalRoutes() {
     }
 
     void (async () => {
+      if (pathname === '/api/activity') {
+        if (!isLoopbackRequest(req)) {
+          sendActivityJson(res, 403, { error: 'Hanya tersedia dari perangkat ini', code: 'LOOPBACK_ONLY' })
+          return
+        }
+        if (method !== 'GET' && method !== 'HEAD' && method !== 'PUT') {
+          sendActivityJson(res, 405, { error: 'Metode tidak didukung', code: 'METHOD_NOT_ALLOWED' })
+          return
+        }
+        if (method === 'GET' || method === 'HEAD') {
+          const payload = readActivityFile()
+          sendActivityJson(res, 200, payload)
+          return
+        }
+        const body = await readJsonBody(req)
+        const record = body && typeof body === 'object' ? body as Record<string, unknown> : {}
+        const source = Array.isArray(body) ? body : Array.isArray(record.events) ? record.events : []
+        const events = source.map(normalizeEvent).filter((item): item is NonNullable<ReturnType<typeof normalizeEvent>> => Boolean(item))
+        const saved = writeActivityFile({ events })
+        sendActivityJson(res, 200, saved)
+        return
+      }
+
       if (pathname === '/api/local/library') {
         if (method !== 'GET' && method !== 'HEAD') {
           sendJson(res, 405, { error: 'Metode tidak didukung', code: 'METHOD_NOT_ALLOWED' })

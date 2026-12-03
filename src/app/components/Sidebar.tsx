@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type DragEvent } from 'react'
+﻿import { useEffect, useMemo, useState, type DragEvent } from 'react'
 import { motion } from 'framer-motion'
 import { Link, useNavigate } from 'react-router-dom'
 import { SPRING_SNAPPY } from '../lib/motion'
@@ -8,6 +8,7 @@ import { importSpotifyPlaylist, isDesktopApp } from '../lib/api'
 import { hasDraggedTrack, readDraggedTrack } from '../lib/dragTrack'
 import { importedTracks } from '../lib/spotify'
 import {
+  ChartIcon,
   CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
@@ -151,7 +152,7 @@ function PlaylistRow({ playlist }: { playlist: LocalPlaylist }) {
                 {playlist.pinned && <PinIcon className="h-3 w-3 shrink-0 text-accent" />}
               </span>
             )}
-            <span className="block truncate text-xs text-secondary">Playlist • {playlist.tracks.length} lagu</span>
+            <span className="block truncate text-xs text-secondary">Playlist â€¢ {playlist.tracks.length} lagu</span>
           </span>
         </Link>
         <button
@@ -338,6 +339,24 @@ export default function Sidebar({ compact = false, width = 240 }: { compact?: bo
             <HeartIcon className="h-5 w-5" filled />
           </Link>
         </Tooltip>
+        <Link
+            to="/app/stats"
+            className="mb-1 flex items-center gap-3 rounded-lg p-2 transition-colors duration-200 hover:bg-ink/[0.07]"
+          >
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-[#1D6A46] to-[#A7FF83] text-black">
+              <ChartIcon className="h-5 w-5" />
+            </span>
+            <span className="min-w-0">
+              <span className="block truncate text-sm font-bold">Statistik</span>
+              <span className="block text-xs text-secondary">Aktivitas & Wrapped</span>
+            </span>
+          </Link>
+
+          <Tooltip label="Statistik" side="right">
+          <Link to="/app/stats" className="flex h-10 w-10 items-center justify-center rounded-md bg-gradient-to-br from-[#1D6A46] to-[#A7FF83] text-black">
+            <ChartIcon className="h-5 w-5" />
+          </Link>
+        </Tooltip>
         {isDesktopApp && (
           <>
             <Tooltip label="Perpustakaan Lokal" side="right">
@@ -471,7 +490,7 @@ export default function Sidebar({ compact = false, width = 240 }: { compact?: bo
             </span>
             <span className="min-w-0">
               <span className="block truncate text-sm font-bold">Lagu Disukai</span>
-              <span className="block text-xs text-secondary">Playlist • {liked.length} lagu</span>
+              <span className="block text-xs text-secondary">Playlist â€¢ {liked.length} lagu</span>
             </span>
           </Link>
 

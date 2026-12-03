@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+﻿import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { fetchHome } from '../lib/api'
 import { SPRING_SNAPPY, staggerContainer, staggerItem } from '../lib/motion'
 import { dedupeByIdentity } from '../lib/trackKey'
 import { usePlayerStore, type LocalPlaylist } from '../store/playerStore'
 import { PlaylistCardRow, QuickGrid, SectionRow } from '../components/Media'
+import WrappedBanner from '../components/WrappedBanner'
 import type { HomeSection } from '../../../shared/types'
 
 type Filter = 'semua' | 'musik' | 'playlist'
@@ -79,6 +80,7 @@ export default function HomePage() {
 
   return (
     <div ref={rootRef} className="px-6 pb-12">
+      <WrappedBanner />
       <div
         className={`sticky top-0 z-10 -mx-6 mb-5 flex gap-2 bg-transparent px-6 pt-4 pb-3 transition-colors duration-300 ${
           scrolled ? 'backdrop-blur-md' : ''

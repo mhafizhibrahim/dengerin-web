@@ -522,3 +522,37 @@ export function PlusCircleIcon({ className }: IconProps) {
     </Stroke>
   )
 }
+export function UserCircleIcon({ className = 'h-5 w-5' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <circle cx="12" cy="12" r="8.5" />
+      <circle cx="12" cy="9" r="2.8" />
+      <path d="M6.4 18.2a6.2 6.2 0 0 1 11.2 0" />
+    </svg>
+  )
+}
+
+export function ChartIcon({ className = 'h-5 w-5' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M4 19h16M7 16V9m5 7V5m5 11v-7" />
+    </svg>
+  )
+}
+
+export function SparklesIcon({ className = 'h-5 w-5' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M12 3l1.6 4.4L18 9l-4.4 1.6L12 15l-1.6-4.4L6 9l4.4-1.6L12 3Zm6 10 .9 2.3L21 16l-2.1.7L18 19l-.9-2.3L15 16l2.1-.7L18 13Zm-12 1 .9 2.3L9 17l-2.1.7L6 20l-.9-2.3L3 17l2.1-.7L6 14Z" />
+    </svg>
+  )
+}
+
+export function SyncIcon({ className = 'h-5 w-5' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.85" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M20 7v5h-5M4 17v-5h5" />
+      <path d="M6.3 9A6.5 6.5 0 0 1 18 7l2 2M17.7 15A6.5 6.5 0 0 1 6 17l-2-2" />
+    </svg>
+  )
+}

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import { useNavigate } from 'react-router-dom'
 import type { ApiTrack as Track } from '../../../shared/types'
 import { isDesktopApp, searchMusic } from '../lib/api'
-import { openSettingsModal, openStats } from '../lib/modalEvents'
+import { openSettingsModal } from '../lib/modalEvents'
 import { toggleLyricsOverlay } from '../lib/lyricsOverlay'
 import { trackIdentity } from '../lib/trackKey'
 import { usePlayerStore } from '../store/playerStore'
@@ -10,10 +10,10 @@ import {
   CloseIcon,
   LyricsIcon,
   MaximizeIcon,
-  MusicNoteIcon,
   SearchIcon,
   SettingsIcon,
   SpinnerIcon,
+  ChartIcon,
 } from './AppIcons'
 import { Cover } from './Media'
 
@@ -128,9 +128,9 @@ export default function QuickSearchModal({ open, onClose }: { open: boolean; onC
       {
         key: 'action:stats',
         title: 'Buka Statistik Mendengarkan',
-        subtitle: 'Ringkasan koleksi dan riwayat putar',
-        icon: <MusicNoteIcon className="h-4 w-4" />,
-        run: closeAnd(openStats),
+        subtitle: 'Aktivitas, tren, dan Wrapped',
+        icon: <ChartIcon className="h-4 w-4" />,
+        run: closeAnd(() => navigate('/app/stats')),
       },
       {
         key: 'action:fullscreen',

@@ -11,17 +11,22 @@ import {
 } from './hooks/useLayoutWidths'
 import { useArtworkColor } from './lib/color'
 import {
+  onOpenAuthModal,
+  onOpenDeveloperPanel,
   onOpenDownloadApkModal,
   onOpenQuickSearch,
   onOpenSettingsModal,
   onOpenShortcutGuide,
   onOpenStats,
+  onOpenWrappedModal,
   type SettingsModalTab,
 } from './lib/modalEvents'
 import { pageVariants, panelVariants } from './lib/motion'
 import AudioBridge from './player/AudioBridge'
 import LyricsOverlayBridge from './player/LyricsOverlayBridge'
 import { selectCurrentTrack, usePlayerStore } from './store/playerStore'
+import { useAuthStore } from './store/authStore'
+import { useActivityStore } from './store/activityStore'
 import BackendStatusBanner from './components/BackendStatusBanner'
 import ContextMenuLayer from './components/ContextMenu'
 import DesktopTitleBar from './components/DesktopTitleBar'
@@ -36,6 +41,9 @@ import ShortcutGuideModal from './components/ShortcutGuideModal'
 import Sidebar from './components/Sidebar'
 import StatsModal from './components/StatsModal'
 import TopBar from './components/TopBar'
+import AuthModal from './components/AuthModal'
+import DeveloperPanelModal from './components/DeveloperPanelModal'
+import WrappedModal from './components/WrappedModal'
 import ArtistPage from './pages/ArtistPage'
 import CategoryPage from './pages/CategoryPage'
 import CollectionPage from './pages/CollectionPage'
@@ -46,6 +54,7 @@ import LyricsPage from './pages/LyricsPage'
 import LyricsFullscreenPage from './pages/LyricsFullscreenPage'
 import SearchPage from './pages/SearchPage'
 import SettingsPage from './pages/SettingsPage'
+import StatsPage from './pages/StatsPage'
 import YtmPlaylistPage from './pages/YtmPlaylistPage'
 import { useArtworkTheme } from './utils/artworkTheme'
 import './app.css'
@@ -67,6 +76,10 @@ export default function AppPlayer() {
   const [quickSearchOpen, setQuickSearchOpen] = useState(false)
   const [shortcutGuideOpen, setShortcutGuideOpen] = useState(false)
   const [statsOpen, setStatsOpen] = useState(false)
+  const [authOpen, setAuthOpen] = useState(false)
+  const [devOpen, setDevOpen] = useState(false)
+  const [wrappedOpen, setWrappedOpen] = useState(false)
+  const [wrappedYear, setWrappedYear] = useState<number | undefined>(undefined)
   const layout = useDesktopLayout()
   const {
     sidebarWidth,
@@ -151,6 +164,25 @@ export default function AppPlayer() {
     return () => window.removeEventListener('soniv:open-lyrics', openLyrics)
   }, [location.pathname, navigate])
 
+  useEffect(() => { void useAuthStore.getState().initialize() }, [])
+  useEffect(() => { void useActivityStore.getState().initialize() }, [])
+  useEffect(() => {
+    const sync = () => { void useActivityStore.getState().syncNow('auto') }
+    window.addEventListener('online', sync)
+    const timer = window.setInterval(sync, 5 * 60 * 1000)
+    sync()
+    return () => { window.removeEventListener('online', sync); window.clearInterval(timer) }
+  }, [])
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey && e.shiftKey && e.altKey && e.key.toLowerCase() === 'd') {
+        e.preventDefault(); setDevOpen(true)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [])
+
   useEffect(() => {
     const stopDownload = onOpenDownloadApkModal(() => setDownloadModalOpen(true))
     const stopSettings = onOpenSettingsModal((tab) => {
@@ -170,16 +202,22 @@ export default function AppPlayer() {
     const stopStats = onOpenStats(() => {
       setQuickSearchOpen(false)
       setShortcutGuideOpen(false)
-      setStatsOpen(true)
+      navigate('/app/stats')
     })
+    const stopAuth = onOpenAuthModal(() => setAuthOpen(true))
+    const stopDev = onOpenDeveloperPanel(() => setDevOpen(true))
+    const stopWrapped = onOpenWrappedModal((year) => { setWrappedYear(year); setWrappedOpen(true) })
     return () => {
       stopDownload()
       stopSettings()
       stopQuickSearch()
       stopShortcutGuide()
       stopStats()
+      stopAuth()
+      stopDev()
+      stopWrapped()
     }
-  }, [])
+  }, [navigate])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -282,6 +320,7 @@ export default function AppPlayer() {
                     <Route path="playlist/:id" element={<CollectionPage />} />
                     <Route path="ytm-playlist/:id" element={<YtmPlaylistPage />} />
                     <Route path="artist/:id" element={<ArtistPage />} />
+                    <Route path="stats" element={<StatsPage />} />
                     <Route path="settings" element={<SettingsPage />} />
                     <Route path="*" element={<HomePage />} />
                   </Routes>
@@ -339,10 +378,15 @@ export default function AppPlayer() {
           open={settingsModalOpen}
           initialTab={settingsTab}
           onClose={() => setSettingsModalOpen(false)}
+          onOpenAuth={() => setAuthOpen(true)}
+          onOpenDeveloper={() => setDevOpen(true)}
         />
         <QuickSearchModal open={quickSearchOpen} onClose={() => setQuickSearchOpen(false)} />
         <ShortcutGuideModal open={shortcutGuideOpen} onClose={() => setShortcutGuideOpen(false)} />
         <StatsModal open={statsOpen} onClose={() => setStatsOpen(false)} />
+        <AuthModal open={authOpen} onClose={() => setAuthOpen(false)} />
+        <DeveloperPanelModal open={devOpen} onClose={() => setDevOpen(false)} onOpenWrapped={(year) => { setWrappedYear(year); setWrappedOpen(true) }} />
+        <WrappedModal open={wrappedOpen} year={wrappedYear} onClose={() => setWrappedOpen(false)} />
       </div>
     </MotionConfig>
   )

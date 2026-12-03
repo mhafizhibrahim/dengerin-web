@@ -1,10 +1,12 @@
-import { useEffect, useRef, useState } from 'react'
+﻿import { useEffect, useRef, useState } from 'react'
 import type { AudioQuality, LyricMotion } from '../../../shared/types'
 import { useDesktopUpdate } from '../hooks/useDesktopUpdate'
 import { isDesktopApp } from '../lib/api'
 import { openExternalUrl } from '../lib/external'
 import { qualityDetails } from '../lib/format'
 import { openShortcutGuide, type SettingsModalTab } from '../lib/modalEvents'
+import { useAuthStore } from '../store/authStore'
+import { useActivityStore } from '../store/activityStore'
 import { usePlayerStore, type CollectionBackup } from '../store/playerStore'
 import {
   CheckIcon,
@@ -19,6 +21,8 @@ import {
   SettingsIcon,
   SunIcon,
   TrashIcon,
+  UserCircleIcon,
+  SyncIcon,
 } from './AppIcons'
 import { CrossfadeControl, EqualizerControl, SleepTimerControl } from './AudioControls'
 import DiscordModal, { type DiscordModalTab } from './DiscordModal'
@@ -38,6 +42,7 @@ const TABS: ReadonlyArray<DiscordModalTab<SettingsModalTab>> = [
   { id: 'timer', label: 'Timer Tidur', icon: <MoonIcon className="h-4 w-4" /> },
   LYRICS_TAB,
   { id: 'collection', label: 'Koleksi & Data', icon: <LibraryIcon className="h-4 w-4" /> },
+  { id: 'account', label: 'Akun & Sinkronisasi', icon: <UserCircleIcon className="h-4 w-4" /> },
   { id: 'about', label: 'Pembaruan & Tentang', icon: <InfoIcon className="h-4 w-4" /> },
 ]
 
@@ -56,13 +61,18 @@ type SettingsModalProps = {
   open: boolean
   onClose: () => void
   initialTab?: SettingsModalTab
+  onOpenAuth?: () => void
+  onOpenDeveloper?: () => void
 }
 
-export default function SettingsModal({ open, onClose, initialTab = 'audio' }: SettingsModalProps) {
+export default function SettingsModal({ open, onClose, initialTab = 'audio', onOpenAuth, onOpenDeveloper }: SettingsModalProps) {
   const [tab, setTab] = useState<SettingsModalTab>(initialTab)
   const [message, setMessage] = useState('')
+  const [devTap, setDevTap] = useState(0)
   const fileRef = useRef<HTMLInputElement>(null)
   const update = useDesktopUpdate()
+  const auth = useAuthStore()
+  const syncNow = useActivityStore((state) => state.syncNow)
 
   const quality = usePlayerStore((state) => state.quality)
   const setQuality = usePlayerStore((state) => state.setQuality)
@@ -83,6 +93,7 @@ export default function SettingsModal({ open, onClose, initialTab = 'audio' }: S
     if (open) {
       setTab(initialTab)
       setMessage('')
+      setDevTap(0)
     }
   }, [open, initialTab])
 
@@ -353,6 +364,49 @@ export default function SettingsModal({ open, onClose, initialTab = 'audio' }: S
         </div>
       )}
 
+      {tab === 'account' && (
+        <div className="space-y-5">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-muted">Akun</p>
+            <h3 className="mt-2 text-2xl font-extrabold tracking-[-0.04em] text-ink">Akun &amp; Sinkronisasi</h3>
+            <p className="mt-2 text-sm leading-relaxed text-secondary">Gabungkan aktivitas mendengar di PC dan Android dengan akun soniv.</p>
+          </div>
+          <div className="rounded-2xl bg-panel p-4">
+            {auth.status === 'authenticated' ? (
+              <>
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-bold text-ink">{auth.profile?.displayName || auth.email || 'Akun soniv'}</p>
+                    <p className="mt-1 text-[11px] text-secondary">{auth.email}</p>
+                  </div>
+                  {auth.profile?.role === 'developer' && (
+                    <span className="rounded-full bg-accent/15 px-2.5 py-1 text-[10px] font-extrabold uppercase tracking-[0.12em] text-accent">DEV</span>
+                  )}
+                </div>
+                <div className="mt-4 flex flex-wrap gap-2">
+                  <button type="button" onClick={() => void syncNow('manual')} className="inline-flex items-center gap-2 rounded-full bg-ink px-4 py-2.5 text-xs font-bold text-canvas transition-transform duration-200 hover:scale-[1.02]">
+                    <SyncIcon className="h-4 w-4" /> Sinkronkan Sekarang
+                  </button>
+                  <button type="button" onClick={() => { void auth.signOut(); useActivityStore.getState().clearForSignOut() }} className="rounded-full bg-elevated px-4 py-2.5 text-xs font-bold text-secondary hover:bg-hover hover:text-ink">Keluar Akun</button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="text-sm font-bold text-ink">Mode tamu aktif</p>
+                <p className="mt-1 text-[11px] leading-relaxed text-secondary">Masuk untuk menggabungkan aktivitas mendengar PC dan Android. Tanpa akun, semua tetap berjalan lokal.</p>
+                <button type="button" onClick={onOpenAuth} className="mt-4 rounded-full bg-accent px-4 py-2.5 text-xs font-bold text-canvas transition-transform duration-200 hover:scale-[1.02]">Masuk / Gabungkan Aktivitas PC &amp; HP</button>
+              </>
+            )}
+          </div>
+          <div className="rounded-2xl bg-panel p-4 text-[11px] text-secondary">
+            <p>Status sinkronisasi: <span className="font-bold text-ink">{auth.syncStatus}</span></p>
+            <p className="mt-1">Terakhir sinkron: <span className="font-bold text-ink">{auth.lastSyncedAt ? new Date(auth.lastSyncedAt).toLocaleString() : 'Belum pernah'}</span></p>
+            <p className="mt-1">Antrian belum tersinkron: <span className="font-bold text-ink">{auth.unsyncedCount}</span></p>
+            {auth.syncError && <p className="mt-2 text-accent">{auth.syncError}</p>}
+          </div>
+        </div>
+      )}
+
       {tab === 'about' && (
         <div className="space-y-5">
           <div>
@@ -422,9 +476,20 @@ export default function SettingsModal({ open, onClose, initialTab = 'audio' }: S
             </button>
           </div>
 
-          <p className="text-[10px] leading-relaxed text-muted">
+          <button
+            type="button"
+            onClick={() => {
+              const next = devTap + 1
+              setDevTap(next)
+              if (next >= 7) {
+                setDevTap(0)
+                onOpenDeveloper?.()
+              }
+            }}
+            className="text-left text-[10px] leading-relaxed text-muted transition-colors duration-200 hover:text-secondary"
+          >
             soniv v1.0.0 • dibuat untuk desktop dan web. APK Android tetap memakai kanal rilis lama.
-          </p>
+          </button>
         </div>
       )}
 

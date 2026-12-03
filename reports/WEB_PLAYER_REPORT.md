@@ -4227,3 +4227,64 @@ Catatan build: proses `soniv.exe` dihentikan sebelum build. Pada percobaan perta
 - Pengguna dapat memilih satu dari enam gaya Floating Lyrics, lalu menyesuaikan warna, font, ukuran, perataan, latar, blur, dan sudut tanpa panel tambahan di overlay.
 - Panel kanan tidak lagi memaksa lirik dan kartu artis berbagi satu scroller; lirik tetap fokus, dan kartu artis mudah dijangkau dengan guliran berantai.
 - Zero-copy `streamLocal()`, Pustaka Lossless Lokal, cache offline, Smart Automix, visualizer, P0 sidecar/`backend.log`, P1 keamanan LAN `X-Soniv-Token`, Discord RPC, serta tautan APK Android lama di `src/config/release.ts` dan `src/hooks/useRelease.ts` tidak berubah.
+
+
+## A47. Supabase Hybrid Auth, Sinkronisasi Aktivitas, Developer Panel, Wrapped, dan Stats (Revisi 47)
+
+### A47.1 Ringkasan
+
+Revisi 47 menambahkan mode akun opsional berbasis Supabase tanpa mengubah perilaku tamu/lokal. Saat `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY` tidak ada, PC offline, atau pengguna memilih "Lanjut Tanpa Akun", soniv tetap berjalan penuh secara lokal. Aktivitas mendengar dicatat lewat mesin tunggal, disimpan lokal-first, disinkronkan ke Supabase saat login/online/manual/interval aman, dan dipakai oleh Developer Panel, Wrapped, serta dashboard `/app/stats`.
+
+### A47.2 Skema Supabase & RLS
+
+- `public.profiles`: `id uuid pk -> auth.users`, `email`, `display_name`, `avatar_url`, `role text default 'user' check in ('user','developer')`, `created_at`, `updated_at`. Trigger `prevent_profile_role_escalation` mencegah user mengubah `role` sendiri. RLS: user select/update profil sendiri; insert profil sendiri.
+- `public.listening_events`: `id bigint identity`, `user_id uuid`, `client_event_id text`, `device_type`, `device_name`, `track_id`, `title`, `artist`, `artwork`, `video_id`, `duration_sec`, `listened_sec`, `audio_source`, `played_at timestamptz`, `is_mock boolean`, `created_at`, `updated_at`, unique `(user_id, client_event_id)`. Index pada `user_id, played_at desc`, `user_id, updated_at desc`, `user_id, is_mock`, `user_id, device_type`. RLS: user CRUD baris miliknya; insert/update `is_mock=true` hanya untuk `profiles.role='developer'`.
+- Klien mengirim `client_event_id` sebagai idempoten dedup key. Normalizer menerima `snake_case`/`camelCase` dan melewati baris malformed.
+
+### A47.3 Auth & Config
+
+- Dependensi: `@supabase/supabase-js`; dev test: `vitest`, `@vitest/coverage-v8`.
+- `.env.example` menambah `VITE_SUPABASE_URL=` dan `VITE_SUPABASE_ANON_KEY=`; `.env.local` lokal/gitignored.
+- `src/app/lib/supabase.ts`: membaca `VITE_SUPABASE_ANON_KEY || VITE_SUPABASE_PUBLISHABLE_KEY`; `persistSession: true`, `autoRefreshToken: true`; `null` saat env tidak lengkap.
+- `src/app/store/authStore.ts`: status `loading|authenticated|guest`, profile/role, syncStatus/lastSyncedAt/syncError/unsyncedCount, auth methods.
+- `src/app/components/AuthModal.tsx`: modal gelap tanpa border, Masuk/Daftar, "Lanjut Tanpa Akun".
+- `TopBar.tsx`/`SettingsModal.tsx`: akun, status sinkronisasi, Sinkronkan Sekarang, keluar, badge DEV.
+- CSP Tauri `connect-src` ditambah `https://*.supabase.co wss://*.supabase.co`.
+
+### A47.4 Mesin Aktivitas & Endpoint Lokal
+
+- `src/app/lib/activityTypes.ts`: `ListeningEvent` dengan `clientEventId, deviceType, deviceName, trackId, title, artist, artwork, videoId, durationSec, listenedSec, audioSource, playedAt, isMock, synced, updatedAt`.
+- `src/app/lib/activityEvents.ts`: normalisasi, dedup merge, pruning, threshold helper.
+- `src/app/store/activityStore.ts`: localStorage `soniv-activity-events-v1`, migrasi sekali dari `playerStore.history` bila kosong, record, seed/remove mock, sync, sign-out isolation.
+- `src/app/player/AudioBridge.tsx`: `playSessionId` per load; listened real-time hanya saat playing dan tidak loading; record sekali saat `>=25s` atau `>=40%`; deviceType `pc` desktop / `web`; deviceName sesuai spec.
+- `server/activityStore.ts`: baca/tulis `${SONIV_DATA_DIR}/listening-events.json` atomik (`.tmp` lalu `rename`), validasi shape dan batas body 2MB, merge/dedup.
+- `server/localRoutes.ts` + guard `standalone.ts`: `GET/PUT /api/activity` loopback-only; non-loopback `403 { code: "LOOPBACK_ONLY" }`.
+
+Kontrak `/api/activity`: GET loopback mengembalikan `{ events, updatedAt? }`; PUT loopback menerima array atau `{ events }` max 2MB, normalisasi+merge+tulis atomik, balas payload tersimpan.
+
+### A47.5 Sync Orchestration
+
+- Push/pull saat login/auth ready, online, interval 5 menit, manual; auto-sync ditunda saat offline/hidden.
+- Upsert `(user_id,client_event_id)`; mock hanya diupload developer.
+- Pull incremental `updated_at > lastSyncedAt`, fallback full pull; merge idempoten by `clientEventId`.
+- Sign-out/account change membersihkan state sync sensitif.
+
+### A47.6 Developer Panel
+
+`DeveloperPanelModal.tsx` + `devStore.ts`: akses role developer atau 7x klik versi Settings; `Ctrl+Shift+Alt+D`. Time Machine memengaruhi Wrapped season/UI saja. Mock seeder +50/+250/+1000, rasio PC/Android, cloud upload hanya developer login, `isMock: true`, hapus mock aman. Sync inspector dan diagnostik/reset flag lokal. Cloud actions tanpa role developer terkunci/lokal saja.
+
+### A47.7 soniv Wrapped
+
+`WrappedModal.tsx` + `wrappedAnalytics.ts` + `wrappedSeason.ts`: musiman 1 Des-15 Jan via `getAppNow()` atau force banner. Story 8 slide, progress segmented, auto-advance/pause, nav click/arrows/Space/Esc. Soundtrack pakai audio element terpisah, tidak menyentuh `audioEngine`. Share card 4 tema, export PNG 1080x1920 canvas, artwork via `/api/img`/same-origin dengan fallback gradien/monogram. 6 persona + override dev.
+
+### A47.8 Halaman Statistik /app/stats
+
+`StatsPage.tsx`: route `/app/stats`, Sidebar/QuickSearch entry, filter periode/perangkat, kartu Wrapped musiman, KPI, rasio PC/Android, status sync, Top 10 lagu/artis clickable, chart jam/bulanan CSS/Tailwind + Framer Motion, ekspor JSON, reset lokal dengan konfirmasi.
+
+### A47.9 Verifikasi
+
+Dijalankan: `npx vitest run` lulus (4 file, 11 test); `npm run build` lulus (`tsc --noEmit && vite build`, warning chunk size saja); `npm run backend:build` lulus; `cargo check --manifest-path src-tauri/Cargo.toml` lulus; `npm run tauri:build` lulus (NSIS bundle dibuat, `copy-release` sempat `EBUSY` karena `release/soniv.exe` + sidecar node sedang berjalan; proses dihentikan lalu `node scripts/copy-release.mjs` berhasil). Artefak: `release/soniv.exe` (12.444.672 B), `release/soniv-setup.exe` (33.183.470 B), `release/node.exe` (100.097.864 B), `release/resources/backend/standalone.mjs` (2.000.146 B). Statis: 0 `border` di `src/`, scan istilah terlarang proyek bersih, `.env.local` gitignored. Belum dijalankan di sesi ini: uji runtime loopback/non-loopback `/api/activity`, uji manual UI Dev Panel/Wrapped/PNG/export/delete mock, dan `git push`.
+
+### A47.10 Dampak
+
+Pengguna dapat memakai soniv penuh tanpa akun; login menambah sinkronisasi lintas perangkat. Aktivitas PC/Android punya fondasi event idempoten tahan offline. Developer mendapat alat diagnostik aman. Wrapped/Stats memberi ringkasan tanpa mengganggu audio engine utama. Kontrak lama dipertahankan: zero-copy `streamLocal()`, Local Lossless Library, Offline Cache, Smart Automix, Visualizer, Floating Lyrics, Discord RPC, P0/P1, dan link APK Android lama.
