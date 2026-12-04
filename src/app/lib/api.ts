@@ -96,6 +96,52 @@ export interface NetworkInfoResponse {
   lanToken: string
 }
 
+/** Bentuk ringkas /health backend lokal; hanya angka cache, bukan payload/token. */
+export interface BackendCacheMetrics {
+  resolvedStreams: number
+  resolve: number
+  spotify: number
+  ytmPlaylists: number
+  categories: number
+  covers: number
+  searches: number
+  artists: number
+  streams: number
+  images: number
+  chunkHints: number
+}
+
+export interface BackendHealth {
+  ok: boolean
+  service: string
+  version: string
+  buildId: string
+  caches?: BackendCacheMetrics
+  connectSessions?: number
+  connectFailures?: number
+}
+
+/** Batas waktu request JSON non-stream. Stream audio tidak lewat helper ini. */
+export const DEFAULT_REQUEST_TIMEOUT_MS = 15_000
+export const HEALTH_REQUEST_TIMEOUT_MS = 5_000
+export const CONNECT_REQUEST_TIMEOUT_MS = 6_000
+export const BACKEND_UNREACHABLE_EVENT = 'soniv:backend-unreachable'
+
+export class RequestTimeoutError extends Error {
+  readonly timeoutMs: number
+
+  constructor(timeoutMs: number) {
+    super(`Permintaan melewati batas waktu ${Math.round(timeoutMs / 1000)} detik.`)
+    this.name = 'TimeoutError'
+    this.timeoutMs = timeoutMs
+  }
+}
+
+export function isRequestTimeoutError(error: unknown): boolean {
+  return error instanceof RequestTimeoutError
+    || (error instanceof Error && error.name === 'TimeoutError')
+}
+
 /** React bisa render lebih cepat daripada proses Node lokal selesai booting. */
 const STARTUP_RETRY_DELAYS = [200, 300, 400, 500, 600, 700, 800, 900, 1000, 1100]
 const STARTUP_RETRY_BUDGET_MS = 4000
@@ -141,19 +187,104 @@ async function fetchWithStartupRetry(
   }
 }
 
-async function getJson<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetchWithStartupRetry(apiUrl(path), { signal, headers: lanHeaders() }, signal)
-  if (!response.ok) {
-    let message = `Permintaan gagal (${response.status})`
-    try {
-      const body = await response.json() as { error?: string }
-      if (body.error) message = body.error
-    } catch {
-      // Respons bukan JSON, pesan default tetap dipakai.
-    }
-    throw new Error(message)
+interface TimedSignal {
+  signal: AbortSignal | undefined
+  timedOut: () => boolean
+  cleanup: () => void
+}
+
+/**
+ * Gabungkan AbortSignal pemanggil dengan timer internal tanpa `AbortSignal.any`,
+ * supaya tetap kompatibel di WebView2 Windows lama.
+ */
+function withTimeoutSignal(signal: AbortSignal | undefined, timeoutMs: number): TimedSignal {
+  if (!signal && timeoutMs <= 0) {
+    return { signal: undefined, timedOut: () => false, cleanup: () => undefined }
   }
-  return response.json() as Promise<T>
+  const controller = new AbortController()
+  let timedOut = false
+  let timer = 0
+  const onAbort = () => controller.abort()
+  if (signal) {
+    if (signal.aborted) controller.abort()
+    else signal.addEventListener('abort', onAbort, { once: true })
+  }
+  if (timeoutMs > 0) {
+    timer = window.setTimeout(() => {
+      timedOut = true
+      controller.abort()
+    }, timeoutMs)
+  }
+  return {
+    signal: controller.signal,
+    timedOut: () => timedOut,
+    cleanup: () => {
+      if (timer) window.clearTimeout(timer)
+      signal?.removeEventListener('abort', onAbort)
+    },
+  }
+}
+
+function isAbortError(error: unknown): boolean {
+  return error instanceof DOMException && error.name === 'AbortError'
+}
+
+function isBackendUnreachableError(error: unknown): boolean {
+  if (isAbortError(error)) return false
+  return isRequestTimeoutError(error) || isStartupNetworkError(error)
+}
+
+/** Sinyal ringan agar banner backend langsung tampil saat sidecar mati. */
+function reportBackendUnreachable(error: unknown): void {
+  if (!isDesktopApp || typeof window === 'undefined' || !isBackendUnreachableError(error)) return
+  try {
+    window.dispatchEvent(new CustomEvent(BACKEND_UNREACHABLE_EVENT, {
+      detail: { message: error instanceof Error ? error.message : 'Backend tidak merespons.' },
+    }))
+  } catch {
+    // Observability tidak boleh menggagalkan request utama.
+  }
+}
+
+async function requestJson<T>(
+  path: string,
+  init: RequestInit,
+  signal: AbortSignal | undefined,
+  timeoutMs: number,
+): Promise<T> {
+  const timed = withTimeoutSignal(signal, timeoutMs)
+  try {
+    const response = await fetchWithStartupRetry(apiUrl(path), { ...init, signal: timed.signal }, timed.signal)
+    if (!response.ok) {
+      let message = `Permintaan gagal (${response.status})`
+      try {
+        const body = await response.json() as { error?: string }
+        if (body.error) message = body.error
+      } catch {
+        // Respons bukan JSON, pesan default tetap dipakai.
+      }
+      throw new Error(message)
+    }
+    return response.json() as Promise<T>
+  } catch (error) {
+    if (timed.timedOut()) {
+      const timeoutError = new RequestTimeoutError(timeoutMs)
+      reportBackendUnreachable(timeoutError)
+      throw timeoutError
+    }
+    reportBackendUnreachable(error)
+    throw error
+  } finally {
+    timed.cleanup()
+  }
+}
+
+async function getJson<T>(
+  path: string,
+  signal?: AbortSignal,
+  timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+): Promise<T> {
+  return requestJson<T>(path, { headers: lanHeaders() }, signal, timeoutMs)
 }
 
 /** Alamat LAN backend desktop dipakai QR Connect; loopback dipakai bila tidak ada. */
@@ -161,43 +292,30 @@ export function fetchNetworkInfo(signal?: AbortSignal): Promise<NetworkInfoRespo
   return getJson<NetworkInfoResponse>('/api/network-info', signal)
 }
 
-async function postJson<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
-  const response = await fetchWithStartupRetry(apiUrl(path), {
+/** Status /health backend lokal. Timeout sengaja pendek agar banner cepat reaksi. */
+export function fetchBackendHealth(signal?: AbortSignal): Promise<BackendHealth> {
+  return getJson<BackendHealth>('/health', signal, HEALTH_REQUEST_TIMEOUT_MS)
+}
+
+async function postJson<T>(
+  path: string,
+  body: unknown,
+  signal?: AbortSignal,
+  timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+): Promise<T> {
+  return requestJson<T>(path, {
     method: 'POST',
     headers: lanHeaders({ 'Content-Type': 'application/json' }),
     body: JSON.stringify(body),
-    signal,
-  }, signal)
-  if (!response.ok) {
-    let message = `Permintaan gagal (${response.status})`
-    try {
-      const result = await response.json() as { error?: string }
-      if (result.error) message = result.error
-    } catch {
-      // Respons bukan JSON, pesan default tetap dipakai.
-    }
-    throw new Error(message)
-  }
-  return response.json() as Promise<T>
+  }, signal, timeoutMs)
 }
 
-async function deleteJson<T>(path: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetchWithStartupRetry(apiUrl(path), {
-    method: 'DELETE',
-    headers: lanHeaders(),
-    signal,
-  }, signal)
-  if (!response.ok) {
-    let message = `Permintaan gagal (${response.status})`
-    try {
-      const result = await response.json() as { error?: string }
-      if (result.error) message = result.error
-    } catch {
-      // Respons bukan JSON, pesan default tetap dipakai.
-    }
-    throw new Error(message)
-  }
-  return response.json() as Promise<T>
+async function deleteJson<T>(
+  path: string,
+  signal?: AbortSignal,
+  timeoutMs = DEFAULT_REQUEST_TIMEOUT_MS,
+): Promise<T> {
+  return requestJson<T>(path, { method: 'DELETE', headers: lanHeaders() }, signal, timeoutMs)
 }
 
 export type SearchType = 'all' | 'songs' | 'artists' | 'playlists'
@@ -263,11 +381,11 @@ export type ConnectSessionUpdate = {
 }
 
 export function fetchConnectSession(code: string, signal?: AbortSignal) {
-  return getJson<ConnectSessionResponse>(`/api/connect-session?code=${encodeURIComponent(code)}`, signal)
+  return getJson<ConnectSessionResponse>(`/api/connect-session?code=${encodeURIComponent(code)}`, signal, CONNECT_REQUEST_TIMEOUT_MS)
 }
 
 export function updateConnectSession(input: ConnectSessionUpdate, signal?: AbortSignal) {
-  return postJson<ConnectSessionResponse>('/api/connect-session', input, signal)
+  return postJson<ConnectSessionResponse>('/api/connect-session', input, signal, CONNECT_REQUEST_TIMEOUT_MS)
 }
 
 export function sendConnectCommand(
@@ -285,11 +403,11 @@ export function sendConnectCommand(
     code,
     command,
     ...(receiverName ? { receiverName } : {}),
-  })
+  }, undefined, CONNECT_REQUEST_TIMEOUT_MS)
 }
 
 export function clearConnectCommand(code: string) {
-  return postJson<ConnectSessionResponse>('/api/connect-session', { code, clearCommand: true })
+  return postJson<ConnectSessionResponse>('/api/connect-session', { code, clearCommand: true }, undefined, CONNECT_REQUEST_TIMEOUT_MS)
 }
 
 /* ------------------------------------------------------------------ *
@@ -309,7 +427,8 @@ export function removeLocalRoot(folder: string, signal?: AbortSignal) {
 }
 
 export function rescanLocalLibrary(signal?: AbortSignal) {
-  return postJson<LocalLibrary>('/api/local/rescan', {}, signal)
+  // Pemindaian folder besar bisa lama; jangan dipotong timeout default.
+  return postJson<LocalLibrary>('/api/local/rescan', {}, signal, 0)
 }
 
 export interface OfflineLookup {
@@ -338,7 +457,8 @@ export function downloadOffline(input: {
   duration?: number
   quality?: AudioQuality
 }, signal?: AbortSignal) {
-  return postJson<OfflineJob>('/api/offline/download', input, signal)
+  // Unduhan offline besar tidak boleh dipotong timeout klien.
+  return postJson<OfflineJob>('/api/offline/download', input, signal, 0)
 }
 
 export function deleteOfflineEntry(id: string, signal?: AbortSignal) {

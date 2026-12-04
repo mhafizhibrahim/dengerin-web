@@ -7,6 +7,7 @@ import { recordListeningEvent } from '../store/activityStore'
 import { shouldRecordListening } from '../lib/activityEvents'
 import { selectCurrentTrack, usePlayerStore } from '../store/playerStore'
 import { audioEngine } from './audioEngine'
+import { connectPollDelayMs, resetConnectPollingStatus, setConnectPollingStatus } from './connectPolling'
 import { tryResolve } from './resolveTrack'
 
 const SAVE_MS = 4000
@@ -224,10 +225,19 @@ export default function AudioBridge() {
   }, [])
 
   useEffect(() => {
-    if (!/^\d{6}$/.test(connectCode)) return
+    if (!/^\d{6}$/.test(connectCode)) {
+      resetConnectPollingStatus()
+      return
+    }
     let cancelled = false
     let inFlight = false
+    let failures = 0
+    let timer = 0
+    let wakeRequested = false
     let lastCommandId = ''
+
+    const receiverActive = () => Boolean(usePlayerStore.getState().connectReceiverName)
+    const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden'
 
     const applyCommand = (command: { id: string; type: string; value?: number }) => {
       const state = usePlayerStore.getState()
@@ -238,7 +248,12 @@ export default function AudioBridge() {
       else if (command.type === 'seek') state.seek(command.value ?? 0)
     }
 
-    const publish = async () => {
+    function schedule(delay: number): void {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(() => { void publish() }, delay)
+    }
+
+    async function publish(): Promise<void> {
       if (cancelled || inFlight) return
       inFlight = true
       try {
@@ -278,18 +293,76 @@ export default function AudioBridge() {
           applyCommand(command)
           void clearConnectCommand(connectCode).catch(() => {})
         }
-      } catch {
-        // Jaringan bisa terputus; siklus berikutnya mencoba lagi.
+        failures = 0
+        const hiddenPaused = isHidden() && !receiverActive()
+        setConnectPollingStatus({
+          phase: hiddenPaused ? 'paused' : 'active',
+          failures: 0,
+          nextDelayMs: connectPollDelayMs(0, { hidden: hiddenPaused, receiverActive: receiverActive() }),
+          lastSuccessAt: Date.now(),
+          lastError: '',
+        })
+      } catch (error) {
+        if (cancelled) return
+        failures += 1
+        const hiddenPaused = isHidden() && !receiverActive()
+        setConnectPollingStatus({
+          phase: hiddenPaused ? 'paused' : 'backoff',
+          failures,
+          nextDelayMs: connectPollDelayMs(failures, { hidden: hiddenPaused, receiverActive: receiverActive() }),
+          lastError: error instanceof Error ? error.message : 'Gagal menghubungi backend.',
+        })
       } finally {
         inFlight = false
+        if (cancelled) return
+        const hiddenPaused = isHidden() && !receiverActive()
+        const delay = connectPollDelayMs(failures, { hidden: hiddenPaused, receiverActive: receiverActive() })
+        setConnectPollingStatus({
+          phase: hiddenPaused ? 'paused' : failures > 0 ? 'backoff' : 'active',
+          failures,
+          nextDelayMs: delay,
+        })
+        if (wakeRequested) {
+          wakeRequested = false
+          schedule(0)
+        } else {
+          schedule(delay)
+        }
       }
     }
 
+    function wake(): void {
+      if (cancelled) return
+      if (inFlight) {
+        wakeRequested = true
+        return
+      }
+      window.clearTimeout(timer)
+      void publish()
+    }
+
+    const onVisibility = () => {
+      if (cancelled) return
+      if (document.visibilityState === 'visible') {
+        wake()
+        return
+      }
+      if (inFlight || receiverActive()) return
+      const delay = connectPollDelayMs(failures, { hidden: true, receiverActive: false })
+      setConnectPollingStatus({ phase: 'paused', failures, nextDelayMs: delay })
+      window.clearTimeout(timer)
+      schedule(delay)
+    }
+
     void publish()
-    const timer = window.setInterval(() => { void publish() }, 1200)
+    document.addEventListener('visibilitychange', onVisibility)
+    window.addEventListener('online', wake)
     return () => {
       cancelled = true
-      window.clearInterval(timer)
+      window.clearTimeout(timer)
+      document.removeEventListener('visibilitychange', onVisibility)
+      window.removeEventListener('online', wake)
+      resetConnectPollingStatus()
     }
   }, [connectCode])
 

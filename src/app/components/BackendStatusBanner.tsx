@@ -1,17 +1,25 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { isDesktopApp } from '../lib/api'
-import { getBackendStatus, openBackendLog, type BackendStatus } from '../lib/desktop'
+import { BACKEND_UNREACHABLE_EVENT, fetchBackendHealth, isDesktopApp } from '../lib/api'
+import {
+  getBackendStatus,
+  onBackendStatus,
+  openBackendLog,
+  restartBackend,
+  type BackendStatus,
+} from '../lib/desktop'
 import { SPRING_SMOOTH } from '../lib/motion'
 import { CloseIcon, InfoIcon } from './AppIcons'
 
-const MAX_ATTEMPTS = 20
-const INTERVAL_MS = 350
+const MAX_STARTUP_ATTEMPTS = 20
+const STARTUP_INTERVAL_MS = 350
+const HEALTH_INTERVAL_MS = 45_000
 
 /** Muncul hanya bila backend lokal sedang bermasalah pada executable desktop. */
 export default function BackendStatusBanner() {
   const [status, setStatus] = useState<BackendStatus | null>(null)
   const [dismissed, setDismissed] = useState(false)
+  const [restarting, setRestarting] = useState(false)
 
   useEffect(() => {
     if (!isDesktopApp) return
@@ -19,24 +27,126 @@ export default function BackendStatusBanner() {
     let attempts = 0
     let timer = 0
 
-    const check = async () => {
+    const apply = (next: BackendStatus) => {
+      if (!active) return
+      setStatus(next)
+      if (next.status !== 'error') setDismissed(false)
+    }
+
+    const clearTimer = () => window.clearTimeout(timer)
+
+    const schedule = (delay: number) => {
+      clearTimer()
+      if (!active || document.visibilityState === 'hidden') return
+      timer = window.setTimeout(() => { void check() }, delay)
+    }
+
+    async function check(): Promise<void> {
+      if (!active || document.visibilityState === 'hidden') return
+
+      let local: BackendStatus | null = null
       try {
-        const next = await getBackendStatus()
-        if (!active) return
-        setStatus(next)
-        if (next.status !== 'starting' || ++attempts >= MAX_ATTEMPTS) return
+        local = await getBackendStatus()
       } catch {
-        if (!active) return
-        setStatus({ status: 'error', message: 'Status backend tidak dapat dibaca dari aplikasi.' })
-        return
+        local = null
       }
-      timer = window.setTimeout(() => void check(), INTERVAL_MS)
+      if (!active) return
+
+      if (local?.status === 'starting') {
+        apply(local)
+        attempts += 1
+        if (attempts < MAX_STARTUP_ATTEMPTS) {
+          schedule(STARTUP_INTERVAL_MS)
+          return
+        }
+      }
+
+      try {
+        await fetchBackendHealth()
+        if (!active) return
+        attempts = 0
+        apply({
+          status: 'ready',
+          message: local?.message || 'Backend lokal aktif dan versinya cocok.',
+        })
+      } catch (error) {
+        if (!active) return
+        apply(
+          local?.status === 'error'
+            ? local
+            : {
+                status: 'error',
+                message: error instanceof Error
+                  ? error.message
+                  : 'Backend lokal tidak merespons.',
+              },
+        )
+      }
+      schedule(HEALTH_INTERVAL_MS)
     }
 
     void check()
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') void check()
+      else clearTimer()
+    }
+    document.addEventListener('visibilitychange', onVisibility)
     return () => {
       active = false
-      window.clearTimeout(timer)
+      clearTimer()
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!isDesktopApp) return
+    let active = true
+    let unlisten: (() => void) | undefined
+
+    void onBackendStatus((next) => {
+      if (!active) return
+      setStatus(next)
+      if (next.status !== 'error') setDismissed(false)
+    })
+      .then((fn) => {
+        if (active) unlisten = fn
+        else fn()
+      })
+      .catch(() => undefined)
+
+    return () => {
+      active = false
+      unlisten?.()
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!isDesktopApp) return
+    const onUnreachable = (event: Event) => {
+      const detail = (event as CustomEvent<{ message?: string }>).detail
+      setStatus({
+        status: 'error',
+        message: detail?.message || 'Backend lokal tidak merespons.',
+      })
+    }
+    window.addEventListener(BACKEND_UNREACHABLE_EVENT, onUnreachable)
+    return () => window.removeEventListener(BACKEND_UNREACHABLE_EVENT, onUnreachable)
+  }, [])
+
+  const restart = useCallback(async () => {
+    setRestarting(true)
+    try {
+      const next = await restartBackend()
+      setStatus(next)
+      if (next.status !== 'error') setDismissed(false)
+    } catch (error) {
+      setStatus({
+        status: 'error',
+        message: error instanceof Error ? error.message : 'Backend gagal dimulai ulang.',
+      })
+    } finally {
+      setRestarting(false)
     }
   }, [])
 
@@ -57,6 +167,14 @@ export default function BackendStatusBanner() {
           <p className="min-w-0 flex-1">
             <span className="font-bold">Backend lokal tidak siap.</span> {error.message}
           </p>
+          <button
+            type="button"
+            disabled={restarting}
+            onClick={() => void restart()}
+            className="shrink-0 rounded-full bg-white/10 px-3 py-1 font-bold text-white transition-colors duration-200 hover:bg-white/20 disabled:opacity-50"
+          >
+            {restarting ? 'Memulai…' : 'Muat Ulang Backend'}
+          </button>
           <button
             type="button"
             onClick={() => void openBackendLog()}

@@ -1,10 +1,25 @@
-﻿import { useMemo, useState } from 'react'
+﻿import { useEffect, useMemo, useState } from 'react'
 import DiscordModal from './DiscordModal'
 import { useAuthStore } from '../store/authStore'
 import { useActivityStore } from '../store/activityStore'
 import { getAppNow, useDevStore, type WrappedPersonaId } from '../store/devStore'
 import { firebaseConfigured, firebaseTarget } from '../lib/firebase'
 import { getWrappedYear } from '../lib/wrappedSeason'
+import { fetchBackendHealth, isDesktopApp, type BackendHealth } from '../lib/api'
+import {
+  getBackendStatus,
+  onBackendStatus,
+  openBackendLog,
+  restartBackend,
+  type BackendStatus,
+} from '../lib/desktop'
+import { getPersistenceHealth, subscribePersistenceHealth } from '../lib/persistenceHealth'
+import { clearRuntimeErrors, getRuntimeErrors, subscribeRuntimeErrors, type RuntimeErrorEntry } from '../lib/runtimeErrors'
+import {
+  getConnectPollingStatus,
+  subscribeConnectPolling,
+  type ConnectPollingStatus,
+} from '../player/connectPolling'
 
 type Tab = 'time' | 'mock' | 'sync' | 'diag'
 const TABS = [
@@ -34,6 +49,12 @@ export default function DeveloperPanelModal({ open, onClose, onOpenWrapped }: { 
   const [tab, setTab] = useState<Tab>('time')
   const [busy, setBusy] = useState('')
   const [status, setStatus] = useState('')
+  const [diagBusy, setDiagBusy] = useState('')
+  const [backend, setBackend] = useState<BackendStatus | null>(null)
+  const [backendHealth, setBackendHealth] = useState<BackendHealth | null>(null)
+  const [runtimeErrors, setRuntimeErrors] = useState<RuntimeErrorEntry[]>(() => getRuntimeErrors())
+  const [persistenceHealth, setPersistenceHealth] = useState(() => getPersistenceHealth())
+  const [connectPolling, setConnectPolling] = useState<ConnectPollingStatus>(() => getConnectPollingStatus())
   const auth = useAuthStore()
   const events = useActivityStore((s) => s.events)
   const seedMock = useActivityStore((s) => s.seedMockEvents)
@@ -51,6 +72,90 @@ export default function DeveloperPanelModal({ open, onClose, onOpenWrapped }: { 
     const unsynced = events.filter((e) => !e.synced).length
     return { real, mock, pc, android, unsynced }
   }, [events])
+
+  useEffect(() => subscribeRuntimeErrors(setRuntimeErrors), [])
+
+  useEffect(
+    () => subscribePersistenceHealth(() => setPersistenceHealth(getPersistenceHealth())),
+    [],
+  )
+
+  useEffect(
+    () => subscribeConnectPolling(() => setConnectPolling(getConnectPollingStatus())),
+    [],
+  )
+
+  useEffect(() => {
+    if (!open || !isDesktopApp) return
+    let active = true
+    let unlisten: (() => void) | undefined
+
+    const refresh = async () => {
+      const [local, health] = await Promise.all([
+        getBackendStatus().catch(() => null),
+        fetchBackendHealth().catch(() => null),
+      ])
+      if (!active) return
+      if (local) setBackend(local)
+      setBackendHealth(health)
+    }
+
+    void refresh()
+    void onBackendStatus((next) => {
+      if (active) setBackend(next)
+    })
+      .then((fn) => {
+        if (active) unlisten = fn
+        else fn()
+      })
+      .catch(() => undefined)
+
+    return () => {
+      active = false
+      unlisten?.()
+    }
+  }, [open])
+
+  const cacheTotal = backendHealth?.caches
+    ? Object.values(backendHealth.caches).reduce((sum, value) => sum + value, 0)
+    : null
+
+  const refreshDiagnostics = async () => {
+    setDiagBusy('health')
+    try {
+      const [local, health] = await Promise.all([
+        getBackendStatus().catch(() => null),
+        fetchBackendHealth().catch(() => null),
+      ])
+      if (local) setBackend(local)
+      setBackendHealth(health)
+      setStatus(health
+        ? `Health OK • ${health.service} ${health.version} • build ${health.buildId || '-'}`
+        : 'Health backend tidak merespons.')
+    } finally {
+      setDiagBusy('')
+    }
+  }
+
+  const restartLocalBackend = async () => {
+    setDiagBusy('restart')
+    setStatus('')
+    try {
+      const next = await restartBackend()
+      setBackend(next)
+      if (next.status === 'ready') {
+        const health = await fetchBackendHealth().catch(() => null)
+        setBackendHealth(health)
+        setStatus('Backend lokal siap dipakai.')
+      } else {
+        setStatus(next.message)
+      }
+    } catch (error) {
+      setStatus(`Muat ulang backend: ${error instanceof Error ? error.message : 'gagal'}`)
+    } finally {
+      setDiagBusy('')
+    }
+  }
 
   const run = async (label: string, fn: () => Promise<void> | void) => {
     setBusy(label); setStatus('')
@@ -147,12 +252,64 @@ export default function DeveloperPanelModal({ open, onClose, onOpenWrapped }: { 
       )}
 
       {tab === 'diag' && (
-        <div className="space-y-3 rounded-2xl bg-panel p-4 text-[11px] text-secondary">
-          <p>Auth status: <span className="font-bold text-ink">{auth.status}</span> • Sync: <span className="font-bold text-ink">{auth.syncStatus}</span> • Visibility: <span className="font-bold text-ink">{typeof document !== 'undefined' ? document.visibilityState : '-'}</span></p>
-          <p>Events: <span className="font-bold text-ink">{events.length}</span> • Unsynced: <span className="font-bold text-ink">{counts.unsynced}</span> • Cloud mock: <span className="font-bold text-ink">{dev.allowCloudMocks ? 'aktif' : 'nonaktif'}</span></p>
-          <p>Firestore: <span className="font-bold text-ink">{firebaseConfigured ? `users/{uid}/listening_events • ${firebaseTarget()}` : 'belum dikonfigurasi'}</span></p>
-          <p>App time: <span className="font-bold text-ink">{getAppNow().toISOString()}</span></p>
-          <div className="flex flex-wrap gap-2 pt-2">
+        <div className="space-y-3">
+          <div className="space-y-1 rounded-2xl bg-panel p-4 text-[11px] text-secondary">
+            <p>Auth status: <span className="font-bold text-ink">{auth.status}</span> • Sync: <span className="font-bold text-ink">{auth.syncStatus}</span> • Visibility: <span className="font-bold text-ink">{typeof document !== 'undefined' ? document.visibilityState : '-'}</span></p>
+            <p>Events: <span className="font-bold text-ink">{events.length}</span> • Unsynced: <span className="font-bold text-ink">{counts.unsynced}</span> • Cloud mock: <span className="font-bold text-ink">{dev.allowCloudMocks ? 'aktif' : 'nonaktif'}</span></p>
+            <p>Firestore: <span className="font-bold text-ink">{firebaseConfigured ? `users/{uid}/listening_events • ${firebaseTarget()}` : 'belum dikonfigurasi'}</span></p>
+            <p>App time: <span className="font-bold text-ink">{getAppNow().toISOString()}</span></p>
+          </div>
+
+          <div className="space-y-1 rounded-2xl bg-panel p-4 text-[11px] text-secondary">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-bold text-ink">Backend Lokal</p>
+              <span className={`rounded-full px-2 py-0.5 font-bold ${backend?.status === 'ready' ? 'bg-[#1F3A2A] text-[#B8F5CE]' : backend?.status === 'error' ? 'bg-[#3A2020] text-[#FFD9D9]' : 'bg-elevated text-secondary'}`}>
+                {isDesktopApp ? backend?.status || 'tidak diketahui' : 'mode web'}
+              </span>
+            </div>
+            <p>Pesan: <span className="font-bold text-ink">{backend?.message || '-'}</span></p>
+            <p>Health: <span className="font-bold text-ink">{backendHealth ? `${backendHealth.service} ${backendHealth.version}` : 'tidak merespons'}</span> • Build: <span className="font-mono text-ink">{backendHealth?.buildId || '-'}</span></p>
+            <p>Connect sesi: <span className="font-bold text-ink">{backendHealth?.connectSessions ?? '-'}</span> • Gagal: <span className="font-bold text-ink">{backendHealth?.connectFailures ?? '-'}</span> • Total cache: <span className="font-bold text-ink">{cacheTotal ?? '-'}</span></p>
+            <p>Persistence: <span className="font-bold text-ink">{persistenceHealth.persistenceDegraded ? `terdegradasi (${persistenceHealth.reason || 'tulis'})` : 'normal'}</span>{persistenceHealth.detail ? ` • ${persistenceHealth.detail}` : ''}</p>
+          </div>
+
+          <div className="space-y-1 rounded-2xl bg-panel p-4 text-[11px] text-secondary">
+            <p className="font-bold text-ink">Polling Connect</p>
+            <p>Fase: <span className="font-bold text-ink">{connectPolling.phase}</span> • Gagal: <span className="font-bold text-ink">{connectPolling.failures}</span> • Delay berikutnya: <span className="font-bold text-ink">{Math.round(connectPolling.nextDelayMs / 100) / 10} dtk</span></p>
+            <p>Sukses terakhir: <span className="font-bold text-ink">{connectPolling.lastSuccessAt ? new Date(connectPolling.lastSuccessAt).toLocaleTimeString() : '-'}</span></p>
+            {connectPolling.lastError && <p className="text-[#EF4444]">{connectPolling.lastError}</p>}
+          </div>
+
+          <div className="rounded-2xl bg-panel p-4 text-[11px] text-secondary">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="font-bold text-ink">Error Runtime ({runtimeErrors.length})</p>
+              <button
+                type="button"
+                disabled={runtimeErrors.length === 0}
+                onClick={() => { clearRuntimeErrors(); setStatus('Riwayat error runtime dibersihkan.') }}
+                className="rounded-full bg-elevated px-3 py-1 font-bold text-secondary hover:text-ink disabled:opacity-50"
+              >
+                Bersihkan
+              </button>
+            </div>
+            {runtimeErrors.length === 0 ? (
+              <p className="mt-1 text-muted">Tidak ada error tercatat.</p>
+            ) : (
+              <div className="mt-2 max-h-40 space-y-1 overflow-y-auto">
+                {runtimeErrors.slice(-6).reverse().map((entry) => (
+                  <div key={entry.id} className="rounded-xl bg-elevated px-2 py-1.5">
+                    <p className="font-mono text-[10px] text-muted">{new Date(entry.at).toLocaleTimeString()} • {entry.source}</p>
+                    <p className="break-words text-ink">{entry.message}</p>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-2 pt-1">
+            <button type="button" disabled={!isDesktopApp || diagBusy !== ''} onClick={() => void restartLocalBackend()} className="rounded-full bg-accent px-3 py-2 font-bold text-canvas hover:opacity-90 disabled:opacity-50">{diagBusy === 'restart' ? 'Memulai…' : 'Muat Ulang Backend'}</button>
+            <button type="button" disabled={!isDesktopApp || diagBusy !== ''} onClick={() => void refreshDiagnostics()} className="rounded-full bg-elevated px-3 py-2 font-bold text-secondary hover:text-ink disabled:opacity-50">{diagBusy === 'health' ? 'Memeriksa…' : 'Cek Health'}</button>
+            <button type="button" disabled={!isDesktopApp} onClick={() => void openBackendLog()} className="rounded-full bg-elevated px-3 py-2 font-bold text-secondary hover:text-ink disabled:opacity-50">Buka Log</button>
             <button type="button" onClick={() => { localStorage.removeItem('soniv-wrapped-banner-dismissed'); setStatus('Flag banner wrapped direset.') }} className="rounded-full bg-elevated px-3 py-2 font-bold text-secondary hover:text-ink">Reset Flag Banner</button>
             <button type="button" onClick={() => { localStorage.removeItem('soniv-onboarding-v1'); setStatus('Flag onboarding direset.') }} className="rounded-full bg-elevated px-3 py-2 font-bold text-secondary hover:text-ink">Reset Onboarding</button>
           </div>

@@ -3,6 +3,7 @@ use std::io::{Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -101,6 +102,9 @@ const NODE_SIDECAR: &str = "node";
 
 struct BackendProcess(Arc<Mutex<Option<Child>>>);
 
+/// Guard atomic agar `restart_backend` tidak berjalan dua kali bersamaan.
+struct BackendRestart(Arc<AtomicBool>);
+
 /// Snapshot terakhir untuk jendela lirik, dipakai agar overlay langsung
 /// menampilkan data terbaru begitu selesai mount tanpa menunggu event berikutnya.
 struct LyricsOverlaySnapshot(Mutex<Option<serde_json::Value>>);
@@ -127,6 +131,18 @@ fn set_backend_status(state: &BackendStatusState, next: BackendStatus) {
     if let Ok(mut guard) = state.0.lock() {
         *guard = next;
     }
+}
+
+/// Kirim status ke UI agar banner tidak menunggu polling berikutnya.
+fn emit_backend_status(app: &AppHandle, status: &BackendStatus) {
+    let _ = app.emit_to(MAIN_WINDOW, "soniv:backend-status", status.clone());
+}
+
+fn update_backend_status(app: &AppHandle, next: BackendStatus) {
+    if let Some(state) = app.try_state::<BackendStatusState>() {
+        set_backend_status(&state, next.clone());
+    }
+    emit_backend_status(app, &next);
 }
 
 fn backend_port_address() -> SocketAddr {
@@ -294,23 +310,127 @@ fn timestamp() -> u64 {
         .unwrap_or(0)
 }
 
+/// Jeda pendek untuk menunggu port lepas / health siap; dibatasi 500 ms.
+fn restart_poll_delay_ms(attempt: u32) -> u64 {
+    (100u64 << attempt.min(3)).min(500)
+}
+
+fn append_backend_log(app: &AppHandle, line: &str) {
+    if let Ok(mut file) = open_backend_log_file(app) {
+        let _ = writeln!(file, "[{}] {line}", timestamp());
+    }
+}
+
 fn terminate_backend(state: &BackendProcess) {
-    let Ok(mut guard) = state.0.lock() else {
-        return;
-    };
-    if let Some(child) = guard.as_mut() {
+    // Ambil child dari state lebih dulu supaya watchdog tidak melihat exit
+    // sebagai kegagalan saat shutdown/restart yang disengaja.
+    let child = state
+        .0
+        .lock()
+        .ok()
+        .and_then(|mut guard| guard.take());
+    if let Some(mut child) = child {
         let _ = child.kill();
         let _ = child.wait();
     }
-    *guard = None;
+}
+
+/// Pantau child backend lewat PID; berhenti diam-diam bila child sudah diganti
+/// atau shutdown/restart yang disengaja sudah mengambilnya dari state.
+fn spawn_backend_watchdog(app: AppHandle, process: Arc<Mutex<Option<Child>>>, pid: u32) {
+    std::thread::spawn(move || loop {
+        std::thread::sleep(Duration::from_millis(1_500));
+
+        let exit_status = {
+            let Ok(mut guard) = process.lock() else {
+                return;
+            };
+            match guard.as_mut() {
+                None => return,
+                Some(child) if child.id() != pid => return,
+                Some(child) => match child.try_wait() {
+                    Ok(None) => None,
+                    Ok(Some(status)) => Some(status),
+                    Err(_) => return,
+                },
+            }
+        };
+        let Some(status) = exit_status else {
+            continue;
+        };
+
+        // Hanya laporkan bila watchdog yang berhasil mengambil child lama. Bila
+        // restart/shutdown lebih dulu mengambilnya, jangan munculkan error palsu.
+        let took = process
+            .lock()
+            .map(|mut guard| {
+                let same = guard.as_ref().map(|child| child.id()) == Some(pid);
+                if same {
+                    *guard = None;
+                }
+                same
+            })
+            .unwrap_or(false);
+        if !took {
+            return;
+        }
+
+        let message = match status.code() {
+            Some(code) => format!(
+                "Backend lokal berhenti (kode {code}). Buka log backend untuk detail."
+            ),
+            None => "Backend lokal berhenti tanpa kode keluar. Buka log backend untuk detail."
+                .to_string(),
+        };
+        append_backend_log(&app, &format!("watchdog: {message}"));
+        update_backend_status(&app, BackendStatus::new("error", message));
+        return;
+    });
+}
+
+/// Tunggu /health siap setelah spawn, lalu kirim status ke UI. Pemeriksaan PID
+/// mencegah probe lama menimpa status backend yang baru di-restart.
+fn spawn_readiness_probe(app: AppHandle, process: Arc<Mutex<Option<Child>>>, pid: u32) {
+    std::thread::spawn(move || {
+        let still_current = || {
+            process
+                .lock()
+                .map(|guard| guard.as_ref().map(|child| child.id()) == Some(pid))
+                .unwrap_or(false)
+        };
+
+        for _ in 0..60 {
+            if !still_current() {
+                return;
+            }
+            if matches!(inspect_port(), PortState::Matching) {
+                update_backend_status(
+                    &app,
+                    BackendStatus::new("ready", "Backend lokal aktif dan versinya cocok."),
+                );
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+
+        if !still_current() {
+            return;
+        }
+        update_backend_status(
+            &app,
+            BackendStatus::new(
+                "error",
+                "Backend lokal tidak merespons. Buka log backend untuk detail.",
+            ),
+        );
+    });
 }
 
 fn spawn_backend(app: &AppHandle) {
-    let status = app.state::<BackendStatusState>();
-    let process = app.state::<BackendProcess>();
+    let process_arc = app.state::<BackendProcess>().0.clone();
 
     {
-        let Ok(mut guard) = process.0.lock() else {
+        let Ok(mut guard) = process_arc.lock() else {
             return;
         };
         if let Some(child) = guard.as_mut() {
@@ -323,27 +443,24 @@ fn spawn_backend(app: &AppHandle) {
 
     match inspect_port() {
         PortState::Matching => {
-            set_backend_status(
-                &status,
+            update_backend_status(
+                app,
                 BackendStatus::new("ready", "Backend lokal aktif dan versinya cocok."),
             );
             return;
         }
         PortState::Busy(message) => {
-            set_backend_status(&status, BackendStatus::new("error", message));
+            update_backend_status(app, BackendStatus::new("error", message));
             return;
         }
         PortState::Free => {}
     }
 
-    set_backend_status(
-        &status,
-        BackendStatus::new("starting", "Menyiapkan backend lokal soniv…"),
-    );
+    update_backend_status(app, BackendStatus::new("starting", "Menyiapkan backend lokal soniv…"));
 
     let Some(script) = backend_script(app) else {
-        set_backend_status(
-            &status,
+        update_backend_status(
+            app,
             BackendStatus::new("error", "Bundel backend lokal tidak ditemukan pada instalasi ini."),
         );
         return;
@@ -358,8 +475,8 @@ fn spawn_backend(app: &AppHandle) {
         Some(path) => path,
         None if cfg!(debug_assertions) => PathBuf::from("node"),
         None => {
-            set_backend_status(
-                &status,
+            update_backend_status(
+                app,
                 BackendStatus::new(
                     "error",
                     "Runtime Node mandiri tidak ditemukan. Pasang ulang soniv.",
@@ -372,8 +489,8 @@ fn spawn_backend(app: &AppHandle) {
     let log = match open_backend_log_file(app) {
         Ok(file) => file,
         Err(error) => {
-            set_backend_status(
-                &status,
+            update_backend_status(
+                app,
                 BackendStatus::new("error", format!("Log backend tidak dapat dibuka: {error}")),
             );
             return;
@@ -385,8 +502,8 @@ fn spawn_backend(app: &AppHandle) {
     let stdout = match log.try_clone() {
         Ok(file) => Stdio::from(file),
         Err(error) => {
-            set_backend_status(
-                &status,
+            update_backend_status(
+                app,
                 BackendStatus::new("error", format!("Log backend tidak dapat dibuka: {error}")),
             );
             return;
@@ -416,36 +533,95 @@ fn spawn_backend(app: &AppHandle) {
 
     match command.spawn() {
         Ok(child) => {
-            if let Ok(mut guard) = process.0.lock() {
+            let pid = child.id();
+            if let Ok(mut guard) = process_arc.lock() {
                 *guard = Some(child);
             }
-
-            let status_arc = status.0.clone();
-            std::thread::spawn(move || {
-                for _ in 0..60 {
-                    if matches!(inspect_port(), PortState::Matching) {
-                        if let Ok(mut guard) = status_arc.lock() {
-                            *guard = BackendStatus::new(
-                                "ready",
-                                "Backend lokal aktif dan versinya cocok.",
-                            );
-                        }
-                        return;
-                    }
-                    std::thread::sleep(Duration::from_millis(100));
-                }
-                if let Ok(mut guard) = status_arc.lock() {
-                    *guard = BackendStatus::new(
-                        "error",
-                        "Backend lokal tidak merespons. Buka log backend untuk detail.",
-                    );
-                }
-            });
+            spawn_readiness_probe(app.clone(), process_arc.clone(), pid);
+            spawn_backend_watchdog(app.clone(), process_arc, pid);
         }
-        Err(error) => set_backend_status(
-            &status,
+        Err(error) => update_backend_status(
+            app,
             BackendStatus::new("error", format!("Backend lokal gagal dimulai: {error}")),
         ),
+    }
+}
+
+/// Hentikan sidecar lama, tunggu port lepas, lalu nyalakan ulang dan verifikasi
+/// /health maksimal ±15 detik sebelum mengembalikan status ke UI.
+fn restart_backend_blocking(app: &AppHandle) -> Result<BackendStatus, String> {
+    update_backend_status(app, BackendStatus::new("starting", "Memulai ulang backend lokal…"));
+
+    if let Some(state) = app.try_state::<BackendProcess>() {
+        terminate_backend(&state);
+    }
+
+    let released_at = std::time::Instant::now();
+    let mut attempt = 0u32;
+    loop {
+        match inspect_port() {
+            PortState::Free => break,
+            PortState::Matching => {}
+            PortState::Busy(message) => {
+                let status = BackendStatus::new("error", message);
+                update_backend_status(app, status.clone());
+                return Ok(status);
+            }
+        }
+        if released_at.elapsed() > Duration::from_secs(5) {
+            let status = BackendStatus::new(
+                "error",
+                format!("Port {BACKEND_PORT} belum lepas setelah backend dihentikan."),
+            );
+            update_backend_status(app, status.clone());
+            return Ok(status);
+        }
+        std::thread::sleep(Duration::from_millis(restart_poll_delay_ms(attempt)));
+        attempt = attempt.saturating_add(1);
+    }
+
+    spawn_backend(app);
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(15);
+    while std::time::Instant::now() < deadline {
+        if matches!(inspect_port(), PortState::Matching) {
+            let status = BackendStatus::new("ready", "Backend lokal aktif dan versinya cocok.");
+            update_backend_status(app, status.clone());
+            return Ok(status);
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+
+    let status = BackendStatus::new(
+        "error",
+        "Backend lokal belum siap setelah 15 detik. Buka log backend untuk detail.",
+    );
+    update_backend_status(app, status.clone());
+    Ok(status)
+}
+
+#[tauri::command]
+async fn restart_backend(app: AppHandle) -> Result<BackendStatus, String> {
+    let state = app.state::<BackendRestart>();
+    if state
+        .0
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_err()
+    {
+        return Err("Backend sedang dimulai ulang. Tunggu sebentar.".to_string());
+    }
+
+    let handle = app.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || restart_backend_blocking(&handle)).await;
+
+    // Guard harus selalu dilepas, termasuk saat task gagal/panic.
+    if let Some(state) = app.try_state::<BackendRestart>() {
+        state.0.store(false, Ordering::SeqCst);
+    }
+
+    match result {
+        Ok(status) => status,
+        Err(error) => Err(error.to_string()),
     }
 }
 
@@ -724,6 +900,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             open_external_url,
             get_backend_status,
+            restart_backend,
             open_backend_log,
             quit_app,
             toggle_lyrics_overlay,
@@ -736,6 +913,7 @@ pub fn run() {
         ])
         .setup(|app| {
             app.manage(BackendProcess(Arc::new(Mutex::new(None))));
+            app.manage(BackendRestart(Arc::new(AtomicBool::new(false))));
             app.manage(LyricsOverlaySnapshot(Mutex::new(None)));
             app.manage(discord_rpc::DiscordPresenceState::default());
             app.manage(BackendStatusState(Arc::new(Mutex::new(BackendStatus::new(
@@ -838,7 +1016,16 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::validate_external_url;
+    use super::{restart_poll_delay_ms, validate_external_url};
+
+    #[test]
+    fn restart_poll_delay_grows_then_caps() {
+        assert_eq!(restart_poll_delay_ms(0), 100);
+        assert_eq!(restart_poll_delay_ms(1), 200);
+        assert_eq!(restart_poll_delay_ms(2), 400);
+        assert_eq!(restart_poll_delay_ms(3), 500);
+        assert_eq!(restart_poll_delay_ms(9), 500);
+    }
 
     #[test]
     fn accepts_allowlisted_https_and_local_http() {
