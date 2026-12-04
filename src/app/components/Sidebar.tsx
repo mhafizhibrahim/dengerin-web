@@ -167,7 +167,7 @@ function PlaylistRow({ playlist }: { playlist: LocalPlaylist }) {
             menuOpen ? 'bg-ink/10 text-ink' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
           }`}
         >
-          <MoreIcon className="h-4 w-4" />
+          <MoreIcon className="kinetic-icon kinetic-more h-4 w-4" />
         </button>
       </div>
       {active && (
@@ -600,9 +600,9 @@ export default function Sidebar({ compact = false, width = 240 }: { compact?: bo
                 type="button"
                 onClick={closeModal}
                 aria-label="Tutup"
-                className="flex h-8 w-8 items-center justify-center rounded-full text-secondary hover:bg-ink/10 hover:text-ink"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:bg-ink/10 hover:text-ink"
               >
-                <CloseIcon className="h-4 w-4" />
+                <CloseIcon className="kinetic-icon kinetic-close h-4 w-4" />
               </button>
             </div>
 

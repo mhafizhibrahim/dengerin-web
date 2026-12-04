@@ -107,7 +107,7 @@ export default function TopBar() {
 
       <div className="flex min-w-0 flex-1 items-center justify-center gap-2">
         <Tooltip label="Beranda" side="bottom">
-          <Link to="/app" aria-label="Beranda" className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full transition-[background-color,transform] duration-200 ease-soft hover:scale-105 ${location.pathname === '/app' ? 'bg-elevated text-ink hover:bg-hover' : 'bg-elevated text-secondary hover:bg-hover hover:text-ink'}`}>
+          <Link to="/app" aria-label="Beranda" className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full transition-[background-color,color,scale] duration-200 ease-soft hover:scale-105 ${location.pathname === '/app' ? 'bg-elevated text-ink hover:bg-hover' : 'bg-elevated text-secondary hover:bg-hover hover:text-ink'}`}>
             <HomeIcon className="h-[22px] w-[22px]" filled={location.pathname === '/app'} />
           </Link>
         </Tooltip>
@@ -122,13 +122,13 @@ export default function TopBar() {
             </button>
           </Tooltip>
           <Tooltip label="Jelajahi" side="bottom">
-            <button type="button" aria-label="Jelajahi katalog" onClick={browse} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-secondary transition-[color,transform] duration-200 hover:scale-105 hover:text-ink">
+            <button type="button" aria-label="Jelajahi katalog" onClick={browse} className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-secondary transition-[color,scale] duration-200 hover:scale-105 hover:text-ink">
               <BrowseIcon className="h-[17px] w-[17px]" />
             </button>
           </Tooltip>
           {query && (
             <button type="button" aria-label="Hapus pencarian" onClick={() => setQuery('')} className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:text-ink">
-              <CloseIcon className="h-4 w-4" />
+              <CloseIcon className="kinetic-icon kinetic-close h-4 w-4" />
             </button>
           )}
           {spotifyLink && (
@@ -144,13 +144,13 @@ export default function TopBar() {
       <div className="flex shrink-0 items-center justify-end gap-2 xl:gap-3">
         <Tooltip label="Unduh aplikasi Android" side="bottom">
           {isDesktopApp ? (
-            <button type="button" onClick={openDownloadApkModal} className="flex items-center gap-2 text-sm font-bold text-secondary transition-[color,transform] duration-200 hover:scale-105 hover:text-ink">
-              <DownloadCircleIcon className="h-[18px] w-[18px]" />
+            <button type="button" onClick={openDownloadApkModal} className="flex items-center gap-2 text-sm font-bold text-secondary transition-[color,scale] duration-200 hover:scale-105 hover:text-ink">
+              <DownloadCircleIcon className="kinetic-icon kinetic-download h-[18px] w-[18px]" />
               <span className="hidden xl:inline">Unduh APK</span>
             </button>
           ) : (
-            <Link to="/pembaruan" className="flex items-center gap-2 text-sm font-bold text-secondary transition-[color,transform] duration-200 hover:scale-105 hover:text-ink">
-              <DownloadCircleIcon className="h-[18px] w-[18px]" />
+            <Link to="/pembaruan" className="flex items-center gap-2 text-sm font-bold text-secondary transition-[color,scale] duration-200 hover:scale-105 hover:text-ink">
+              <DownloadCircleIcon className="kinetic-icon kinetic-download h-[18px] w-[18px]" />
               <span className="hidden xl:inline">Unduh APK</span>
             </Link>
           )}
@@ -170,13 +170,13 @@ export default function TopBar() {
         )}
         <Tooltip label="Pengaturan" side="bottom">
           {isDesktopApp ? (
-            <button type="button" aria-label={update.status === 'available' ? 'Pengaturan, pembaruan tersedia' : 'Pengaturan'} onClick={() => openSettingsModal(update.status === 'available' ? 'about' : 'audio')} className="relative flex h-9 w-9 items-center justify-center rounded-full transition-colors duration-200">
-              <SettingsIcon className="h-5 w-5 text-secondary transition-[color,transform] duration-300 hover:rotate-45 hover:text-ink" />
+            <button type="button" aria-label={update.status === 'available' ? 'Pengaturan, pembaruan tersedia' : 'Pengaturan'} onClick={() => openSettingsModal(update.status === 'available' ? 'about' : 'audio')} className="kinetic-glow relative flex h-9 w-9 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:text-ink">
+              <SettingsIcon className="kinetic-icon kinetic-settings h-5 w-5" />
               {update.status === 'available' && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-accent" aria-hidden="true" />}
             </button>
           ) : (
-            <Link to="/app/settings" aria-label="Pengaturan" className="flex h-9 w-9 items-center justify-center rounded-full transition-colors duration-200">
-              <SettingsIcon className="h-5 w-5 text-secondary transition-[color,transform] duration-300 hover:rotate-45 hover:text-ink" />
+            <Link to="/app/settings" aria-label="Pengaturan" className="kinetic-glow flex h-9 w-9 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:text-ink">
+              <SettingsIcon className="kinetic-icon kinetic-settings h-5 w-5" />
             </Link>
           )}
         </Tooltip>
@@ -223,7 +223,7 @@ export default function TopBar() {
               <div className="my-1 h-px bg-ink/[0.06]" aria-hidden="true" />
 
               <button type="button" onClick={() => { setProfileOpen(false); openProfileAccountModal('profile') }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium text-secondary transition-colors duration-200 hover:bg-ink/[0.07] hover:text-ink"><UserGearIcon className="h-4 w-4 shrink-0" />Profil &amp; Kelola Akun</button>
-              <button type="button" onClick={() => { setProfileOpen(false); void syncNow('manual') }} className="group/sync flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium text-secondary transition-colors duration-200 hover:bg-ink/[0.07] hover:text-ink"><SyncIcon className="h-4 w-4 shrink-0 transition-transform duration-200 group-hover/sync:rotate-12" />Sinkronkan Sekarang</button>
+              <button type="button" onClick={() => { setProfileOpen(false); void syncNow('manual') }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium text-secondary transition-colors duration-200 hover:bg-ink/[0.07] hover:text-ink"><SyncIcon className="kinetic-icon kinetic-sync h-4 w-4 shrink-0" />Sinkronkan Sekarang</button>
               <button type="button" onClick={() => { setProfileOpen(false); if (isDesktopApp) openSettingsModal('audio'); else navigate('/app/settings') }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium text-secondary transition-colors duration-200 hover:bg-ink/[0.07] hover:text-ink"><SettingsIcon className="h-4 w-4 shrink-0" />Pengaturan</button>
               {isDev && <button type="button" onClick={() => { setProfileOpen(false); openDeveloperPanel() }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium text-secondary transition-colors duration-200 hover:bg-ink/[0.07] hover:text-ink"><LockIcon className="h-4 w-4 shrink-0" />Developer Panel</button>}
 

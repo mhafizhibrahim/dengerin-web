@@ -188,7 +188,7 @@ export default function BackendStatusBanner() {
             onClick={() => setDismissed(true)}
             className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white/70 transition-colors duration-200 hover:bg-white/10 hover:text-white"
           >
-            <CloseIcon className="h-4 w-4" />
+            <CloseIcon className="kinetic-icon kinetic-close h-4 w-4" />
           </button>
         </motion.div>
       )}

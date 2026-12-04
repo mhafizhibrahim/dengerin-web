@@ -286,7 +286,7 @@ export default function LyricsOverlayPage() {
             </p>
           </div>
           <OverlayButton label="Lagu sebelumnya" onClick={() => sendCommand('previous')}>
-            <PrevIcon className="h-4 w-4" />
+            <PrevIcon className="kinetic-icon kinetic-skip-back h-4 w-4" />
           </OverlayButton>
           <OverlayButton
             label={state.isPlaying ? 'Jeda' : 'Putar'}
@@ -302,7 +302,7 @@ export default function LyricsOverlayPage() {
             )}
           </OverlayButton>
           <OverlayButton label="Lagu berikutnya" onClick={() => sendCommand('next')}>
-            <NextIcon className="h-4 w-4" />
+            <NextIcon className="kinetic-icon kinetic-skip-forward h-4 w-4" />
           </OverlayButton>
           <OverlayButton
             label={state.locked ? 'Buka kunci klik tembus' : 'Kunci klik tembus'}
@@ -311,7 +311,7 @@ export default function LyricsOverlayPage() {
             {state.locked ? <UnlockIcon className="h-4 w-4" /> : <LockIcon className="h-4 w-4" />}
           </OverlayButton>
           <OverlayButton label="Tutup lirik mengambang" onClick={() => sendCommand('close')}>
-            <CloseIcon className="h-4 w-4" />
+            <CloseIcon className="kinetic-icon kinetic-close h-4 w-4" />
           </OverlayButton>
         </div>
       </div>

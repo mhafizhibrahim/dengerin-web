@@ -208,7 +208,7 @@ export default function WrappedModal({ open, year, onClose }: { open: boolean; y
       <div className="absolute right-4 top-8 z-30 flex items-center gap-2 sm:right-8">
         <button type="button" aria-pressed={!muted} onClick={() => setMuted((m) => !m)} className="rounded-full bg-white/10 px-3 py-2 text-xs font-bold">{muted ? 'Suara Mati' : 'Suara'}</button>
         <button type="button" aria-pressed={paused} onClick={() => setPaused((p) => !p)} className="rounded-full bg-white/10 px-3 py-2 text-xs font-bold">{paused ? 'Lanjut' : 'Jeda'}</button>
-        <button type="button" onClick={onClose} aria-label="Tutup Wrapped" className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10"><CloseIcon className="h-5 w-5" /></button>
+        <button type="button" onClick={onClose} aria-label="Tutup Wrapped" className="flex h-10 w-10 items-center justify-center rounded-full bg-white/10"><CloseIcon className="kinetic-icon kinetic-close h-5 w-5" /></button>
       </div>
       <button type="button" aria-label="Slide sebelumnya" className="absolute inset-y-0 left-0 z-10 w-1/5 cursor-pointer" onClick={() => setSlide((s) => Math.max(0, s - 1))} />
       <button type="button" aria-label="Slide berikutnya" className="absolute inset-y-0 right-0 z-10 w-1/5 cursor-pointer" onClick={() => setSlide((s) => Math.min(total - 1, s + 1))} />

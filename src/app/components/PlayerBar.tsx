@@ -77,7 +77,7 @@ function PiPWindow({ onClose }: { onClose: () => void }) {
             onClick={onClose}
             className="flex h-6 w-6 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:bg-ink/10 hover:text-ink"
           >
-            <CloseIcon className="h-3 w-3" />
+            <CloseIcon className="kinetic-icon kinetic-close h-3 w-3" />
           </button>
         </Tooltip>
       </div>
@@ -407,11 +407,11 @@ export default function PlayerBar() {
                   className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors duration-200 hover:bg-ink/[0.08] ${
                     shuffle ? 'text-accent' : 'text-secondary hover:text-ink'
                   }`}
-                  whileHover={{ rotate: -12, scale: 1.06 }}
+                  whileHover={{ scale: 1.05 }}
                   whileTap={{ scale: 0.9 }}
                   transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
                 >
-                  <ShuffleIcon className="h-[17px] w-[17px]" />
+                  <ShuffleIcon className="kinetic-icon kinetic-shuffle h-[17px] w-[17px]" />
                 </motion.button>
               </Tooltip>
               {shuffle && <span className="absolute -bottom-0.5 h-1 w-1 rounded-full bg-accent" />}
@@ -424,7 +424,7 @@ export default function PlayerBar() {
                 className="flex h-8 w-8 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:text-ink"
                 {...controlTap}
               >
-                <PrevIcon className="h-[18px] w-[18px]" />
+                <PrevIcon className="kinetic-icon kinetic-skip-back h-[18px] w-[18px]" />
               </motion.button>
             </Tooltip>
             <Tooltip label={isPlaying ? 'Jeda' : 'Putar'} side="top">
@@ -456,7 +456,7 @@ export default function PlayerBar() {
                 className="flex h-8 w-8 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:text-ink"
                 {...controlTap}
               >
-                <NextIcon className="h-[18px] w-[18px]" />
+                <NextIcon className="kinetic-icon kinetic-skip-forward h-[18px] w-[18px]" />
               </motion.button>
             </Tooltip>
             <div className="relative flex h-8 w-8 items-center justify-center">
@@ -468,11 +468,11 @@ export default function PlayerBar() {
                   className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors duration-200 hover:bg-ink/[0.08] ${
                     repeat !== 'off' ? 'text-accent' : 'text-secondary hover:text-ink'
                   }`}
-                  whileHover={{ rotate: 12, scale: 1.06 }}
+                  whileHover={{ scale: 1.05 }}
                   whileTap={{ scale: 0.9 }}
                   transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
                 >
-                  {repeat === 'one' ? <RepeatOneIcon className="h-[17px] w-[17px]" /> : <RepeatIcon className="h-[17px] w-[17px]" />}
+                  {repeat === 'one' ? <RepeatOneIcon className="kinetic-icon kinetic-repeat h-[17px] w-[17px]" /> : <RepeatIcon className="kinetic-icon kinetic-repeat h-[17px] w-[17px]" />}
                 </motion.button>
               </Tooltip>
               {repeat !== 'off' && <span className="absolute -bottom-0.5 h-1 w-1 rounded-full bg-accent" />}
@@ -551,11 +551,17 @@ export default function PlayerBar() {
                 aria-haspopup="menu"
                 aria-expanded={menuOpen}
                 onClick={() => setMenuOpen((value) => !value)}
-                className={`group/menu flex h-8 w-8 items-center justify-center rounded-full transition-[background-color,color,box-shadow] duration-200 hover:bg-ink/[0.08] ${
+                className={`group/menu relative flex h-8 w-8 items-center justify-center rounded-full transition-[color,scale] duration-200 ${
                   menuOpen ? 'text-ink shadow-[0_0_0_1px_rgba(255,255,255,0.08)]' : 'hover:text-ink'
                 }`}
               >
-                <MoreIcon className="h-[18px] w-[18px] transition-transform duration-200 group-hover/menu:scale-110" />
+                <span
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-0 rounded-full bg-ink/[0.08] transition-[opacity,scale] duration-200 ${
+                    menuOpen ? 'scale-100 opacity-100' : 'scale-90 opacity-0 group-hover/menu:scale-100 group-hover/menu:opacity-100'
+                  }`}
+                />
+                <MoreIcon className="kinetic-icon kinetic-more relative h-[18px] w-[18px]" />
               </button>
             </Tooltip>
             {(timerActive || overlayOpen) && (

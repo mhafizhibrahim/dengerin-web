@@ -121,9 +121,9 @@ export default function DiscordModal<T extends string>({
                   type="button"
                   aria-label="Tutup"
                   onClick={onClose}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-elevated text-secondary transition-[background-color,color,transform] duration-200 hover:scale-105 hover:bg-hover hover:text-ink"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-elevated text-secondary transition-[background-color,color,scale] duration-200 hover:scale-105 hover:bg-hover hover:text-ink"
                 >
-                  <CloseIcon className="h-4 w-4" />
+                  <CloseIcon className="kinetic-icon kinetic-close h-4 w-4" />
                 </button>
               </header>
               <div className="soniv-scroll min-h-0 flex-1 overflow-y-auto">

@@ -297,7 +297,7 @@ function SongRows({ tracks }: { tracks: ApiTrack[] }) {
               </button>
             </div>
             <IconAction label={isLiked ? 'Hapus dari Disukai' : 'Tambah ke Disukai'} onClick={() => toggleLike(track)} active={isLiked}>
-              <HeartIcon className="h-4 w-4" filled={isLiked} />
+              <HeartIcon className="kinetic-icon kinetic-heart h-4 w-4" filled={isLiked} />
             </IconAction>
             <span className="w-10 text-right text-xs tabular-nums text-secondary">{formatTime(track.duration)}</span>
             <TrackMenu track={track} />
@@ -481,7 +481,7 @@ export default function SearchPage() {
                       aria-label={`Hapus ${item} dari riwayat`}
                       className="flex h-6 w-6 items-center justify-center rounded-full bg-ink/[0.06] transition-colors duration-200 hover:bg-ink/[0.12]"
                     >
-                      <CloseIcon className="h-3.5 w-3.5" />
+                      <CloseIcon className="kinetic-icon kinetic-close h-3.5 w-3.5" />
                     </button>
                   </div>
                 ))}

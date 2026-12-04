@@ -101,9 +101,9 @@ export const controlTap = {
   transition: SPRING_SNAPPY,
 }
 
-/** Tombol aksi utama: sedikit lebih tegas saat hover, tetap ringan saat ditekan. */
+/** Tombol aksi utama: mengembang halus saat hover, memantul ringan saat ditekan. */
 export const primaryControl = {
-  whileHover: { scale: 1.06 },
+  whileHover: { scale: 1.07 },
   whileTap: { scale: 0.95 },
   transition: { duration: DURATION_HOVER, ease: EASE_SOFT },
 }

@@ -65,7 +65,7 @@ function RoundControl({
       aria-label={label}
       aria-pressed={active}
       onClick={onClick}
-      className={`flex shrink-0 items-center justify-center rounded-full transition-[background-color,color,transform] duration-200 ease-soft hover:scale-105 ${
+      className={`flex shrink-0 items-center justify-center rounded-full transition-[background-color,color,scale] duration-200 ease-soft hover:scale-105 ${
         large ? 'h-14 w-14' : 'h-10 w-10'
       } ${
         active
@@ -270,10 +270,10 @@ function SongInfoPanel({ variant }: { variant: LyricsViewVariant }) {
         <PlayerProgress />
         <div className="flex w-full items-center justify-center gap-2.5">
           <RoundControl label={shuffle ? 'Matikan urutan acak' : 'Aktifkan urutan acak'} onClick={toggleShuffle} active={shuffle}>
-            <ShuffleIcon className="h-[18px] w-[18px]" />
+            <ShuffleIcon className="kinetic-icon kinetic-shuffle h-[18px] w-[18px]" />
           </RoundControl>
           <RoundControl label="Lagu sebelumnya" onClick={previous}>
-            <PrevIcon className="h-5 w-5" />
+            <PrevIcon className="kinetic-icon kinetic-skip-back h-5 w-5" />
           </RoundControl>
           <RoundControl label={isPlaying ? 'Jeda' : 'Putar'} onClick={togglePlay} large>
             {isLoading ? (
@@ -285,14 +285,14 @@ function SongInfoPanel({ variant }: { variant: LyricsViewVariant }) {
             )}
           </RoundControl>
           <RoundControl label="Lagu berikutnya" onClick={() => next()}>
-            <NextIcon className="h-5 w-5" />
+            <NextIcon className="kinetic-icon kinetic-skip-forward h-5 w-5" />
           </RoundControl>
           <RoundControl
             label={`Ulangi: ${repeat === 'off' ? 'mati' : repeat === 'all' ? 'semua' : 'satu lagu'}`}
             onClick={cycleRepeat}
             active={repeat !== 'off'}
           >
-            {repeat === 'one' ? <RepeatOneIcon className="h-[18px] w-[18px]" /> : <RepeatIcon className="h-[18px] w-[18px]" />}
+            {repeat === 'one' ? <RepeatOneIcon className="kinetic-icon kinetic-repeat h-[18px] w-[18px]" /> : <RepeatIcon className="kinetic-icon kinetic-repeat h-[18px] w-[18px]" />}
           </RoundControl>
         </div>
       </div>
@@ -369,7 +369,7 @@ function LyricsPanel({
                 onClick={onClose}
                 className="flex h-7 w-7 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:bg-ink/[0.08] hover:text-ink"
               >
-                <CloseIcon className="h-3.5 w-3.5" />
+                <CloseIcon className="kinetic-icon kinetic-close h-3.5 w-3.5" />
               </button>
             </>
           )}
@@ -484,7 +484,7 @@ export default function LyricsSplitView({ variant }: { variant: LyricsViewVarian
               </RoundControl>
             )}
             <RoundControl label="Tutup lirik" onClick={close}>
-              <CloseIcon className="h-4 w-4" />
+              <CloseIcon className="kinetic-icon kinetic-close h-4 w-4" />
             </RoundControl>
           </div>
         </header>

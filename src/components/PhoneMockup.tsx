@@ -144,7 +144,7 @@ export default function PhoneMockup({ onTabChange }: PhoneMockupProps) {
         aria-hidden="true"
         className="pointer-events-none absolute -left-10 top-20 z-20 hidden animate-float-soft lg:block xl:-left-16"
       >
-        <div className="pointer-events-auto flex items-center gap-2.5 rounded-2xl bg-[#222222]/90 px-3.5 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_18px_40px_rgba(0,0,0,0.65)] backdrop-blur-xl transition-[transform,opacity] duration-200 ease-soft hover:scale-[1.03]">
+        <div className="pointer-events-auto flex items-center gap-2.5 rounded-2xl bg-[#222222]/90 px-3.5 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_18px_40px_rgba(0,0,0,0.65)] backdrop-blur-xl transition-[transform,scale,opacity] duration-200 ease-soft hover:scale-[1.03]">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent/15">
             <span className="flex h-4 items-end gap-[3px]">
               {[0, 1, 2, 3].map((index) => (
@@ -172,7 +172,7 @@ export default function PhoneMockup({ onTabChange }: PhoneMockupProps) {
         className="pointer-events-none absolute -right-10 bottom-28 z-20 hidden animate-float-soft lg:block xl:-right-16"
         style={{ animationDelay: '-2.8s' }}
       >
-        <div className="pointer-events-auto flex items-center gap-2.5 rounded-2xl bg-[#222222]/90 px-3.5 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_18px_40px_rgba(0,0,0,0.65)] backdrop-blur-xl transition-[transform,opacity] duration-200 ease-soft hover:scale-[1.03]">
+        <div className="pointer-events-auto flex items-center gap-2.5 rounded-2xl bg-[#222222]/90 px-3.5 py-2.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.10),0_18px_40px_rgba(0,0,0,0.65)] backdrop-blur-xl transition-[transform,scale,opacity] duration-200 ease-soft hover:scale-[1.03]">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-accent/15">
             <NoteIcon className="h-4 w-4 text-accent" />
           </span>

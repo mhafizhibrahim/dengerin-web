@@ -252,7 +252,7 @@ export default function QuickSearchModal({ open, onClose }: { open: boolean; onC
             onClick={onClose}
             className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-ink/10 text-secondary transition-colors duration-200 hover:bg-ink/15 hover:text-ink"
           >
-            <CloseIcon className="h-4 w-4" />
+            <CloseIcon className="kinetic-icon kinetic-close h-4 w-4" />
           </button>
         </div>
 

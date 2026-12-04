@@ -378,7 +378,7 @@ function ConnectView() {
                 onClick={() => setModal(null)}
                 className="flex h-7 w-7 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:bg-ink/10 hover:text-ink"
               >
-                <CloseIcon className="h-3.5 w-3.5" />
+                <CloseIcon className="kinetic-icon kinetic-close h-3.5 w-3.5" />
               </button>
             </div>
             <p className="mt-3 text-xs leading-relaxed text-secondary">
@@ -912,7 +912,7 @@ export default function RightPanel({ overlay = false, width = 300 }: { overlay?:
               className="flex h-8 w-8 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:bg-white/[0.08] hover:text-ink"
               {...controlTap}
             >
-              <MoreIcon className="h-4 w-4" />
+              <MoreIcon className="kinetic-icon kinetic-more h-4 w-4" />
             </motion.button>
             <motion.button
               type="button"
@@ -921,7 +921,7 @@ export default function RightPanel({ overlay = false, width = 300 }: { overlay?:
               className="flex h-8 w-8 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:bg-white/[0.08] hover:text-ink"
               {...controlTap}
             >
-              <CloseIcon className="h-4 w-4" />
+              <CloseIcon className="kinetic-icon kinetic-close h-4 w-4" />
             </motion.button>
             <PortalMenu
               open={moreOpen}

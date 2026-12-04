@@ -386,7 +386,7 @@ export default function SettingsModal({ open, onClose, initialTab = 'audio', onO
                 </div>
                 <div className="mt-4 flex flex-wrap gap-2">
                   <button type="button" onClick={() => void syncNow('manual')} className="inline-flex items-center gap-2 rounded-full bg-ink px-4 py-2.5 text-xs font-bold text-canvas transition-transform duration-200 hover:scale-[1.02]">
-                    <SyncIcon className="h-4 w-4" /> Sinkronkan Sekarang
+                    <SyncIcon className="kinetic-icon kinetic-sync h-4 w-4" /> Sinkronkan Sekarang
                   </button>
                   <button type="button" onClick={() => { void auth.signOut(); useActivityStore.getState().clearForSignOut() }} className="rounded-full bg-elevated px-4 py-2.5 text-xs font-bold text-secondary hover:bg-hover hover:text-ink">Keluar Akun</button>
                 </div>
@@ -452,7 +452,7 @@ export default function SettingsModal({ open, onClose, initialTab = 'audio', onO
               }}
               className="mt-4 inline-flex items-center gap-2 rounded-full bg-elevated px-4 py-2.5 text-xs font-bold text-secondary transition-colors duration-200 hover:bg-hover hover:text-ink"
             >
-              <DownloadIcon className="h-4 w-4" />
+              <DownloadIcon className="kinetic-icon kinetic-download h-4 w-4" />
               Buka halaman rilis
             </button>
             {releaseError && (
@@ -523,7 +523,7 @@ export default function SettingsModal({ open, onClose, initialTab = 'audio', onO
                 onClick={exportBackup}
                 className="inline-flex items-center gap-2 rounded-full bg-ink px-4 py-2.5 text-xs font-bold text-canvas transition-transform duration-200 hover:scale-[1.02]"
               >
-                <DownloadIcon className="h-4 w-4" />
+                <DownloadIcon className="kinetic-icon kinetic-download h-4 w-4" />
                 Ekspor backup
               </button>
               <button

@@ -360,7 +360,7 @@ function TrackRow({
 
       <div className="flex items-center justify-center gap-0.5">
         <IconAction label={isLiked ? 'Hapus dari Disukai' : 'Tambah ke Disukai'} onClick={() => toggleLike(track)} active={isLiked}>
-          <HeartIcon className="h-4 w-4" filled={isLiked} />
+          <HeartIcon className="kinetic-icon kinetic-heart h-4 w-4" filled={isLiked} />
         </IconAction>
         {removable && onRemove && (
           <IconAction label="Hapus dari daftar" onClick={() => onRemove(track)}>
@@ -475,7 +475,7 @@ export function SectionRow({ title, subtitle, tracks, onSeeAll }: SectionRowProp
             >
               <div className="relative aspect-square w-full overflow-hidden rounded-lg">
                 <Cover src={track.coverUrl || track.thumbnail} videoId={track.videoId} alt="" className="h-full w-full rounded-lg transition-transform duration-300 ease-soft group-hover:scale-[1.04]" logoClassName="h-10 w-10" />
-                <span className="absolute bottom-2 right-2 translate-y-2 opacity-0 transition-[opacity,transform] duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100">
+                <span className="absolute bottom-2 right-2 translate-y-2 opacity-0 transition-[opacity,translate] duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100">
                   <PlayCircle
                     size="md"
                     label={`Putar ${track.title}`}
@@ -539,7 +539,7 @@ export function PlaylistCardRow({ playlists, title, subtitle }: PlaylistCardRowP
                     logoClassName="h-10 w-10"
                   />
                 </Link>
-                <span className="absolute bottom-2 right-2 translate-y-2 opacity-0 transition-[opacity,transform] duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100">
+                <span className="absolute bottom-2 right-2 translate-y-2 opacity-0 transition-[opacity,translate] duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100">
                   <PlayCircle
                     size="md"
                     label={`Putar ${playlist.name}`}
@@ -597,7 +597,7 @@ export function QuickGrid({ tracks, title }: QuickGridProps) {
                   <span className="mt-0.5 block truncate text-xs text-secondary">{track.artist}</span>
                 </span>
               </Link>
-              <span className="absolute right-3 top-1/2 -translate-y-1/2 scale-95 opacity-0 transition-[opacity,transform] duration-200 group-hover:scale-100 group-hover:opacity-100 group-focus-within:scale-100 group-focus-within:opacity-100">
+              <span className="absolute right-3 top-1/2 -translate-y-1/2 scale-95 opacity-0 transition-[opacity,translate,scale] duration-200 group-hover:scale-100 group-hover:opacity-100 group-focus-within:scale-100 group-focus-within:opacity-100">
                 <PlayCircle
                   size="md"
                   label={`Putar ${track.title}`}

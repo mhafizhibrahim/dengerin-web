@@ -82,7 +82,7 @@ export default function AuthModal({ open, onClose }: { open: boolean; onClose: (
               <h2 className="text-xl font-extrabold tracking-[-0.03em] text-ink">Gabungkan Aktivitas PC &amp; HP</h2>
             </div>
           </div>
-          <button type="button" onClick={close} aria-label="Tutup" className="flex h-8 w-8 items-center justify-center rounded-full text-secondary hover:bg-ink/10 hover:text-ink"><CloseIcon className="h-4 w-4" /></button>
+          <button type="button" onClick={close} aria-label="Tutup" className="flex h-8 w-8 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:bg-ink/10 hover:text-ink"><CloseIcon className="kinetic-icon kinetic-close h-4 w-4" /></button>
         </div>
 
         <p className="mt-3 text-sm leading-relaxed text-secondary">Masuk opsional dengan Google. Tanpa akun, soniv tetap berjalan penuh di mode lokal/tamu dan seluruh aktivitas tersimpan di perangkat ini.</p>

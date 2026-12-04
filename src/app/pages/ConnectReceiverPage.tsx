@@ -342,7 +342,7 @@ export default function ConnectReceiverPage() {
                       onClick={() => command('prev')}
                       className="flex h-11 w-11 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:bg-white/10 hover:text-ink"
                     >
-                      <PrevIcon className="h-5 w-5" />
+                      <PrevIcon className="kinetic-icon kinetic-skip-back h-5 w-5" />
                     </button>
                     <button
                       type="button"
@@ -358,7 +358,7 @@ export default function ConnectReceiverPage() {
                       onClick={() => command('next')}
                       className="flex h-11 w-11 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:bg-white/10 hover:text-ink"
                     >
-                      <NextIcon className="h-5 w-5" />
+                      <NextIcon className="kinetic-icon kinetic-skip-forward h-5 w-5" />
                     </button>
                   </div>
 

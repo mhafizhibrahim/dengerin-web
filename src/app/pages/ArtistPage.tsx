@@ -177,7 +177,7 @@ export default function ArtistPage() {
                     >
                       <div className="relative aspect-square w-full overflow-hidden rounded-lg">
                         <Cover src={card.thumbnail} videoId={card.videoId} alt="" className="h-full w-full rounded-lg transition-transform duration-300 ease-soft group-hover:scale-[1.04]" logoClassName="h-10 w-10" />
-                        <span className="absolute bottom-2 right-2 translate-y-2 opacity-0 transition-[opacity,transform] duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100">
+                        <span className="absolute bottom-2 right-2 translate-y-2 opacity-0 transition-[opacity,translate] duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100">
                           <PlayCircle
                             size="md"
                             label={`Putar ${card.title}`}

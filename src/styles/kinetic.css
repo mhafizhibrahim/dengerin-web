@@ -1,0 +1,170 @@
+/*
+ * Gerak ikon: hanya transform dan opacity, satu siklus per hover.
+ * transform-box menjaga pusat putar tetap di tengah ikon SVG.
+ */
+.kinetic-icon {
+  transform-box: view-box;
+  transform-origin: center;
+  transform: translate3d(0, 0, 0);
+  transition:
+    transform var(--kinetic-duration, 460ms) var(--ease-soft),
+    color 220ms var(--ease-soft),
+    opacity 220ms var(--ease-soft);
+}
+
+.kinetic-settings {
+  --kinetic-rotate: 180deg;
+  --kinetic-scale: 1.07;
+  --kinetic-duration: 480ms;
+}
+
+.kinetic-gear {
+  --kinetic-rotate: 360deg;
+  --kinetic-scale: 1.08;
+  --kinetic-duration: 540ms;
+}
+
+.kinetic-sync {
+  --kinetic-rotate: 360deg;
+  --kinetic-scale: 1.05;
+  --kinetic-duration: 560ms;
+}
+
+.kinetic-repeat {
+  --kinetic-rotate: 360deg;
+  --kinetic-scale: 1.05;
+  --kinetic-duration: 560ms;
+}
+
+.kinetic-close {
+  --kinetic-rotate: 90deg;
+  --kinetic-scale: 1.04;
+  --kinetic-duration: 380ms;
+}
+
+.kinetic-skip-back {
+  --kinetic-x: -2.5px;
+  --kinetic-duration: 260ms;
+}
+
+.kinetic-skip-forward {
+  --kinetic-x: 2.5px;
+  --kinetic-duration: 260ms;
+}
+
+.kinetic-play,
+.kinetic-pause {
+  --kinetic-scale: 1.07;
+  --kinetic-duration: 220ms;
+}
+
+.kinetic-heart {
+  --kinetic-scale: 1.06;
+  --kinetic-duration: 260ms;
+}
+
+.kinetic-shuffle {
+  --kinetic-scale: 1.06;
+  --kinetic-duration: 260ms;
+}
+
+.kinetic-more {
+  --kinetic-scale: 1.08;
+  --kinetic-duration: 220ms;
+}
+
+/* Pendaran pil tipis: hanya opacity dan transform yang bergerak. */
+.kinetic-glow {
+  position: relative;
+  isolation: isolate;
+}
+
+.kinetic-glow::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  z-index: -1;
+  clip-path: circle(50%);
+  background: radial-gradient(circle at 50% 50%, rgba(37, 241, 107, 0.16), rgba(37, 241, 107, 0) 70%);
+  opacity: 0;
+  transform: scale(0.9);
+  transition:
+    opacity 260ms var(--ease-soft),
+    transform 260ms var(--ease-soft);
+  pointer-events: none;
+}
+
+@keyframes kinetic-download-bob {
+  0%,
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+  45% {
+    transform: translate3d(0, 2.5px, 0);
+  }
+  72% {
+    transform: translate3d(0, 1px, 0);
+  }
+}
+
+@keyframes kinetic-heart-pop {
+  0% {
+    transform: scale(1);
+  }
+  42% {
+    transform: scale(1.18);
+  }
+  100% {
+    transform: scale(1.06);
+  }
+}
+
+@keyframes kinetic-shuffle-swing {
+  0% {
+    transform: rotate(0deg) scale(1.02);
+  }
+  28% {
+    transform: rotate(-7deg) scale(1.07);
+  }
+  58% {
+    transform: rotate(6deg) scale(1.06);
+  }
+  100% {
+    transform: rotate(0deg) scale(1.06);
+  }
+}
+
+@media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+  :is(button, a):is(:hover, :focus-visible) .kinetic-icon {
+    transform:
+      translate3d(var(--kinetic-x, 0px), var(--kinetic-y, 0px), 0)
+      rotate(var(--kinetic-rotate, 0deg))
+      scale(var(--kinetic-scale, 1));
+    will-change: transform;
+  }
+
+  :is(button, a):hover .kinetic-download {
+    animation: kinetic-download-bob 480ms var(--ease-soft) 1;
+  }
+
+  :is(button, a):is(:hover, :focus-visible) .kinetic-heart {
+    animation: kinetic-heart-pop 440ms var(--ease-soft) 1;
+  }
+
+  :is(button, a):is(:hover, :focus-visible) .kinetic-shuffle {
+    animation: kinetic-shuffle-swing 520ms var(--ease-soft) 1;
+  }
+
+  .kinetic-glow:is(:hover, :focus-visible)::after {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kinetic-icon,
+  .kinetic-glow::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

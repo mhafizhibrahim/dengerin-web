@@ -73,7 +73,7 @@ export default function StatsModal({ open, onClose }: { open: boolean; onClose: 
             onClick={onClose}
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:bg-ink/10 hover:text-ink"
           >
-            <CloseIcon className="h-4 w-4" />
+            <CloseIcon className="kinetic-icon kinetic-close h-4 w-4" />
           </button>
         </header>
 
