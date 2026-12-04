@@ -42,11 +42,12 @@ export default function StatsPage() {
   const forceWrapped = useDevStore((s) => s.forceWrappedBanner)
   const nowOverrideIso = useDevStore((s) => s.nowOverrideIso)
   const auth = useAuthStore()
+  const isDeveloper = auth.profile?.role === 'developer' && auth.status === 'authenticated'
   const [period, setPeriod] = useState<ActivityPeriod>('30d')
   const [device, setDevice] = useState<DeviceFilter>('all')
   const now = useMemo(() => getAppNow(), [nowOverrideIso])
   const wrappedYear = getWrappedYear(now)
-  const wrappedActive = isWrappedSeason(now) || forceWrapped
+  const wrappedActive = isDeveloper && (isWrappedSeason(now) || forceWrapped)
 
   const { report, filtered, stats } = useMemo(() => {
     const reportValue = getWrappedReport(events, wrappedYear, device, now)
@@ -122,13 +123,13 @@ export default function StatsPage() {
       </div>
 
       {wrappedActive && (
-        <motion.button type="button" onClick={() => openWrappedModal(wrappedYear)} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="mt-6 flex w-full items-center justify-between rounded-3xl bg-gradient-to-r from-[#1B5E20] via-[#2E7D32] to-[#A7FF83] p-5 text-left text-black">
+        <motion.button type="button" onClick={() => openWrappedModal(wrappedYear)} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="mt-6 flex w-full items-center justify-between rounded-3xl bg-gradient-to-br from-[#0B2418] via-[#143D29] to-[#1F5A3A] p-5 text-left shadow-[0_20px_50px_rgba(0,0,0,0.35)]">
           <div>
-            <p className="text-[11px] font-extrabold uppercase tracking-[0.18em]">soniv Wrapped {wrappedYear}</p>
-            <h2 className="mt-1 text-2xl font-extrabold tracking-[-0.03em]">Cerita musik tahun kamu sudah siap</h2>
-            <p className="mt-1 text-sm opacity-80">{report.totalMinutes} menit • {report.totalPlays} putaran • {report.uniqueArtists} artis</p>
+            <p className="text-[11px] font-extrabold uppercase tracking-[0.18em] text-accent">soniv Wrapped {wrappedYear}</p>
+            <h2 className="mt-1 text-2xl font-extrabold tracking-[-0.03em] text-ink">Cerita musik tahun kamu sudah siap</h2>
+            <p className="mt-1 text-sm text-secondary">{report.totalMinutes} menit • {report.totalPlays} putaran • {report.uniqueArtists} artis</p>
           </div>
-          <span className="rounded-full bg-black/10 px-4 py-2 text-sm font-bold">Tonton Sekarang</span>
+          <span className="rounded-full bg-accent px-4 py-2 text-sm font-bold text-canvas">Tonton Sekarang</span>
         </motion.button>
       )}
 

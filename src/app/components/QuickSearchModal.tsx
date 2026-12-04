@@ -128,7 +128,7 @@ export default function QuickSearchModal({ open, onClose }: { open: boolean; onC
       {
         key: 'action:stats',
         title: 'Buka Statistik Mendengarkan',
-        subtitle: 'Aktivitas, tren, dan Wrapped',
+        subtitle: 'Aktivitas dan tren mendengarkan',
         icon: <ChartIcon className="h-4 w-4" />,
         run: closeAnd(() => navigate('/app/stats')),
       },

@@ -1,12 +1,13 @@
-﻿import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import SonivLogo from '../../components/SonivLogo'
 import { useDesktopUpdate } from '../hooks/useDesktopUpdate'
 import { isDesktopApp } from '../lib/api'
-import { openBackendLog, quitApp } from '../lib/desktop'
+import { quitApp } from '../lib/desktop'
 import { setLyricsOverlayClickthrough, useLyricsOverlaySettings } from '../lib/lyricsOverlay'
-import { openAuthModal, openDeveloperPanel, openDownloadApkModal, openQuickSearch, openSettingsModal } from '../lib/modalEvents'
+import { openAuthModal, openDeveloperPanel, openDownloadApkModal, openProfileAccountModal, openQuickSearch, openSettingsModal } from '../lib/modalEvents'
 import { spotifyPlaylistLink } from '../lib/spotify'
+import { syncStatusLabel } from '../lib/format'
 import { useAuthStore } from '../store/authStore'
 import { useActivityStore } from '../store/activityStore'
 import { usePlayerStore } from '../store/playerStore'
@@ -18,12 +19,13 @@ import {
   ConnectDeviceIcon,
   DownloadCircleIcon,
   HomeIcon,
-  InfoIcon,
   LockIcon,
+  LogOutIcon,
+  PowerIcon,
   SearchIcon,
   SettingsIcon,
   SyncIcon,
-  UserCircleIcon,
+  UserGearIcon,
 } from './AppIcons'
 import Tooltip from './Tooltip'
 
@@ -34,6 +36,7 @@ export default function TopBar() {
   const [query, setQuery] = useState(queryParam)
   const spotifyLink = spotifyPlaylistLink(query)
   const [profileOpen, setProfileOpen] = useState(false)
+  const [confirmSignOut, setConfirmSignOut] = useState(false)
   const profileRef = useRef<HTMLDivElement>(null)
   const update = useDesktopUpdate()
   const panelOpen = usePlayerStore((state) => state.panelOpen)
@@ -46,6 +49,7 @@ export default function TopBar() {
   const connectActive = panelOpen && panelMode === 'connect'
   const lyricsOverlayClickthrough = isDesktopApp && overlaySettings.locked
   const initial = (auth.profile?.displayName || auth.email || window.localStorage.getItem('dengerin-profile-name') || 'S').trim().charAt(0).toUpperCase() || 'S'
+  const isDev = auth.profile?.role === 'developer' && auth.status === 'authenticated'
 
   useEffect(() => setQuery(queryParam), [queryParam])
 
@@ -62,7 +66,7 @@ export default function TopBar() {
 
   useEffect(() => {
     const onPointerDown = (event: PointerEvent) => {
-      if (!profileRef.current?.contains(event.target as Node)) setProfileOpen(false)
+      if (!profileRef.current?.contains(event.target as Node)) { setProfileOpen(false); setConfirmSignOut(false) }
     }
     window.addEventListener('pointerdown', onPointerDown)
     return () => window.removeEventListener('pointerdown', onPointerDown)
@@ -185,39 +189,56 @@ export default function TopBar() {
         </Tooltip>
 
         <div className="relative" ref={profileRef}>
-          <button type="button" aria-label="Profil" aria-expanded={profileOpen} onClick={() => setProfileOpen((value) => !value)} className="flex h-9 w-9 items-center justify-center rounded-full bg-elevated p-1 transition-transform duration-200 hover:scale-105">
-            <span className="flex h-full w-full items-center justify-center rounded-full bg-gradient-to-br from-accent to-[#1E7F8C] text-[12px] font-extrabold text-black">{initial}</span>
+          <button type="button" aria-label="Profil" aria-expanded={profileOpen} onClick={() => { setProfileOpen((value) => !value); setConfirmSignOut(false) }} className="flex h-9 w-9 items-center justify-center rounded-full bg-elevated p-1 transition-transform duration-200 hover:scale-105">
+            <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-accent to-[#1E7F8C] text-[12px] font-extrabold text-black">
+              {auth.profile?.avatarUrl ? <img src={auth.profile.avatarUrl} alt="" className="h-full w-full object-cover" /> : initial}
+            </span>
           </button>
           {profileOpen && (
-            <div data-overlay="true" className="animate-pop-in absolute right-0 top-11 z-40 w-60 rounded-xl bg-elevated p-2 shadow-[0_18px_50px_rgba(0,0,0,0.6)]">
-              <p className="px-3 py-2 text-[11px] font-bold uppercase tracking-[0.16em] text-muted">Akun</p>
+            <div data-overlay="true" className="animate-pop-in absolute right-0 top-11 z-40 w-[280px] rounded-2xl bg-elevated p-2 shadow-[0_18px_50px_rgba(0,0,0,0.65)]">
+              <button type="button" onClick={() => { setProfileOpen(false); openProfileAccountModal('profile') }} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors duration-200 hover:bg-ink/[0.06]">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-accent to-[#1E7F8C] text-sm font-extrabold text-black">
+                  {auth.profile?.avatarUrl ? <img src={auth.profile.avatarUrl} alt="" className="h-full w-full object-cover" /> : initial}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="flex items-center gap-2">
+                    <span className="truncate text-sm font-bold text-ink">{auth.profile?.displayName || auth.email || 'Pengguna soniv'}</span>
+                    {isDev && <span className="shrink-0 rounded-full bg-accent/15 px-2 py-0.5 text-[9px] font-extrabold uppercase tracking-[0.12em] text-accent">DEV</span>}
+                  </span>
+                  <span className="mt-0.5 block truncate text-[11px] text-secondary">{auth.email || 'Mode lokal'}</span>
+                  <span className="mt-1 flex items-center gap-1.5 text-[10px] text-muted">
+                    <span className={`h-1.5 w-1.5 rounded-full ${auth.syncStatus === 'success' ? 'bg-accent' : auth.syncStatus === 'syncing' ? 'bg-accent/60' : auth.syncStatus === 'error' ? 'bg-[#F87171]' : 'bg-muted'}`} aria-hidden="true" />
+                    {syncStatusLabel(auth.syncStatus, auth.lastSyncedAt)}
+                  </span>
+                </span>
+              </button>
+
+              <div className="my-1 h-px bg-ink/[0.06]" aria-hidden="true" />
+
+              <button type="button" onClick={() => { setProfileOpen(false); openProfileAccountModal('profile') }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium text-secondary transition-colors duration-200 hover:bg-ink/[0.07] hover:text-ink"><UserGearIcon className="h-4 w-4 shrink-0" />Profil &amp; Kelola Akun</button>
+              <button type="button" onClick={() => { setProfileOpen(false); void syncNow('manual') }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium text-secondary transition-colors duration-200 hover:bg-ink/[0.07] hover:text-ink"><SyncIcon className="h-4 w-4 shrink-0" />Sinkronkan Sekarang</button>
+              <button type="button" onClick={() => { setProfileOpen(false); if (isDesktopApp) openSettingsModal('audio'); else navigate('/app/settings') }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium text-secondary transition-colors duration-200 hover:bg-ink/[0.07] hover:text-ink"><SettingsIcon className="h-4 w-4 shrink-0" />Pengaturan</button>
+              {isDev && <button type="button" onClick={() => { setProfileOpen(false); openDeveloperPanel() }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium text-secondary transition-colors duration-200 hover:bg-ink/[0.07] hover:text-ink"><LockIcon className="h-4 w-4 shrink-0" />Developer Panel</button>}
+
+              <div className="my-1 h-px bg-ink/[0.06]" aria-hidden="true" />
+
               {auth.status === 'authenticated' ? (
-                <>
-                  <div className="px-3 py-2">
-                    <p className="truncate text-sm font-bold text-ink">{auth.profile?.displayName || auth.email}</p>
-                    <p className="truncate text-[11px] text-secondary">{auth.email}</p>
-                    <p className="mt-1 text-[10px] text-muted">Sinkron: {auth.syncStatus}{auth.lastSyncedAt ? ` • ${new Date(auth.lastSyncedAt).toLocaleTimeString()}` : ''}</p>
-                    {auth.profile?.role === 'developer' && <span className="mt-2 inline-flex rounded-full bg-accent/15 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-[0.12em] text-accent">DEV</span>}
+                confirmSignOut ? (
+                  <div className="rounded-xl bg-ink/[0.04] px-3 py-2.5">
+                    <p className="text-[12px] font-semibold text-ink">Keluar dari akun ini?</p>
+                    <div className="mt-2 flex gap-2">
+                      <button type="button" onClick={() => { setProfileOpen(false); setConfirmSignOut(false); void auth.signOut(); useActivityStore.getState().clearForSignOut() }} className="rounded-full bg-[#F87171]/15 px-3 py-1.5 text-[11px] font-bold text-[#FCA5A5] hover:bg-[#F87171]/25">Keluar</button>
+                      <button type="button" onClick={() => setConfirmSignOut(false)} className="rounded-full bg-ink/[0.08] px-3 py-1.5 text-[11px] font-bold text-secondary hover:text-ink">Batal</button>
+                    </div>
                   </div>
-                  <button type="button" onClick={() => { setProfileOpen(false); void syncNow('manual') }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-secondary transition-colors duration-200 hover:bg-ink/[0.07] hover:text-ink"><SyncIcon className="h-4 w-4 shrink-0" />Sinkronkan Sekarang</button>
-                  {auth.profile?.role === 'developer' && <button type="button" onClick={() => { setProfileOpen(false); openDeveloperPanel() }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-secondary transition-colors duration-200 hover:bg-ink/[0.07] hover:text-ink"><InfoIcon className="h-4 w-4 shrink-0" />Developer Panel</button>}
-                  <button type="button" onClick={() => { setProfileOpen(false); void auth.signOut(); useActivityStore.getState().clearForSignOut() }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-secondary transition-colors duration-200 hover:bg-ink/[0.07] hover:text-ink"><UserCircleIcon className="h-4 w-4 shrink-0" />Keluar Akun</button>
-                </>
+                ) : (
+                  <button type="button" onClick={() => setConfirmSignOut(true)} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium text-secondary transition-colors duration-200 hover:bg-[#F87171]/10 hover:text-[#FCA5A5]"><LogOutIcon className="h-4 w-4 shrink-0" />Keluar Akun</button>
+                )
               ) : (
-                <button type="button" onClick={() => { setProfileOpen(false); openAuthModal() }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-secondary transition-colors duration-200 hover:bg-ink/[0.07] hover:text-ink"><UserCircleIcon className="h-4 w-4 shrink-0" />Masuk / Gabungkan Aktivitas PC &amp; HP</button>
+                <button type="button" onClick={() => { setProfileOpen(false); openAuthModal() }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium text-secondary transition-colors duration-200 hover:bg-ink/[0.07] hover:text-ink"><UserGearIcon className="h-4 w-4 shrink-0" />Masuk / Gabungkan Aktivitas</button>
               )}
-              {isDesktopApp ? (
-                <>
-                  <button type="button" onClick={() => { setProfileOpen(false); openSettingsModal('account') }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-secondary transition-colors duration-200 hover:bg-ink/[0.07] hover:text-ink"><SettingsIcon className="h-4 w-4 shrink-0" />Akun &amp; Sinkronisasi</button>
-                  <button type="button" onClick={() => { setProfileOpen(false); openSettingsModal('about') }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-secondary transition-colors duration-200 hover:bg-ink/[0.07] hover:text-ink"><InfoIcon className="h-4 w-4 shrink-0" />Pembaruan &amp; Tentang {update.status === 'available' && <span className="ml-auto h-1.5 w-1.5 rounded-full bg-accent" aria-hidden="true" />}</button>
-                  <button type="button" onClick={() => { setProfileOpen(false); void openBackendLog() }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-secondary transition-colors duration-200 hover:bg-ink/[0.07] hover:text-ink"><InfoIcon className="h-4 w-4 shrink-0" />Buka Log Backend</button>
-                  <button type="button" onClick={() => { setProfileOpen(false); void quitApp() }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-sm font-medium text-secondary transition-colors duration-200 hover:bg-ink/[0.07] hover:text-ink"><CloseIcon className="h-4 w-4 shrink-0" />Keluar soniv</button>
-                </>
-              ) : (
-                <>
-                  <Link to="/app/settings" onClick={() => setProfileOpen(false)} className="block rounded-lg px-3 py-2 text-sm font-medium text-secondary hover:bg-ink/[0.07] hover:text-ink">Pengaturan</Link>
-                  <Link to="/" onClick={() => setProfileOpen(false)} className="block rounded-lg px-3 py-2 text-sm font-medium text-secondary hover:bg-ink/[0.07] hover:text-ink">Kembali ke Beranda Web</Link>
-                </>
+              {isDesktopApp && (
+                <button type="button" onClick={() => { setProfileOpen(false); void quitApp() }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium text-secondary transition-colors duration-200 hover:bg-[#F87171]/10 hover:text-[#FCA5A5]"><PowerIcon className="h-4 w-4 shrink-0" />Keluar soniv</button>
               )}
             </div>
           )}

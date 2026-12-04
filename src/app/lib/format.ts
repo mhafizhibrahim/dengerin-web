@@ -67,3 +67,18 @@ export function lyricTintFor(seed: string): string {
   const hue = 48 + (hashSeed(seed) % 38)
   return `hsl(${hue} 42% 17%)`
 }
+
+
+export function syncStatusLabel(status: string, at?: string | number | Date | null): string {
+  if (status === 'success') {
+    if (!at) return 'Tersinkron'
+    const d = new Date(at)
+    if (!Number.isFinite(d.getTime())) return 'Tersinkron'
+    return `Tersinkron • ${d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+  }
+  if (status === 'syncing') return 'Menyinkronkan...'
+  if (status === 'error') return 'Gagal sinkron'
+  if (status === 'offline') return 'Offline'
+  if (status === 'auth-missing') return 'Firebase belum aktif'
+  return 'Siap'
+}

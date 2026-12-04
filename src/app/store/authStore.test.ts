@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { setDoc } from 'firebase/firestore'
 
 const hoisted = vi.hoisted(() => ({
   authCallbacks: [] as Array<(user: unknown) => void>,
@@ -24,6 +25,10 @@ vi.mock('firebase/auth', () => ({
 }))
 
 vi.mock('firebase/firestore', () => ({
+  Timestamp: class {
+    constructor(readonly seconds: number) {}
+    toDate() { return new Date(this.seconds * 1000) }
+  },
   doc: vi.fn(() => ({})),
   getDoc: vi.fn(() => new Promise((resolve) => {
     hoisted.profileResolvers.push(resolve)
@@ -123,5 +128,50 @@ describe('authStore applyUser race guard', () => {
     expect(store.getState().status).toBe('guest')
     expect(store.getState().userId).toBeNull()
     expect(store.getState().profile).toBeNull()
+  })
+})
+
+describe('authStore updateProfile', () => {
+  beforeEach(() => {
+    hoisted.authCallbacks.length = 0
+    hoisted.profileResolvers.length = 0
+    hoisted.fakeAuth.currentUser = null
+    vi.mocked(setDoc).mockClear()
+  })
+
+  it('hanya menulis field profil web dan memakai merge', async () => {
+    const store = await loadStore()
+    await store.getState().initialize()
+    const callback = hoisted.authCallbacks[0]
+
+    callback(user('D', 'Akun D'))
+    hoisted.profileResolvers[0](snapshot('Profil D'))
+    await flush()
+
+    const result = await store.getState().updateProfile({
+      displayName: '  Nama Baru  ',
+      bio: 'Suka musik malam',
+      bannerColor: 'linear-gradient(135deg, #2A1748 0%, #7C4DFF 100%)',
+    })
+
+    expect(result.error).toBeUndefined()
+    const lastCall = vi.mocked(setDoc).mock.calls.at(-1)
+    expect(lastCall).toBeDefined()
+    const [, payload, options] = lastCall!
+    expect(payload).toEqual({
+      displayName: 'Nama Baru',
+      bio: 'Suka musik malam',
+      bannerColor: 'linear-gradient(135deg, #2A1748 0%, #7C4DFF 100%)',
+      updatedAt: 'timestamp',
+    })
+    expect(payload).not.toHaveProperty('role')
+    expect(payload).not.toHaveProperty('totalXp')
+    expect(payload).not.toHaveProperty('level')
+    expect(payload).not.toHaveProperty('photoUrl')
+    expect(payload).not.toHaveProperty('devBadge')
+    expect(payload).not.toHaveProperty('spotifyDisplayName')
+    expect(options).toEqual({ merge: true })
+    expect(store.getState().profile?.displayName).toBe('Nama Baru')
+    expect(store.getState().profile?.bio).toBe('Suka musik malam')
   })
 })

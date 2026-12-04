@@ -1,4 +1,5 @@
 export type SettingsModalTab = 'audio' | 'equalizer' | 'timer' | 'appearance' | 'lyrics' | 'collection' | 'account' | 'about'
+export type ProfileAccountTab = 'profile' | 'account' | 'settings' | 'about' | 'developer'
 
 const OPEN_DOWNLOAD_EVENT = 'soniv:open-download-apk-modal'
 const OPEN_SETTINGS_EVENT = 'soniv:open-settings-modal'
@@ -8,6 +9,7 @@ const OPEN_STATS_EVENT = 'soniv:open-stats'
 const OPEN_AUTH_EVENT = 'soniv:open-auth-modal'
 const OPEN_DEV_PANEL_EVENT = 'soniv:open-dev-panel'
 const OPEN_WRAPPED_EVENT = 'soniv:open-wrapped-modal'
+const OPEN_PROFILE_ACCOUNT_EVENT = 'soniv:open-profile-account-modal'
 
 export function openDownloadApkModal(): void {
   window.dispatchEvent(new Event(OPEN_DOWNLOAD_EVENT))
@@ -39,6 +41,10 @@ export function openDeveloperPanel(): void {
 
 export function openWrappedModal(year?: number): void {
   window.dispatchEvent(new CustomEvent<number | undefined>(OPEN_WRAPPED_EVENT, { detail: year }))
+}
+
+export function openProfileAccountModal(tab: ProfileAccountTab = 'profile'): void {
+  window.dispatchEvent(new CustomEvent<ProfileAccountTab>(OPEN_PROFILE_ACCOUNT_EVENT, { detail: tab }))
 }
 
 function onEvent(name: string, handler: () => void): () => void {
@@ -84,4 +90,12 @@ export function onOpenSettingsModal(handler: (tab: SettingsModalTab) => void): (
   }
   window.addEventListener(OPEN_SETTINGS_EVENT, listener)
   return () => window.removeEventListener(OPEN_SETTINGS_EVENT, listener)
+}
+
+export function onOpenProfileAccountModal(handler: (tab: ProfileAccountTab) => void): () => void {
+  const listener = (event: Event) => {
+    handler((event as CustomEvent<ProfileAccountTab>).detail ?? 'profile')
+  }
+  window.addEventListener(OPEN_PROFILE_ACCOUNT_EVENT, listener)
+  return () => window.removeEventListener(OPEN_PROFILE_ACCOUNT_EVENT, listener)
 }

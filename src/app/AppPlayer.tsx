@@ -15,11 +15,13 @@ import {
   onOpenAuthModal,
   onOpenDeveloperPanel,
   onOpenDownloadApkModal,
+  onOpenProfileAccountModal,
   onOpenQuickSearch,
   onOpenSettingsModal,
   onOpenShortcutGuide,
   onOpenStats,
   onOpenWrappedModal,
+  type ProfileAccountTab,
   type SettingsModalTab,
 } from './lib/modalEvents'
 import { pageVariants, panelVariants } from './lib/motion'
@@ -44,6 +46,7 @@ import StatsModal from './components/StatsModal'
 import TopBar from './components/TopBar'
 import AuthModal from './components/AuthModal'
 import DeveloperPanelModal from './components/DeveloperPanelModal'
+import ProfileAccountModal from './components/ProfileAccountModal'
 import WrappedModal from './components/WrappedModal'
 import ArtistPage from './pages/ArtistPage'
 import CategoryPage from './pages/CategoryPage'
@@ -79,6 +82,8 @@ export default function AppPlayer() {
   const [statsOpen, setStatsOpen] = useState(false)
   const [authOpen, setAuthOpen] = useState(false)
   const [devOpen, setDevOpen] = useState(false)
+  const [profileAccountOpen, setProfileAccountOpen] = useState(false)
+  const [profileAccountTab, setProfileAccountTab] = useState<ProfileAccountTab>('profile')
   const [wrappedOpen, setWrappedOpen] = useState(false)
   const [wrappedYear, setWrappedYear] = useState<number | undefined>(undefined)
   const layout = useDesktopLayout()
@@ -207,7 +212,15 @@ export default function AppPlayer() {
     })
     const stopAuth = onOpenAuthModal(() => setAuthOpen(true))
     const stopDev = onOpenDeveloperPanel(() => setDevOpen(true))
-    const stopWrapped = onOpenWrappedModal((year) => { setWrappedYear(year); setWrappedOpen(true) })
+    const stopProfileAccount = onOpenProfileAccountModal((tab) => {
+      setProfileAccountTab(tab)
+      setProfileAccountOpen(true)
+    })
+    const stopWrapped = onOpenWrappedModal((year) => {
+      if (useAuthStore.getState().profile?.role !== 'developer') return
+      setWrappedYear(year)
+      setWrappedOpen(true)
+    })
     return () => {
       stopDownload()
       stopSettings()
@@ -216,6 +229,7 @@ export default function AppPlayer() {
       stopStats()
       stopAuth()
       stopDev()
+      stopProfileAccount()
       stopWrapped()
     }
   }, [navigate])
@@ -387,6 +401,7 @@ export default function AppPlayer() {
           <ShortcutGuideModal open={shortcutGuideOpen} onClose={() => setShortcutGuideOpen(false)} />
           <StatsModal open={statsOpen} onClose={() => setStatsOpen(false)} />
           <AuthModal open={authOpen} onClose={() => setAuthOpen(false)} />
+          <ProfileAccountModal open={profileAccountOpen} initialTab={profileAccountTab} onClose={() => setProfileAccountOpen(false)} />
           <DeveloperPanelModal open={devOpen} onClose={() => setDevOpen(false)} onOpenWrapped={(year) => { setWrappedYear(year); setWrappedOpen(true) }} />
           <WrappedModal open={wrappedOpen} year={wrappedYear} onClose={() => setWrappedOpen(false)} />
         </div>

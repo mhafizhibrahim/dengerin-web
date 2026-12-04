@@ -1,4 +1,4 @@
-﻿import { create } from 'zustand'
+import { create } from 'zustand'
 import {
   GoogleAuthProvider,
   onAuthStateChanged,
@@ -7,7 +7,7 @@ import {
   signOut as firebaseSignOut,
   type User,
 } from 'firebase/auth'
-import { doc, getDoc, serverTimestamp, setDoc } from 'firebase/firestore'
+import { doc, getDoc, serverTimestamp, setDoc, Timestamp } from 'firebase/firestore'
 import {
   ensureAuthPersistence,
   firebaseConfig,
@@ -29,6 +29,16 @@ export interface AuthProfile {
   displayName: string
   avatarUrl: string
   role: 'user' | 'developer'
+  bio: string
+  bannerColor: string
+  createdAt: string | null
+  updatedAt: string | null
+}
+
+export interface ProfilePatch {
+  displayName: string
+  bio: string
+  bannerColor: string
 }
 
 interface AuthState {
@@ -47,6 +57,7 @@ interface AuthState {
   signOut: () => Promise<void>
   refreshProfile: () => Promise<void>
   updateDisplayName: (displayName: string) => Promise<{ error?: string }>
+  updateProfile: (patch: ProfilePatch) => Promise<{ error?: string }>
   setSyncState: (patch: Partial<Pick<AuthState, 'syncStatus' | 'lastSyncedAt' | 'syncError' | 'unsyncedCount'>>) => void
 }
 
@@ -89,12 +100,86 @@ function docPhoto(data: FirebaseProfileDoc | null): string {
   return String(data?.photoUrl ?? data?.photo_url ?? data?.avatarUrl ?? data?.avatar_url ?? '').trim()
 }
 
+function docString(data: FirebaseProfileDoc | null, ...keys: string[]): string {
+  if (!data) return ''
+  const values = data as unknown as Record<string, unknown>
+  for (const key of keys) {
+    const value = values[key]
+    if (typeof value === 'string' && value.trim()) return value.trim()
+  }
+  return ''
+}
+
+function tsToIso(value: unknown): string | null {
+  if (!value) return null
+  if (typeof value === 'string') {
+    const d = new Date(value)
+    return Number.isFinite(d.getTime()) ? d.toISOString() : null
+  }
+  if (value instanceof Timestamp) return value.toDate().toISOString()
+  if (typeof value === 'object' && value && 'seconds' in (value as Record<string, unknown>)) {
+    const seconds = Number((value as { seconds?: unknown }).seconds)
+    if (Number.isFinite(seconds)) return new Date(seconds * 1000).toISOString()
+  }
+  return null
+}
+
+export const BANNER_PRESETS = [
+  { id: 'soniv', label: 'Soniv', value: 'linear-gradient(135deg, #173D2A 0%, #25D865 100%)' },
+  { id: 'violet', label: 'Ungu Gelap', value: 'linear-gradient(135deg, #2A1748 0%, #7C4DFF 100%)' },
+  { id: 'midnight', label: 'Biru Tengah Malam', value: 'linear-gradient(135deg, #10233F 0%, #3B82F6 100%)' },
+  { id: 'charcoal', label: 'Arang Minimal', value: 'linear-gradient(135deg, #1F1F1F 0%, #4A4A4A 100%)' },
+  { id: 'amber', label: 'Amber Hangat', value: 'linear-gradient(135deg, #3A2412 0%, #F59E0B 100%)' },
+] as const
+
+export const DEFAULT_BANNER = BANNER_PRESETS[0].value
+const GUEST_PROFILE_KEY = 'soniv-guest-profile-v1'
+
+function readGuestProfile(): Partial<ProfilePatch> {
+  try {
+    const raw = localStorage.getItem(GUEST_PROFILE_KEY)
+    if (!raw) return {}
+    const parsed = JSON.parse(raw) as Record<string, unknown>
+    return {
+      displayName: typeof parsed.displayName === 'string' ? parsed.displayName : '',
+      bio: typeof parsed.bio === 'string' ? parsed.bio : '',
+      bannerColor: typeof parsed.bannerColor === 'string' ? parsed.bannerColor : DEFAULT_BANNER,
+    }
+  } catch {
+    return {}
+  }
+}
+
+function writeGuestProfile(patch: ProfilePatch) {
+  localStorage.setItem(GUEST_PROFILE_KEY, JSON.stringify(patch))
+}
+
 function profileFrom(data: FirebaseProfileDoc | null, user: User | null): AuthProfile {
   const developerDoc = data?.role === 'developer'
+  const guest = user ? {} : readGuestProfile()
+  const values = data as unknown as Record<string, unknown> | null
   return {
-    displayName: docName(data) || fallbackName(user),
+    displayName: docName(data) || guest.displayName || fallbackName(user),
     avatarUrl: docPhoto(data) || user?.photoURL || '',
     role: developerDoc || isDeveloperUser(user) ? 'developer' : 'user',
+    bio: docString(data, 'bio') || guest.bio || '',
+    bannerColor: docString(data, 'bannerColor', 'banner_color') || guest.bannerColor || DEFAULT_BANNER,
+    createdAt: tsToIso(values?.createdAt ?? values?.created_at ?? null),
+    updatedAt: tsToIso(values?.updatedAt ?? values?.updated_at ?? values?.profileUpdatedAt ?? null),
+  }
+}
+
+function guestProfile(): AuthProfile | null {
+  const guest = readGuestProfile()
+  if (!guest.displayName && !guest.bio && !guest.bannerColor) return null
+  return {
+    displayName: guest.displayName || 'Pengguna soniv',
+    avatarUrl: '',
+    role: 'user',
+    bio: guest.bio || '',
+    bannerColor: guest.bannerColor || DEFAULT_BANNER,
+    createdAt: null,
+    updatedAt: null,
   }
 }
 
@@ -103,7 +188,7 @@ function blankState() {
     userId: null,
     email: null,
     emailVerified: false,
-    profile: null,
+    profile: guestProfile(),
     status: 'guest' as AuthStatus,
     syncStatus: 'idle' as SyncStatus,
     lastSyncedAt: null,
@@ -295,21 +380,47 @@ export const useAuthStore = create<AuthState>()(
         },
 
         updateDisplayName: async (displayName) => {
+          return get().updateProfile({
+            displayName,
+            bio: get().profile?.bio ?? '',
+            bannerColor: get().profile?.bannerColor ?? DEFAULT_BANNER,
+          })
+        },
+
+        updateProfile: async (patch) => {
+          const clean: ProfilePatch = {
+            displayName: patch.displayName.trim().slice(0, 60),
+            bio: patch.bio.trim().slice(0, 120),
+            bannerColor: patch.bannerColor || DEFAULT_BANNER,
+          }
+          if (!clean.displayName) return { error: 'Nama tampilan tidak boleh kosong.' }
           const db = getFirestoreDb()
           const userId = get().userId
-          if (!db || !userId) return { error: 'Akun belum aktif.' }
-          const clean = displayName.trim().slice(0, 60)
-          if (!clean) return { error: 'Nama tampilan tidak boleh kosong.' }
+          if (!db || !userId) {
+            try { writeGuestProfile(clean) } catch { /* penyimpanan lokal tidak tersedia */ }
+            set((state) => ({
+              profile: state.profile
+                ? { ...state.profile, ...clean, updatedAt: new Date().toISOString() }
+                : { ...clean, avatarUrl: '', role: 'user', createdAt: null, updatedAt: new Date().toISOString() },
+              status: 'guest',
+            }))
+            return {}
+          }
           try {
             await setDoc(doc(db, 'users', userId), {
-              displayName: clean,
-              profileUpdatedBy: 'web',
-              profileUpdatedAt: serverTimestamp(),
+              displayName: clean.displayName,
+              bio: clean.bio,
+              bannerColor: clean.bannerColor,
+              updatedAt: serverTimestamp(),
             }, { merge: true })
-            set((state) => ({ profile: state.profile ? { ...state.profile, displayName: clean } : state.profile }))
+            set((state) => ({
+              profile: state.profile
+                ? { ...state.profile, ...clean, updatedAt: new Date().toISOString() }
+                : state.profile,
+            }))
             return {}
           } catch (error) {
-            return { error: error instanceof Error ? error.message : 'Nama tampilan gagal disimpan.' }
+            return { error: error instanceof Error ? error.message : 'Profil gagal disimpan.' }
           }
         },
 

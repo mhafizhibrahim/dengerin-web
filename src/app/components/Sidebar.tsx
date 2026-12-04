@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState, type DragEvent } from 'react'
+import { useEffect, useMemo, useState, type DragEvent } from 'react'
 import { motion } from 'framer-motion'
 import { Link, useNavigate } from 'react-router-dom'
 import { SPRING_SNAPPY } from '../lib/motion'
@@ -15,6 +15,7 @@ import {
   CloseIcon,
   DownloadIcon,
   HeartIcon,
+  HistoryIcon,
   ImportIcon,
   LibraryIcon,
   MoreIcon,
@@ -23,7 +24,6 @@ import {
   PinIcon,
   PlusIcon,
   TrashIcon,
-  UserIcon,
 } from './AppIcons'
 import { openTrackContextMenu } from './ContextMenu'
 import { Cover, PlaylistArtwork } from './Media'
@@ -143,16 +143,15 @@ function PlaylistRow({ playlist }: { playlist: LocalPlaylist }) {
             ) : (
               <span className="flex items-center gap-1.5">
                 <span className="block truncate text-sm font-semibold">{playlist.name}</span>
-                {playlist.source === 'spotify_import' && (
-                  <span className="shrink-0 rounded-full bg-accent/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.08em] text-accent">Impor</span>
-                )}
                 {playlist.source === 'ytm' && (
                   <span className="shrink-0 rounded-full bg-accent/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-[0.08em] text-accent">YTM</span>
                 )}
                 {playlist.pinned && <PinIcon className="h-3 w-3 shrink-0 text-accent" />}
               </span>
             )}
-            <span className="block truncate text-xs text-secondary">Playlist â€¢ {playlist.tracks.length} lagu</span>
+            <span className="block truncate text-xs text-secondary">
+              {playlist.source === 'spotify_import' ? 'Impor' : playlist.source === 'ytm' ? 'YTM' : 'Playlist'} • {playlist.tracks.length} lagu
+            </span>
           </span>
         </Link>
         <button
@@ -339,20 +338,7 @@ export default function Sidebar({ compact = false, width = 240 }: { compact?: bo
             <HeartIcon className="h-5 w-5" filled />
           </Link>
         </Tooltip>
-        <Link
-            to="/app/stats"
-            className="mb-1 flex items-center gap-3 rounded-lg p-2 transition-colors duration-200 hover:bg-ink/[0.07]"
-          >
-            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-[#1D6A46] to-[#A7FF83] text-black">
-              <ChartIcon className="h-5 w-5" />
-            </span>
-            <span className="min-w-0">
-              <span className="block truncate text-sm font-bold">Statistik</span>
-              <span className="block text-xs text-secondary">Aktivitas & Wrapped</span>
-            </span>
-          </Link>
-
-          <Tooltip label="Statistik" side="right">
+        <Tooltip label="Statistik" side="right">
           <Link to="/app/stats" className="flex h-10 w-10 items-center justify-center rounded-md bg-gradient-to-br from-[#1D6A46] to-[#A7FF83] text-black">
             <ChartIcon className="h-5 w-5" />
           </Link>
@@ -490,7 +476,7 @@ export default function Sidebar({ compact = false, width = 240 }: { compact?: bo
             </span>
             <span className="min-w-0">
               <span className="block truncate text-sm font-bold">Lagu Disukai</span>
-              <span className="block text-xs text-secondary">Playlist â€¢ {liked.length} lagu</span>
+              <span className="block text-xs text-secondary">Playlist • {liked.length} lagu</span>
             </span>
           </Link>
 
@@ -571,7 +557,7 @@ export default function Sidebar({ compact = false, width = 240 }: { compact?: bo
                 className="flex items-center gap-3 rounded-lg p-2 transition-colors duration-200 hover:bg-ink/[0.07]"
               >
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-elevated text-secondary">
-                  <UserIcon className="h-5 w-5" />
+                  <HistoryIcon className="h-5 w-5" />
                 </span>
                 <span className="min-w-0">
                   <span className="block truncate text-sm font-semibold">Riwayat Putar</span>

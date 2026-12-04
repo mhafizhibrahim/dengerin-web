@@ -4555,3 +4555,78 @@ Melalui CDP, `HTMLAnchorElement.prototype.click` di-override, slide Wrapped dima
 ### A50.11 Dampak
 
 Perubahan bersifat aditif dan menjaga perilaku: zero-copy `streamLocal()`, pass-through `Range`, Local Lossless, Offline Cache, Automix, Visualizer, Floating Lyrics, Discord RPC, Firebase Google Login + sinkronisasi Firestore, Wrapped 8 slide + ekspor PNG, P0 (`backend.log` dan shutdown bersih), serta P1 (`X-Soniv-Token` dan `403 LOOPBACK_ONLY`) tetap berjalan. Refactor `TtlCache`, `accessGuard`, dan ekspor `AudioEngine` tidak mengubah alur produksi; seluruh gerbang statis, unit, build, dan runtime yang dapat diotomatisasi sudah hijau.
+
+## A51. Penyegaran UI Profil, Ikon, dan Isolasi Wrapped (Revisi 51, 4 Desember 2026)
+
+Revisi ini menyatukan pekerjaan UI yang bersifat aditif: modal profil/akun melayang, dropdown TopBar yang lebih ringkas, standardisasi ikon, perbaikan teks rusak, dan pembatasan Wrapped ke Developer Panel. Alur audio, penyimpanan lokal, dan integrasi Firebase tidak diubah.
+
+### A51.1 Modal Profil dan Akun
+
+- `src/app/components/ProfileAccountModal.tsx` (baru) menampilkan modal gelap dua kolom: sidebar kartu profil mini + navigasi, serta panel kanan untuk **Profil Saya** dan **Akun & Sinkronisasi**.
+- Navigasi **Pengaturan Aplikasi** dan **Pembaruan & Tentang** menutup modal lalu membuka SettingsModal di desktop atau rute `/app/settings` dan `/pembaruan` di web.
+- Navigasi **Developer Panel** hanya dirender untuk akun dengan `role === 'developer'` dan status `authenticated`.
+- Modal memakai `role="dialog"`, `aria-modal="true"`, `aria-label`, tombol tutup, klik luar, dan `Escape`; overlay memakai `backdrop-blur-md`.
+- Tab Profil Saya menyunting nama tampilan, bio 120 karakter, dan lima preset warna banner. Pratinjau kartu menampilkan avatar, status DEV, bio, tanggal bergabung, dan perangkat aktif.
+- Tab Akun menampilkan email bertopeng yang dapat dibuka, status sinkronisasi dengan label manusiawi, tombol sinkron manual, daftar perangkat, serta aksi masuk/kelola akun.
+- Tombol keluar akun dan keluar aplikasi desktop tersedia di sidebar modal dengan konfirmasi inline.
+- `modalEvents.ts` menambah event `openProfileAccountModal(tab)` dan listener `onOpenProfileAccountModal` tanpa mengubah event lama.
+- `TopBar` kini membuka modal dari header kartu profil dan dari menu **Profil & Kelola Akun**. Dropdown dipersingkat, memakai ikon berbeda untuk setiap aksi, dan status sinkronisasi tidak lagi menampilkan nilai enum mentah.
+
+### A51.2 Penyimpanan Profil yang Aman
+
+- `authStore.ts` menambah `ProfilePatch`, `updateProfile()`, `BANNER_PRESETS`, `DEFAULT_BANNER`, serta pembacaan `bio`, `bannerColor`, `createdAt`, dan `updatedAt`.
+- Penyimpanan akun menulis hanya `displayName`, `bio`, `bannerColor`, dan `updatedAt` dengan `setDoc(..., { merge: true })`. Field Android seperti `role`, `totalXp`, `level`, `photoUrl`, `devBadge`, dan `spotifyDisplayName` tidak pernah disertakan.
+- `updateDisplayName()` sekarang memakai jalur `updateProfile()` yang sama agar perilaku penyimpanan konsisten.
+- Tamu menyimpan profil ke kunci lokal `soniv-guest-profile-v1`; profil tamu dimuat kembali saat aplikasi dibuka tanpa akun.
+- `authStore.test.ts` menambah tes yang memastikan payload hanya berisi empat field tersebut, memakai `{ merge: true }`, dan tetap memperbarui state lokal setelah sukses.
+
+### A51.3 Ikon dan Teks
+
+- `lucide-react` `^1.87.0` ditambahkan ke dependency.
+- `AppIcons.tsx` kini menjadi adapter tipis ke lucide dengan `strokeWidth={1.75}` dan `absoluteStrokeWidth`, sehingga seluruh komponen lama tetap memakai nama ekspor yang sama.
+- Ikon yang sebelumnya bermakna ganda atau tidak sesuai dipetakan ulang: `Shuffle`, `History`, `LogOut`, `Cast`, `Captions`, `PictureInPicture2`, `RefreshCw`, `Info`, dan `CircleArrowDown`.
+- Mojibake pada `Sidebar.tsx` dan `format.ts` diganti dengan pemisah `•` serta tanda hubung yang benar. Audit `src/` menemukan 0 sisa karakter rusak.
+- Badge **Impor** pada playlist dipindah dari baris judul ke subjudul; subjudul kini membedakan `Impor`, `YTM`, dan `Playlist`.
+- Blok Statistik duplikat di sidebar ciut dihapus, dan ikon Riwayat Putar memakai `HistoryIcon`.
+
+### A51.4 Isolasi Wrapped
+
+- `WrappedBanner` hanya aktif bila pengguna adalah developer terautentikasi dan sedang berada di musim Wrapped atau mengaktifkan `forceWrappedBanner`.
+- `StatsPage` hanya menampilkan kartu Wrapped untuk developer; perhitungan laporan tetap berjalan untuk kebutuhan statistik lain.
+- Handler `onOpenWrappedModal` di `AppPlayer` menolak event dari pengguna non-developer, dan `WrappedModal` juga menolak render bila role bukan developer.
+- Teks Wrapped pada Sidebar dan QuickSearch dihapus untuk pengguna biasa.
+- Gradien banner Wrapped digelapkan dan teks dipindah ke `text-ink`/`text-secondary` dengan aksen `text-accent`, sehingga kontras lebih aman dibanding teks gelap di atas gradien terang.
+
+### A51.5 Verifikasi
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run typecheck` | 0 error |
+| `npm test` | 13 file, 49 test lulus |
+| `npm run build` | lulus, 2.825 modul |
+| `npm run backend:build` | lulus, buildId `be2ec59` |
+| `cargo check --manifest-path src-tauri/Cargo.toml` | exit 0 |
+| Properti `border` di `src/` | 0 kecocokan |
+| Terma terlarang pada kode aplikasi | 0 kecocokan |
+| Mojibake di `src/` | 0 kecocokan |
+| Diff `src/config/release.ts` dan `src/hooks/useRelease.ts` | kosong |
+| `.env.local` | tetap diabaikan `.gitignore:9`, 7 kunci, SHA-256 `28E1AB88D6A0026FF169F9595CACB7B95B8976699C369A8A00A4A471C4E48B73` |
+
+`npm run tauri:build` sempat gagal saat menyalin runtime Node karena sidecar lama masih memegang berkas di `release/`. Setelah proses sidecar lama dihentikan dan berkas terkunci dibersihkan, penyalinan ulang berhasil dan seluruh artefak diperbarui.
+
+### A51.6 Artefak Windows
+
+| Artefak | Ukuran (byte) | SHA-256 |
+| --- | ---: | --- |
+| `release/soniv.exe` | 12.760.576 | `FD104F2D245B71BF5DDB8E5A92EA2BBA7F8BA7470EE3D57814455326860FCD50` |
+| `release/soniv-setup.exe` | 33.449.673 | `B94B56C57064519FC5F66856BC494565CA93A641E3C3CF45CB4726EDB91DA456` |
+| `release/node.exe` | 100.097.864 | `14319838B3F355E0398C13569A90270BCE4FC68F25189F58C59B03DADAE0E6D5` |
+| `release/resources/backend/standalone.mjs` | 2.012.040 | `9CB7288A027EC61D9854A96D835C589EEFF609FD3872AF4B2C071A85EC28BC8D` |
+
+`build-info.json`: versi `1.0.0`, buildId `be2ec59`, `generatedAt` `2026-12-04T14:21:36.814Z`.
+
+Uji asap: `release/soniv.exe` dijalankan, `/health` merespons `200` dengan `buildId=be2ec59`, lalu aplikasi dan sidecar dihentikan. Port `3001` kembali kosong dan tidak ada proses yatim.
+
+### A51.7 Dampak
+
+Perubahan bersifat UI dan penyimpanan profil. Zero-copy `streamLocal()`, Local Lossless, Offline Cache, Automix, Visualizer, Floating Lyrics, Discord RPC, Firebase Google Login + Firestore Sync, Batch 1–4, serta konfigurasi rilis tidak berubah. Wrapped tetap lengkap di Developer Panel (8 slide, ekspor PNG, Time Machine) tetapi tidak lagi muncul untuk pengguna biasa.

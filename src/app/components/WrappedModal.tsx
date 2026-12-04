@@ -4,6 +4,7 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { getWrappedReport, type WrappedReport } from '../lib/wrappedAnalytics'
 import { getWrappedYear } from '../lib/wrappedSeason'
 import { useActivityStore } from '../store/activityStore'
+import { useAuthStore } from '../store/authStore'
 import { getAppNow, useDevStore } from '../store/devStore'
 import { CloseIcon } from './AppIcons'
 import { apiUrl } from '../lib/api'
@@ -51,6 +52,7 @@ function focusableWithin(root: HTMLElement): HTMLElement[] {
 export default function WrappedModal({ open, year, onClose }: { open: boolean; year?: number; onClose: () => void }) {
   const reduceMotion = useReducedMotion()
   const events = useActivityStore((s) => s.events)
+  const isDeveloper = useAuthStore((s) => s.profile?.role === 'developer' && s.status === 'authenticated')
   const dev = useDevStore()
   const now = getAppNow()
   const reportYear = year ?? getWrappedYear(now)
@@ -147,7 +149,7 @@ export default function WrappedModal({ open, year, onClose }: { open: boolean; y
 
   useEffect(() => { const a = audioRef.current; if (a) a.muted = muted }, [muted])
 
-  if (!open) return null
+  if (!open || !isDeveloper) return null
 
   const theme = THEMES[slides[slide]?.theme ?? 'hijau-neon']
 
