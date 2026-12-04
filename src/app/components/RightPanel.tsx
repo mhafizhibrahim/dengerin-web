@@ -483,21 +483,23 @@ function LyricsCard({ track }: { track: Track }) {
   return (
     <section className="relative box-border flex h-[320px] max-h-[44vh] w-full max-w-full min-w-0 shrink-0 flex-col overflow-hidden rounded-2xl bg-panel shadow-[0_14px_36px_rgba(0,0,0,0.3)]">
       <div className="flex min-w-0 shrink-0 flex-col gap-2 px-4 pb-2 pt-4">
-        <div className="flex min-w-0 items-start justify-between gap-2">
+        <div className="flex min-w-0 items-center justify-between gap-2">
           <div className="min-w-0 flex-1">
             <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-white/60">LIRIK</p>
             <p className="mt-0.5 truncate text-[11px] text-white/70">
               {offsetSubtitle(hasTiming, offset)}
             </p>
           </div>
-          <button
-            type="button"
-            aria-label="Lirik layar penuh"
-            onClick={() => navigate('/app/lyrics/layar-penuh')}
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white/70 transition-colors duration-200 hover:bg-white/10 hover:text-white"
-          >
-            <MaximizeIcon className="h-3.5 w-3.5" />
-          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              aria-label="Lirik layar penuh"
+              onClick={() => navigate('/app/lyrics/layar-penuh')}
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-white/70 transition-colors duration-200 hover:bg-white/10 hover:text-white"
+            >
+              <MaximizeIcon className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
         <LyricOffsetControl offset={offset} setOffset={setOffset} compact />
       </div>

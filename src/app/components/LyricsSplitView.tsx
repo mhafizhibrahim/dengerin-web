@@ -347,14 +347,14 @@ function LyricsPanel({
 
   return (
     <section className="relative flex h-full min-h-0 w-full flex-col overflow-hidden">
-      <div className="flex shrink-0 flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="soniv-text-eyebrow text-muted">Lirik</p>
-          <p className="mt-0.5 truncate text-xs text-secondary">{subtitle}</p>
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+      <div className="flex shrink-0 flex-col gap-2">
+        <div className="flex min-w-0 items-center justify-between gap-2">
+          <div className="min-w-0 flex-1">
+            <p className="soniv-text-eyebrow text-muted">Lirik</p>
+            <p className="mt-0.5 truncate text-xs text-secondary">{subtitle}</p>
+          </div>
           {variant === 'embedded' && (
-            <>
+            <div className="flex shrink-0 items-center gap-1">
               <button
                 type="button"
                 aria-label="Perluas lirik ke layar penuh"
@@ -371,10 +371,10 @@ function LyricsPanel({
               >
                 <CloseIcon className="kinetic-icon kinetic-close h-3.5 w-3.5" />
               </button>
-            </>
+            </div>
           )}
-          <LyricOffsetControl offset={offset} setOffset={setOffset} compact={variant === 'embedded'} />
         </div>
+        <LyricOffsetControl offset={offset} setOffset={setOffset} compact={variant === 'embedded'} />
       </div>
 
       <div
@@ -388,7 +388,7 @@ function LyricsPanel({
         }`}
         style={lyricMaskStyle}
       >
-        {loading && <p className="py-10 text-center text-sm text-secondary">Mencari lirik…</p>}
+        {loading && <p className="py-10 text-center text-sm text-secondary">Mencari lirik?</p>}
         {!loading && error && <p className="py-10 text-center text-sm text-secondary">{error}</p>}
         {!loading && !error && !lines.length && (
           <p className="py-10 text-center text-sm text-secondary">Lirik belum tersedia untuk lagu ini.</p>
@@ -474,7 +474,7 @@ export default function LyricsSplitView({ variant }: { variant: LyricsViewVarian
           <div className="min-w-0">
             <p className="soniv-text-eyebrow text-muted">Sedang diputar</p>
             <p className="mt-0.5 truncate text-xs font-semibold text-secondary">
-              {track ? `${track.title} • ${track.artist}` : 'Belum ada lagu'}
+              {track ? `${track.title} ? ${track.artist}` : 'Belum ada lagu'}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">

@@ -4746,3 +4746,30 @@ Perbaikan ini menutup overflow horizontal saat panel kanan maupun kiri diperkeci
 Artefak hasil build: `release/soniv.exe` (`d2193737962b...f8759e`, 12.762.624 B), `release/soniv-setup.exe` (`72996b15b6cd...ea11f5`, 33.453.452 B), `release/node.exe` (`14319838b3f3...e0e6d5`, 100.097.864 B), `release/resources/backend/standalone.mjs` (`cc3d63dafcc0...2a8a7b`, 2.012.040 B), `build-info.json` buildId `36adf1b` (`2026-12-04T16:29:27.264Z`).
 
 Uji asap: `release/soniv.exe` dijalankan, `/health` merespons `200` dengan `buildId=36adf1b`, lalu proses dihentikan. Tidak ada proses `soniv`/`soniv-desktop`/sidecar Node yang tersisa.
+
+
+## 47. Pembaruan Revisi 47 ? Polish layout lirik, TopBar grid, dan animasi lock Floating Lyrics (5 Desember 2026)
+
+### 47.1 Ruang lingkup
+
+Poles UI difokuskan pada header/kontrol offset lirik, TopBar, dan transisi lock/unlock Floating Lyrics tanpa menyentuh jalur audio (`streamLocal()` zero-copy), cache/local lossless, Automix, visualizer, Firebase auth/sync, Discord RPC, portal menu, maupun file rilis `src/config/release.ts` dan `src/hooks/useRelease.ts`.
+
+### 47.2 Header & kontrol offset lirik
+
+- `src/app/components/LyricOffsetControl.tsx` dirapikan menjadi strip kontrol penuh lebar: pil offset stabil di tengah (`0.0s` netral, nilai aktif hijau `#25F16B`) dan 4 tombol langkah `-0.5s/-0.1s/+0.1s/+0.5s` dalam grid `grid-cols-4 w-full`.
+- Status offset dipisahkan dari nilai: subtitle header kini hanya menampilkan `Tanpa penanda waktu`, `Tersinkron otomatis`, atau `Tersinkron manual` (tanpa teks offset ganda). Nilai offset tampil satu kali di pil.
+- Animasi offset memakai Framer Motion berbasis `transform/opacity` dengan `AnimatePresence mode="popLayout"`: angka berganti arah (naik/turun) memakai spring (`stiffness: 420, damping: 28`), pil aktif mendapat pulse glow hijau lembut, tombol reset memutar ikon halus lalu kembali ke `0.0s`, tombol langkah punya hover/tap elastis, dan delta chip kecil muncul sesaat tanpa menggeser layout. Semua gerak mematuhi `prefers-reduced-motion`.
+- `src/app/components/RightPanel.tsx` dan `src/app/components/LyricsSplitView.tsx` diselaraskan ke 2 baris tetap: baris 1 judul + aksi (`Maximize`/`Close`) sejajar, baris 2 kontrol offset full-width. Teks mojibake pada tampilan lirik dibersihkan.
+
+### 47.3 TopBar dan Floating Lyrics
+
+- `src/app/components/TopBar.tsx` diubah ke CSS Grid 3 kolom simetris (`minmax(0,1fr) / minmax(0,560px) / minmax(0,1fr)`) sehingga tombol lock Floating Lyrics yang muncul/hilang di sisi kanan tidak lagi menggeser Search Bar tengah.
+- Tombol lock Floating Lyrics dibungkus `AnimatePresence` + `motion` dengan transisi opacity/scale/spring, ikon gembok masuk elastis, dan glow hijau lembut saat aktif.
+- `src/app/pages/LyricsOverlayPage.tsx` menambah transisi halus saat lock/unlock: kontrol bawah fade/slide keluar-masuk, info track memakai transisi lembut, dan micro-pill status `Terkunci`/`Terbuka` muncul singkat lalu hilang otomatis (khususnya saat terkunci) agar tidak menghalangi lirik. Perilaku click-through Tauri tetap memakai command/state yang sama.
+
+### 47.4 Verifikasi
+
+- `npm run typecheck` lulus.
+- `npm test` lulus.
+- `npm run build` lulus.
+- Audit statis: 0 properti `border` di `src/`, 0 temuan terma terlarang pada cakupan audit, `src/config/release.ts` dan `src/hooks/useRelease.ts` tanpa diff, `.env.local` tetap tidak ikut staged.

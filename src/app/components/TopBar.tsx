@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import SonivLogo from '../../components/SonivLogo'
 import { useDesktopUpdate } from '../hooks/useDesktopUpdate'
@@ -33,6 +34,7 @@ import PortalMenu from './PortalMenu'
 export default function TopBar() {
   const navigate = useNavigate()
   const location = useLocation()
+  const reduceMotion = useReducedMotion() ?? false
   const queryParam = new URLSearchParams(location.search).get('q') ?? ''
   const [query, setQuery] = useState(queryParam)
   const spotifyLink = spotifyPlaylistLink(query)
@@ -84,8 +86,8 @@ export default function TopBar() {
   const canGoForward = typeof window !== 'undefined' && window.history.state?.idx < (window.history.length - 1)
 
   return (
-    <header className="flex h-16 shrink-0 items-center justify-between gap-2 bg-canvas px-3 2xl:gap-4 2xl:px-4">
-      <div className="flex w-[104px] shrink-0 items-center gap-1 xl:w-[220px] xl:gap-2 2xl:w-[320px]">
+    <header className="grid h-16 shrink-0 grid-cols-[minmax(0,1fr)_minmax(0,560px)_minmax(0,1fr)] items-center gap-2 bg-canvas px-3 2xl:gap-4 2xl:px-4">
+      <div className="flex min-w-0 items-center justify-self-start gap-1 xl:gap-2">
         <Tooltip label="Kembali" side="bottom">
           <button type="button" aria-label="Kembali" onClick={() => navigate(-1)} disabled={!canGoBack} className="flex h-8 w-8 items-center justify-center rounded-full bg-elevated text-ink transition-colors duration-200 hover:bg-hover disabled:opacity-35 disabled:hover:bg-elevated">
             <ChevronLeftIcon className="h-4 w-4" />
@@ -105,14 +107,14 @@ export default function TopBar() {
         )}
       </div>
 
-      <div className="flex min-w-0 flex-1 items-center justify-center gap-2">
+      <div className="flex w-full min-w-0 items-center justify-center justify-self-center gap-2">
         <Tooltip label="Beranda" side="bottom">
           <Link to="/app" aria-label="Beranda" className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full transition-[background-color,color,scale] duration-200 ease-soft hover:scale-105 ${location.pathname === '/app' ? 'bg-elevated text-ink hover:bg-hover' : 'bg-elevated text-secondary hover:bg-hover hover:text-ink'}`}>
             <HomeIcon className="h-[22px] w-[22px]" filled={location.pathname === '/app'} />
           </Link>
         </Tooltip>
 
-        <div className="relative flex h-12 min-w-[160px] max-w-[440px] flex-1 items-center gap-3 rounded-full bg-elevated px-4 transition-[background-color,box-shadow] duration-200 hover:bg-hover focus-within:bg-elevated-2 focus-within:shadow-[inset_0_0_0_2px_var(--color-ink)]">
+        <div className="relative flex h-12 min-w-0 w-full max-w-[474px] items-center gap-3 rounded-full bg-elevated px-4 transition-[background-color,box-shadow] duration-200 hover:bg-hover focus-within:bg-elevated-2 focus-within:shadow-[inset_0_0_0_2px_var(--color-ink)]">
           <SearchIcon className="h-[19px] w-[19px] shrink-0 text-secondary" />
           <input id="soniv-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Apa yang ingin kamu putar?" aria-label="Cari lagu, artis, dan playlist" className="min-w-0 flex-1 bg-transparent text-[13px] font-medium text-ink placeholder:text-secondary focus:outline-none" />
           <span className="h-6 w-[1px] shrink-0 bg-ink/15" aria-hidden="true" />
@@ -141,7 +143,7 @@ export default function TopBar() {
         </div>
       </div>
 
-      <div className="flex shrink-0 items-center justify-end gap-2 xl:gap-3">
+      <div className="flex min-w-0 items-center justify-end justify-self-end gap-2 xl:gap-3">
         <Tooltip label="Unduh aplikasi Android" side="bottom">
           {isDesktopApp ? (
             <button type="button" onClick={openDownloadApkModal} className="flex items-center gap-2 text-sm font-bold text-secondary transition-[color,scale] duration-200 hover:scale-105 hover:text-ink">
@@ -161,13 +163,47 @@ export default function TopBar() {
             {connectActive && <span className="absolute right-1 top-1 h-2 w-2 rounded-full bg-accent" aria-hidden="true" />}
           </button>
         </Tooltip>
-        {lyricsOverlayClickthrough && (
-          <Tooltip label="Buka kunci Floating Lyrics (Ctrl+Alt+L)" side="bottom">
-            <button type="button" aria-label="Buka kunci Floating Lyrics (Ctrl+Alt+L)" onClick={unlockFloatingLyrics} className="flex h-9 w-9 items-center justify-center rounded-full bg-accent/15 text-accent transition-colors duration-200 hover:bg-accent hover:text-canvas">
-              <LockIcon className="h-4 w-4" />
-            </button>
-          </Tooltip>
-        )}
+
+        <AnimatePresence initial={false}>
+          {lyricsOverlayClickthrough && (
+            <motion.div
+              key="floating-lyrics-lock"
+              initial={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.6, y: -4 }}
+              animate={reduceMotion ? { opacity: 1 } : { opacity: 1, scale: 1, y: 0 }}
+              exit={reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.72, y: -4 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 28, mass: 0.7 }}
+              className="flex shrink-0 items-center justify-center"
+            >
+              <Tooltip label="Buka kunci Floating Lyrics (Ctrl+Alt+L)" side="bottom">
+                <motion.button
+                  type="button"
+                  aria-label="Buka kunci Floating Lyrics (Ctrl+Alt+L)"
+                  onClick={unlockFloatingLyrics}
+                  whileHover={reduceMotion ? undefined : { scale: 1.06 }}
+                  whileTap={reduceMotion ? undefined : { scale: 0.92 }}
+                  className="relative flex h-9 w-9 items-center justify-center rounded-full bg-accent/15 text-accent shadow-[0_0_0_rgba(37,241,107,0)] transition-colors duration-200 hover:bg-accent hover:text-canvas"
+                >
+                  <motion.span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 rounded-full"
+                    animate={reduceMotion ? undefined : { boxShadow: ['0 0 0 rgba(37,241,107,0)', '0 0 16px rgba(37,241,107,0.28)', '0 0 8px rgba(37,241,107,0.12)'] }}
+                    transition={{ duration: 1.8, repeat: Infinity, repeatType: 'reverse', ease: 'easeInOut' }}
+                  />
+                  <motion.span
+                    aria-hidden="true"
+                    initial={reduceMotion ? false : { rotate: -18, scale: 0.85, opacity: 0 }}
+                    animate={reduceMotion ? { opacity: 1 } : { rotate: 0, scale: 1, opacity: 1 }}
+                    transition={{ type: 'spring', stiffness: 420, damping: 24 }}
+                    className="relative flex items-center justify-center"
+                  >
+                    <LockIcon className="h-4 w-4" />
+                  </motion.span>
+                </motion.button>
+              </Tooltip>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
         <Tooltip label="Pengaturan" side="bottom">
           {isDesktopApp ? (
             <button type="button" aria-label={update.status === 'available' ? 'Pengaturan, pembaruan tersedia' : 'Pengaturan'} onClick={() => openSettingsModal(update.status === 'available' ? 'about' : 'audio')} className="kinetic-glow relative flex h-9 w-9 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:text-ink">

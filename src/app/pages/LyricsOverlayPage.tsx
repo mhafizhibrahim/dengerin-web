@@ -1,4 +1,5 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { invoke } from '@tauri-apps/api/core'
 import { emitTo, listen } from '@tauri-apps/api/event'
 import {
@@ -60,10 +61,13 @@ function OverlayButton({
   children: ReactNode
 }) {
   return (
-    <button
+    <motion.button
       type="button"
       aria-label={label}
       onClick={onClick}
+      whileHover={{ scale: 1.06 }}
+      whileTap={{ scale: 0.92 }}
+      transition={{ type: 'spring', stiffness: 420, damping: 28, mass: 0.6 }}
       className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors duration-200 ${
         active
           ? 'bg-white text-black hover:bg-white/90'
@@ -71,7 +75,7 @@ function OverlayButton({
       }`}
     >
       {children}
-    </button>
+    </motion.button>
   )
 }
 
@@ -80,6 +84,7 @@ function OverlayButton({
  * dikirim dari jendela utama agar tampilan overlay tetap bersih.
  */
 export default function LyricsOverlayPage() {
+  const reduceMotion = useReducedMotion() ?? false
   const [state, setState] = useState<LyricsOverlayState>(() => ({
     hasTrack: false,
     hasLyrics: false,
@@ -94,6 +99,9 @@ export default function LyricsOverlayPage() {
     nextText: '',
     ...loadLyricsOverlaySettings(),
   }))
+  const [lockNotice, setLockNotice] = useState<'locked' | 'unlocked' | null>(null)
+  const prevLockedRef = useRef(state.locked)
+  const noticeTimerRef = useRef<number>(0)
 
   useEffect(() => {
     if (window.location.pathname !== '/lyrics-overlay') {
@@ -152,6 +160,18 @@ export default function LyricsOverlayPage() {
     void setLyricsOverlayClickthrough(state.locked).catch(() => {})
   }, [state.locked])
 
+  useEffect(() => {
+    if (prevLockedRef.current === state.locked) return
+    prevLockedRef.current = state.locked
+    setLockNotice(state.locked ? 'locked' : 'unlocked')
+    if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current)
+    noticeTimerRef.current = window.setTimeout(() => setLockNotice(null), state.locked ? 1500 : 1200)
+  }, [state.locked])
+
+  useEffect(() => () => {
+    if (noticeTimerRef.current) window.clearTimeout(noticeTimerRef.current)
+  }, [])
+
   const sendCommand = (command: LyricsOverlayCommand) => {
     void emitTo('main', 'soniv:lyrics-overlay:command', command).catch(() => {})
   }
@@ -170,7 +190,7 @@ export default function LyricsOverlayPage() {
     ? withAlpha(state.color, 0.62)
     : state.nextColor
   const activeText = !state.hasTrack
-    ? 'soniv • Putar lagu untuk menampilkan lirik'
+    ? 'soniv ? Putar lagu untuk menampilkan lirik'
     : state.hasLyrics
       ? state.activeText || '...'
       : state.title || 'Menunggu lirik...'
@@ -189,6 +209,7 @@ export default function LyricsOverlayPage() {
     boxShadow: bgAlpha > 0.04
       ? `inset 0 1px 0 rgba(255,255,255,0.07), 0 20px 55px rgba(0,0,0,0.38)`
       : 'none',
+    transition: reduceMotion ? undefined : 'background-color 260ms ease, box-shadow 260ms ease, backdrop-filter 260ms ease',
   }
 
   return (
@@ -197,29 +218,59 @@ export default function LyricsOverlayPage() {
       style={{ background: 'transparent' }}
       onContextMenu={(event) => event.preventDefault()}
     >
-      <div
+      <motion.div
         data-tauri-drag-region
         className={`relative flex min-h-0 w-full flex-col overflow-hidden ${radiusClass}`}
         style={cardStyle}
+        animate={reduceMotion ? undefined : { scale: state.locked ? 0.998 : 1 }}
+        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
       >
-        {state.showTrackInfo && state.hasTrack && (
-          <div data-tauri-drag-region className="flex shrink-0 items-center gap-2 px-4 pt-3">
-            {state.coverUrl ? (
-              <img
-                src={state.coverUrl}
-                alt=""
-                className="h-7 w-7 rounded-md object-cover"
-                draggable={false}
-              />
-            ) : (
-              <span className="h-7 w-7 rounded-md bg-white/10" />
-            )}
-            <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-white/90">
-              {state.title}
-            </span>
-            <span className="max-w-[45%] truncate text-[10px] text-white/55">{state.artist}</span>
-          </div>
-        )}
+        <AnimatePresence>
+          {lockNotice && (
+            <motion.div
+              key={lockNotice}
+              initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -10, scale: 0.92 }}
+              animate={reduceMotion ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
+              exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.96 }}
+              transition={{ type: 'spring', stiffness: 420, damping: 28, mass: 0.7 }}
+              className="pointer-events-none absolute right-3 top-3 z-20 inline-flex items-center gap-1.5 rounded-full bg-black/55 px-2.5 py-1 text-[10px] font-bold text-white shadow-[0_10px_24px_rgba(0,0,0,0.28)] backdrop-blur-md"
+            >
+              <span className={`flex h-4 w-4 items-center justify-center rounded-full ${lockNotice === 'locked' ? 'bg-accent/20 text-accent' : 'bg-white/10 text-white/85'}`}>
+                {lockNotice === 'locked' ? <LockIcon className="h-2.5 w-2.5" /> : <UnlockIcon className="h-2.5 w-2.5" />}
+              </span>
+              <span>{lockNotice === 'locked' ? 'Terkunci' : 'Terbuka'}</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence initial={false}>
+          {state.showTrackInfo && state.hasTrack && (
+            <motion.div
+              key="track-info"
+              data-tauri-drag-region
+              initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
+              animate={reduceMotion ? { opacity: 1 } : { opacity: 1, y: 0 }}
+              exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: -8 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              className="flex shrink-0 items-center gap-2 px-4 pt-3"
+            >
+              {state.coverUrl ? (
+                <img
+                  src={state.coverUrl}
+                  alt=""
+                  className="h-7 w-7 rounded-md object-cover"
+                  draggable={false}
+                />
+              ) : (
+                <span className="h-7 w-7 rounded-md bg-white/10" />
+              )}
+              <span className="min-w-0 flex-1 truncate text-[11px] font-semibold text-white/90">
+                {state.title}
+              </span>
+              <span className="max-w-[45%] truncate text-[10px] text-white/55">{state.artist}</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <div
           data-tauri-drag-region
@@ -266,55 +317,66 @@ export default function LyricsOverlayPage() {
           )}
         </div>
 
-        <div className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-black/80 px-3 py-2 opacity-0 backdrop-blur-sm transition-opacity duration-200 group-hover:opacity-100">
-          {state.coverUrl ? (
-            <img
-              src={state.coverUrl}
-              alt=""
-              className="h-8 w-8 shrink-0 rounded-md object-cover"
-              draggable={false}
-            />
-          ) : (
-            <span className="h-8 w-8 shrink-0 rounded-md bg-white/10" />
+        <AnimatePresence initial={false}>
+          {!state.locked && (
+            <motion.div
+              key="overlay-controls"
+              initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 12, scale: 0.985 }}
+              animate={reduceMotion ? { opacity: 1 } : { opacity: 1, y: 0, scale: 1 }}
+              exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.985 }}
+              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              className="absolute inset-x-0 bottom-0 flex items-center gap-1.5 bg-black/80 px-3 py-2 opacity-0 backdrop-blur-sm transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100"
+            >
+              {state.coverUrl ? (
+                <img
+                  src={state.coverUrl}
+                  alt=""
+                  className="h-8 w-8 shrink-0 rounded-md object-cover"
+                  draggable={false}
+                />
+              ) : (
+                <span className="h-8 w-8 shrink-0 rounded-md bg-white/10" />
+              )}
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[11px] font-bold text-white">
+                  {state.title || 'Belum ada lagu'}
+                </p>
+                <p className="truncate text-[10px] text-white/55">
+                  {state.artist || 'Pilih lagu untuk mulai mendengar'}
+                </p>
+              </div>
+              <OverlayButton label="Lagu sebelumnya" onClick={() => sendCommand('previous')}>
+                <PrevIcon className="kinetic-icon kinetic-skip-back h-4 w-4" />
+              </OverlayButton>
+              <OverlayButton
+                label={state.isPlaying ? 'Jeda' : 'Putar'}
+                onClick={() => sendCommand('toggle')}
+                active
+              >
+                {state.isLoading ? (
+                  <SpinnerIcon className="h-4 w-4 animate-spin" />
+                ) : state.isPlaying ? (
+                  <PauseIcon className="h-3.5 w-3.5" />
+                ) : (
+                  <PlayIcon className="h-3.5 w-3.5 translate-x-[1px]" />
+                )}
+              </OverlayButton>
+              <OverlayButton label="Lagu berikutnya" onClick={() => sendCommand('next')}>
+                <NextIcon className="kinetic-icon kinetic-skip-forward h-4 w-4" />
+              </OverlayButton>
+              <OverlayButton
+                label={state.locked ? 'Buka kunci klik tembus' : 'Kunci klik tembus'}
+                onClick={() => sendCommand('toggle-lock')}
+              >
+                {state.locked ? <UnlockIcon className="h-4 w-4" /> : <LockIcon className="h-4 w-4" />}
+              </OverlayButton>
+              <OverlayButton label="Tutup lirik mengambang" onClick={() => sendCommand('close')}>
+                <CloseIcon className="kinetic-icon kinetic-close h-4 w-4" />
+              </OverlayButton>
+            </motion.div>
           )}
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-[11px] font-bold text-white">
-              {state.title || 'Belum ada lagu'}
-            </p>
-            <p className="truncate text-[10px] text-white/55">
-              {state.artist || 'Pilih lagu untuk mulai mendengar'}
-            </p>
-          </div>
-          <OverlayButton label="Lagu sebelumnya" onClick={() => sendCommand('previous')}>
-            <PrevIcon className="kinetic-icon kinetic-skip-back h-4 w-4" />
-          </OverlayButton>
-          <OverlayButton
-            label={state.isPlaying ? 'Jeda' : 'Putar'}
-            onClick={() => sendCommand('toggle')}
-            active
-          >
-            {state.isLoading ? (
-              <SpinnerIcon className="h-4 w-4 animate-spin" />
-            ) : state.isPlaying ? (
-              <PauseIcon className="h-3.5 w-3.5" />
-            ) : (
-              <PlayIcon className="h-3.5 w-3.5 translate-x-[1px]" />
-            )}
-          </OverlayButton>
-          <OverlayButton label="Lagu berikutnya" onClick={() => sendCommand('next')}>
-            <NextIcon className="kinetic-icon kinetic-skip-forward h-4 w-4" />
-          </OverlayButton>
-          <OverlayButton
-            label={state.locked ? 'Buka kunci klik tembus' : 'Kunci klik tembus'}
-            onClick={() => sendCommand('toggle-lock')}
-          >
-            {state.locked ? <UnlockIcon className="h-4 w-4" /> : <LockIcon className="h-4 w-4" />}
-          </OverlayButton>
-          <OverlayButton label="Tutup lirik mengambang" onClick={() => sendCommand('close')}>
-            <CloseIcon className="kinetic-icon kinetic-close h-4 w-4" />
-          </OverlayButton>
-        </div>
-      </div>
+        </AnimatePresence>
+      </motion.div>
     </div>
   )
 }
