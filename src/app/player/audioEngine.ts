@@ -51,7 +51,7 @@ const AUDIO_DEBUG = (() => {
  * `/api/stream` dengan HTTP 206, sehingga tidak ada byte audio yang diunduh
  * penuh atau disimpan di memori.
  */
-class AudioEngine {
+export class AudioEngine {
   private audio: HTMLAudioElement | null = null
   private partner: HTMLAudioElement | null = null
   private refCount = 0

@@ -4449,3 +4449,109 @@ Tidak ada jendela File Explorer baru yang dibuat oleh ketiga pemanggilan tersebu
 ### A49.7 Dampak
 
 Login Google, tautan Connect LAN, halaman rilis GitHub, dan unduhan APK kini selalu membuka browser default Windows, termasuk URL panjang dengan banyak `&`. Mode lokal, zero-copy `streamLocal()`, Local Lossless, Offline Cache, Automix, Visualizer, Floating Lyrics, Discord RPC, P0 sidecar/`backend.log`, dan P1 `X-Soniv-Token`/`403 LOOPBACK_ONLY` tidak berubah. `explorer.exe` hanya tersisa untuk membuka file/folder log lokal secara sengaja.
+
+## A50. Pengujian Stabilitas Batch 4 & Finalisasi Rilis v1.0.0 (Revisi 50, 4 Desember 2026)
+
+Batch 4 menutup rangkaian stabilisasi v1.0.0 yang mencakup revisi A47–A49. Fokus batch ini: menambah tes regresi untuk jalur kritikal yang belum terjaga, menjalankan verifikasi statis penuh, membangun ulang artefak Windows, dan menguji runtime nyata lewat HTTP + CDP WebView2.
+
+### A50.1 Infrastruktur Tes dan Refactor Kecil
+
+- `vitest.config.ts` kini memuat `src/**/*.test.ts`, `server/**/*.test.ts`, dan `api/**/*.test.ts`, dengan `setupFiles: ['src/test/setup.ts']`.
+- `src/test/setup.ts` (baru) menyediakan `localStorage` in-memory dan stub `window` minimal. Node 26 mengekspos `localStorage` eksperimental yang tidak dapat dipakai tanpa `--localstorage-file`, sedangkan `playerStore` membaca storage saat modul diimpor.
+- Refactor tanpa perubahan perilaku: `AudioEngine` diekspor untuk pengujian; `TtlCache` dipindah ke `api/_lib/ttlCache.ts`; predikat loopback diekstrak ke `server/accessGuard.ts`. `server/localRoutes.ts` dan `server/standalone.ts` memakai helper yang sama, sehingga urutan pengecekan dan respons `403 LOOPBACK_ONLY` tidak berubah.
+- `src/app/lib/firebase.ts` menambah status startup yang hanya mencatat nama env yang hilang dan `projectId` publik (tanpa kredensial); `src/main.tsx` memanggilnya. Status env tidak lengkap bersifat non-fatal agar aplikasi tetap dapat dibuka.
+- `package.json` menambah skrip `typecheck` (`tsc --noEmit`).
+
+### A50.2 Tes Jalur Kritikal
+
+Enam suite baru ditambahkan (total 13 file, 48 test):
+
+| Berkas | Perilaku yang dikunci |
+| --- | --- |
+| `src/app/store/playerStore.test.ts` | `partialize` membuang `spotifyCache`/`coverCache`/`playlistCovers`; migrasi/merge membatasi antrean ke `MAX_PLAYLIST_TRACKS`, cache 500/600/200, riwayat 50; status bermain/loading sementara direset; `QuotaExceededError` menandai `persistenceDegraded` dengan alasan `quota` |
+| `src/app/player/audioEngine.test.ts` | `load` lalu event `playing` mematikan spinner; guard 18 dtk menandai `loadingStalled` tanpa mematikan stream; error memicu tepat satu retry (`retry=1`) lalu terminal tanpa spinner; lagu online ditahan saat offline dan dimuat lagi saat `online`; `detach()` membersihkan semua timer (`vi.getTimerCount() === 0`) |
+| `api/_lib/ttlCache.test.ts` | eviksi LRU, pembaruan recency saat `get`, kedaluwarsa TTL, pemotongan `expiresAt` ke batas cache, `sweep`, `delete`, dan `size` |
+| `server/accessGuard.test.ts` | bentuk loopback `127.0.0.1`, `::1`, `::ffff:127.0.0.1`; alamat LAN bukan loopback; `/health`, `/api/network-info`, `/api/activity`, `/api/local/*`, `/api/offline*`, `/api/auth/google/*` wajib loopback; rute online biasa tidak terkena `403` loopback |
+| `src/app/store/authStore.test.ts` | hasil profil user lama yang selesai terlambat tidak boleh menimpa user baru; `signOut` menaikkan versi sehingga profil yang masih dimuat tidak menghidupkan sesi kembali |
+| `src/app/store/activityStore.test.ts` | namespace akun A dan B terisolasi; event baru hanya menulis ke namespace aktif; `clearForSignOut` kembali ke tamu dan mereset status sinkronisasi |
+
+Semua tes deterministik: tanpa jaringan eksternal, memakai fake timer atau mock modul, dan tidak mencetak nilai rahasia. Suite audio hanya memasang stub `Audio`/`navigator` di berkasnya sendiri.
+
+### A50.3 Hasil Verifikasi
+
+- `npm run typecheck`: 0 error.
+- `npm test`: 13 file, 48 test lulus.
+- `npx vitest run --sequence.shuffle`: 13 file, 48 test lulus (urutan acak), menandakan tidak ada ketergantungan antar-suite.
+- Coverage tertarget (bukan ambang global) untuk modul yang disentuh: `ttlCache.ts` 96,29% statement / 100% baris; `accessGuard.ts` 100% statement / 100% baris; `audioEngine.ts` 39,38% / 42,57%; `authStore.ts` 40,9% / 42,5%; `activityStore.ts` 19,02% / 20,65%; `playerStore.ts` 19,76% / 21,81%. Modul besar memang diuji pada jalur kritikal, bukan seluruh permukaan.
+- `npm run build`: lulus (`tsc --noEmit && vite build`, 633 modul).
+- `npm run backend:build`: lulus; metadata `v1.0.0 (b592047)`.
+- `cargo check` dan `cargo test --lib`: 6 test lulus.
+- Statis: 0 properti `border` di `src/`; 0 istilah komersial terlarang pada `src/`, `api/`, `server/`, `shared/`, `public/`, `reports/`, `index.html`, `package.json`, dan `DESIGN_RULES.md`; `src/config/release.ts` dan `src/hooks/useRelease.ts` tanpa diff.
+
+### A50.4 Audit `.env.local` dan Riwayat Git
+
+- `git log --all -- .env.local`: 0 commit. Berkas tidak pernah masuk riwayat Git.
+- `.gitignore:9` (`.env.*`) mengabaikan `.env.local`; `git check-ignore -v` mengonfirmasi.
+- Tepat 7 kunci: `VITE_FIREBASE_API_KEY`, `VITE_FIREBASE_AUTH_DOMAIN`, `VITE_FIREBASE_PROJECT_ID`, `VITE_FIREBASE_STORAGE_BUCKET`, `VITE_FIREBASE_MESSAGING_SENDER_ID`, `VITE_FIREBASE_APP_ID`, `VITE_GOOGLE_OAUTH_CLIENT_ID`. Nilai tidak pernah dicetak.
+- SHA-256 `28E1AB88D6A0026FF169F9595CACB7B95B8976699C369A8A00A4A471C4E48B73`, mtime `2026-12-03T10:38:34.4968222Z`. Hash dan mtime identik sebelum dan sesudah `npm run tauri:build`, jadi build tidak mengubah berkas.
+- `dist/assets/*.js` memuat `projectId` `dengerin-c2b40` dan konfigurasi Firebase. Kunci API web memang publik untuk klien Firebase dan tidak pernah dicetak ke log laporan ini.
+
+### A50.5 Artefak Windows dan Checksum
+
+`npm run tauri:build` lulus dan menghasilkan empat artefak utama:
+
+| Artefak | Ukuran (byte) | SHA-256 |
+| --- | ---: | --- |
+| `release/soniv.exe` | 12.754.432 | `5DC96F1473B5F297AC46B812E4F7C14FAB82112E746AD6AB9F700FD173A14F50` |
+| `release/soniv-setup.exe` | 33.429.867 | `E10CF0FA00324AFD5509F84CE42ADFF9B2D4E76B822114285559D0B42B6DEF8D` |
+| `release/node.exe` | 100.097.864 | `14319838B3F355E0398C13569A90270BCE4FC68F25189F58C59B03DADAE0E6D5` |
+| `release/resources/backend/standalone.mjs` | 2.012.040 | `9CB7288A027EC61D9854A96D835C589EEFF609FD3872AF4B2C071A85EC28BC8D` |
+
+`release/resources/backend/build-info.json`: `version` `1.0.0`, `buildId` `b592047`, `generatedAt` `2026-12-04T13:23:42.821Z`. Build ID merujuk commit sebelum Batch 4 dan sengaja tidak diubah (tidak ada amend). Kedua executable berstatus **`NotSigned`** menurut `Get-AuthenticodeSignature`; Windows SmartScreen dapat menampilkan peringatan pada mesin baru.
+
+### A50.6 Uji Runtime HTTP
+
+`release/soniv.exe` dijalankan dengan `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS=--remote-debugging-port=9222`. Backend siap dalam ~0,5 detik.
+
+| Permintaan | Dari | Hasil |
+| --- | --- | --- |
+| `GET /health` | `127.0.0.1` | `200`, `{"ok":true,"service":"soniv-backend","version":"1.0.0","buildId":"b592047",...}` |
+| `GET /api/network-info` | `127.0.0.1` | `200`, memuat `ip` `192.168.1.2`, `port` `3001`, `lanToken` (khusus loopback) |
+| `GET /health` | `192.168.1.2` | `403`, `{"error":"Hanya tersedia dari perangkat ini","code":"LOOPBACK_ONLY"}` |
+| `GET /api/auth/google/start` | `192.168.1.2` | `403 LOOPBACK_ONLY` |
+| `GET /api/network-info` | `192.168.1.2` | `403 LOOPBACK_ONLY` |
+
+Permintaan LAN benar-benar mencapai server dan dijawab `403` JSON, sehingga ini adalah kerja guard P1, bukan blokir firewall.
+
+### A50.7 Uji UI lewat CDP WebView2
+
+- Target: `http://tauri.localhost/app`, judul `soniv`, `#root` terisi, `__TAURI_INTERNALS__` tersedia.
+- Firebase aktif: Developer Panel > Sync Inspector menampilkan `Firebase: terkonfigurasi • dengerin-c2b40`.
+- Error runtime selama alur: 0 error konsol dan 0 exception.
+- Pemindaian token runtime (hanya menghitung, tidak mencetak nilai): 18 entri `localStorage`, 0 kunci bernama token, 1 nilai memuat string `token` sebagai nama field sesi LAN (perilaku yang diharapkan), 0 nilai hex 48 karakter, 0 entri `sessionStorage`, 0 cookie, dan tidak ada token di URL.
+- `backend.log` (`%APPDATA%\soniv\backend.log`, 5.714 karakter): 0 `access_token`/`id_token`/`refresh_token`/`client_secret`, 0 `Bearer`, 0 kode OAuth `code=`, 0 bingkai stack trace, 0 hex 48 karakter. Isi hanya banner `backend lokal aktif di http://127.0.0.1:3001 | LAN: http://192.168.1.2:3001`.
+
+### A50.8 Wrapped PNG
+
+Melalui CDP, `HTMLAnchorElement.prototype.click` di-override, slide Wrapped dimajukan ke slide 8/8, lalu tombol **Simpan PNG 1080x1920** diklik. Hasil tangkapan:
+
+- Nama unduhan: `soniv-wrapped-2026.png`.
+- `href` berawalan `data:image/png;base64,`.
+- Signature PNG valid (`89 50 4E 47 0D 0A 1A 0A`), IHDR `1080x1920`, ukuran 228.639 byte.
+- Berkas nyata tidak diklaim tersimpan karena klik anchor dicegat; penyimpanan lewat dialog OS belum diverifikasi (lihat A50.10).
+
+### A50.9 Penutupan Aplikasi
+
+`quit_app` dipanggil lewat `window.__TAURI_INTERNALS__.invoke('quit_app')` dan berhasil (`invoked: true`). Ini memakai jalur `shutdown_app()` yang sama dengan menu tray "quit". Dalam ~3 detik proses `soniv.exe` dan sidecar `node-x86_64-pc-windows-msvc.exe` hilang, port `3001` dan `9222` tertutup, dan tidak ada proses yatim.
+
+### A50.10 Yang Belum Diverifikasi (Manual)
+
+1. **Login Google asli end-to-end** — membuka browser, memilih akun, callback loopback, dan pembuatan profil Firestore belum dijalankan dengan akun nyata pada sesi ini.
+2. **Klik fisik ikon tray** — CDP tidak dapat mengklik tray OS. Jalur shutdown sudah diverifikasi lewat command `quit_app`, tetapi klik tray fisik (show/quit) tetap manual.
+3. **Penyimpanan PNG ke disk** — payload PNG 1080x1920 tervalidasi, tetapi dialog simpan OS dan berkas hasil akhir belum dikonfirmasi.
+4. **Perangkat LAN fisik kedua** — uji `403` dilakukan dari mesin yang sama lewat IP LAN; koneksi dari HP/PC lain dengan `X-Soniv-Token` belum diuji di sesi ini.
+5. **SmartScreen/UAC pada mesin bersih** — executable belum ditandatangani, sehingga perilaku peringatan Windows belum diverifikasi di lingkungan baru.
+
+### A50.11 Dampak
+
+Perubahan bersifat aditif dan menjaga perilaku: zero-copy `streamLocal()`, pass-through `Range`, Local Lossless, Offline Cache, Automix, Visualizer, Floating Lyrics, Discord RPC, Firebase Google Login + sinkronisasi Firestore, Wrapped 8 slide + ekspor PNG, P0 (`backend.log` dan shutdown bersih), serta P1 (`X-Soniv-Token` dan `403 LOOPBACK_ONLY`) tetap berjalan. Refactor `TtlCache`, `accessGuard`, dan ekspor `AudioEngine` tidak mengubah alur produksi; seluruh gerbang statis, unit, build, dan runtime yang dapat diotomatisasi sudah hijau.

@@ -5,7 +5,14 @@ import { networkInterfaces } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { apiRuntimeStats, createApiMiddleware, createLocalApiMiddleware, sweepApiCaches } from '../api/_lib/musicApi.js'
-import { createDesktopLocalRoutes, isLocalOnlyPath } from './localRoutes.js'
+import {
+  isDesktopAuthPath,
+  isHealthPath,
+  isLoopbackRequest,
+  isLocalOnlyPath,
+  isNetworkInfoPath,
+} from './accessGuard.js'
+import { createDesktopLocalRoutes } from './localRoutes.js'
 
 /**
  * youtubei.js mencetak stack "JIT generated this class" untuk node YouTube baru.
@@ -22,7 +29,6 @@ const HOST = '0.0.0.0'
 const LOOPBACK_HOST = '127.0.0.1'
 const PORT = 3001
 const PRIVATE_IPV4 = /^(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3})$/
-const LOOPBACK_ADDRESSES = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1'])
 /** Token LAN dibuat sekali per proses; desktop loopback tidak pernah memakainya. */
 const LAN_TOKEN = randomBytes(24).toString('hex')
 
@@ -92,14 +98,6 @@ function lanAddresses(): string[] {
   return found.sort((left, right) => (
     rank(left) - rank(right) || left.localeCompare(right, undefined, { numeric: true })
   ))
-}
-
-function isLoopbackAddress(address: string | undefined): boolean {
-  return typeof address === 'string' && LOOPBACK_ADDRESSES.has(address)
-}
-
-function isLoopbackRequest(req: IncomingMessage): boolean {
-  return isLoopbackAddress(req.socket.remoteAddress)
 }
 
 /**
@@ -494,17 +492,18 @@ async function handleDesktopAuth(req: IncomingMessage, res: ServerResponse, url:
 const server = createServer((req, res) => {
   const url = new URL(req.url ?? '/', `http://${LOOPBACK_HOST}:${PORT}`)
   const pathname = url.pathname
+  const method = req.method ?? 'GET'
   const loopback = isLoopbackRequest(req)
 
   // Rute login tidak boleh menyentuh CORS/LAN sama sekali: non-loopback selalu 403.
-  if (pathname.startsWith('/api/auth/google/') && !loopback) {
+  if (isDesktopAuthPath(pathname) && !loopback) {
     sendJson(res, 403, { error: 'Hanya tersedia dari perangkat ini', code: 'LOOPBACK_ONLY' })
     return
   }
 
   if (applyLocalHeaders(req, res)) return
 
-  if (pathname.startsWith('/api/auth/google/')) {
+  if (isDesktopAuthPath(pathname)) {
     void handleDesktopAuth(req, res, url).catch((error) => {
       if (res.headersSent || res.writableEnded) return
       sendJson(res, 500, { error: error instanceof Error ? error.message : 'Login gagal', code: 'AUTH_INTERNAL' })
@@ -512,7 +511,7 @@ const server = createServer((req, res) => {
     return
   }
 
-  if (pathname === '/health' && (req.method === 'GET' || req.method === 'HEAD')) {
+  if (isHealthPath(pathname, method)) {
     if (!loopback) {
       sendJson(res, 403, { error: 'Hanya tersedia dari perangkat ini', code: 'LOOPBACK_ONLY' })
       return
@@ -521,7 +520,7 @@ const server = createServer((req, res) => {
     res.statusCode = 200
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     res.setHeader('Cache-Control', 'no-store')
-    res.end(req.method === 'HEAD' ? undefined : JSON.stringify({
+    res.end(method === 'HEAD' ? undefined : JSON.stringify({
       ok: true,
       service: 'soniv-backend',
       version: BUILD_INFO.version,
@@ -533,7 +532,7 @@ const server = createServer((req, res) => {
     return
   }
 
-  if (pathname === '/api/network-info' && (req.method === 'GET' || req.method === 'HEAD')) {
+  if (isNetworkInfoPath(pathname, method)) {
     if (!loopback) {
       sendJson(res, 403, { error: 'Hanya tersedia dari perangkat ini', code: 'LOOPBACK_ONLY' })
       return
@@ -552,7 +551,7 @@ const server = createServer((req, res) => {
     res.statusCode = 200
     res.setHeader('Content-Type', 'application/json; charset=utf-8')
     res.setHeader('Cache-Control', 'no-store')
-    res.end(req.method === 'HEAD' ? undefined : JSON.stringify(body))
+    res.end(method === 'HEAD' ? undefined : JSON.stringify(body))
     return
   }
 

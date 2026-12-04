@@ -1,5 +1,6 @@
 ﻿import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { AudioQuality } from '../shared/types.js'
+import { isLoopbackRequest, isLocalOnlyPath } from './accessGuard.js'
 import { mimeFor, streamFile } from './httpFile.js'
 import {
   addRoot,
@@ -63,14 +64,7 @@ function text(value: unknown): string {
   return typeof value === 'string' ? value.trim() : ''
 }
 
-export function isLoopbackRequest(req: IncomingMessage): boolean {
-  const address = req.socket.remoteAddress ?? ''
-  return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1'
-}
-
-export function isLocalOnlyPath(pathname: string): boolean {
-  return pathname.startsWith('/api/local/') || pathname.startsWith('/api/offline') || pathname === '/api/activity'
-}
+export { isLoopbackRequest, isLocalOnlyPath }
 
 /**
  * Rute desktop yang hanya boleh diakses dari perangkat ini: perpustakaan lokal,

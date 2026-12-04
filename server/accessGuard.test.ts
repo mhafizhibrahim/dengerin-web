@@ -1,0 +1,63 @@
+import { describe, expect, it } from 'vitest'
+import type { IncomingMessage } from 'node:http'
+import {
+  isDesktopAuthPath,
+  isHealthPath,
+  isLocalOnlyPath,
+  isLoopbackAddress,
+  isLoopbackOnlyRequest,
+  isLoopbackRequest,
+  isNetworkInfoPath,
+} from './accessGuard'
+
+describe('accessGuard', () => {
+  it('mengenali seluruh bentuk alamat loopback kernel', () => {
+    expect(isLoopbackAddress('127.0.0.1')).toBe(true)
+    expect(isLoopbackAddress('::1')).toBe(true)
+    expect(isLoopbackAddress('::ffff:127.0.0.1')).toBe(true)
+    expect(isLoopbackAddress('192.168.1.10')).toBe(false)
+    expect(isLoopbackAddress('10.0.0.4')).toBe(false)
+    expect(isLoopbackAddress(undefined)).toBe(false)
+  })
+
+  it('membaca alamat dari socket permintaan', () => {
+    const request = (remoteAddress?: string) => ({ socket: { remoteAddress } }) as IncomingMessage
+    expect(isLoopbackRequest(request('127.0.0.1'))).toBe(true)
+    expect(isLoopbackRequest(request('192.168.1.10'))).toBe(false)
+    expect(isLoopbackRequest(request(undefined))).toBe(false)
+  })
+
+  it('menandai rute sensitif yang wajib loopback', () => {
+    expect(isDesktopAuthPath('/api/auth/google/start')).toBe(true)
+    expect(isDesktopAuthPath('/api/auth/google/poll')).toBe(true)
+    expect(isHealthPath('/health', 'GET')).toBe(true)
+    expect(isHealthPath('/health', 'HEAD')).toBe(true)
+    expect(isHealthPath('/health', 'POST')).toBe(false)
+    expect(isNetworkInfoPath('/api/network-info', 'GET')).toBe(true)
+    expect(isLocalOnlyPath('/api/local/library')).toBe(true)
+    expect(isLocalOnlyPath('/api/offline/state')).toBe(true)
+    expect(isLocalOnlyPath('/api/activity')).toBe(true)
+    expect(isLocalOnlyPath('/api/search')).toBe(false)
+  })
+
+  it('non-loopback wajib 403 untuk health, aktivitas, lokal, offline, dan login', () => {
+    const loopbackOnly = [
+      '/health',
+      '/api/network-info',
+      '/api/activity',
+      '/api/local/library',
+      '/api/offline/state',
+      '/api/auth/google/start',
+    ]
+    for (const pathname of loopbackOnly) {
+      expect(isLoopbackOnlyRequest(pathname, 'GET')).toBe(true)
+    }
+  })
+
+  it('rute online biasa tetap melewati gerbang token LAN, bukan 403 loopback', () => {
+    expect(isLoopbackOnlyRequest('/api/search', 'GET')).toBe(false)
+    expect(isLoopbackOnlyRequest('/api/stream', 'GET')).toBe(false)
+    expect(isLoopbackOnlyRequest('/api/browse', 'GET')).toBe(false)
+    expect(isLoopbackOnlyRequest('/health', 'POST')).toBe(false)
+  })
+})
