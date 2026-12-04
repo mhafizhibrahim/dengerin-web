@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type DragEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { motion } from 'framer-motion'
 import { Link, useNavigate } from 'react-router-dom'
 import { SPRING_SNAPPY } from '../lib/motion'
@@ -27,6 +27,7 @@ import {
 } from './AppIcons'
 import { openTrackContextMenu } from './ContextMenu'
 import { Cover, PlaylistArtwork } from './Media'
+import PortalMenu from './PortalMenu'
 import Tooltip from './Tooltip'
 
 type Filter = 'playlist' | 'liked' | 'artist'
@@ -101,6 +102,7 @@ function PlaylistRow({ playlist }: { playlist: LocalPlaylist }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [editing, setEditing] = useState(false)
   const [name, setName] = useState(playlist.name)
+  const menuTriggerRef = useRef<HTMLButtonElement>(null)
   const { active, handlers } = usePlaylistDrop(playlist.id)
 
   const commitName = () => {
@@ -155,10 +157,13 @@ function PlaylistRow({ playlist }: { playlist: LocalPlaylist }) {
           </span>
         </Link>
         <button
+          ref={menuTriggerRef}
           type="button"
           aria-label={`Opsi playlist ${playlist.name}`}
+          aria-haspopup="menu"
+          aria-expanded={menuOpen}
           onClick={() => setMenuOpen((value) => !value)}
-          className={`mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:bg-ink/10 hover:text-ink ${
+          className={`mr-1 flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-secondary transition-[background-color,color,opacity] duration-200 hover:bg-ink/10 hover:text-ink ${
             menuOpen ? 'bg-ink/10 text-ink' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
           }`}
         >
@@ -170,38 +175,47 @@ function PlaylistRow({ playlist }: { playlist: LocalPlaylist }) {
           Lepaskan di sini
         </span>
       )}
-      {menuOpen && (
-        <div data-overlay="true" className="absolute right-1 top-9 z-30 w-48 rounded-xl bg-elevated-2 p-2 shadow-[0_18px_44px_rgba(0,0,0,0.65)]">
+      <PortalMenu
+        open={menuOpen}
+        anchorRef={menuTriggerRef}
+        onClose={() => setMenuOpen(false)}
+        label={`Opsi playlist ${playlist.name}`}
+        width={192}
+        align="end"
+      >
           <button
             type="button"
+            role="menuitem"
             onClick={() => { setEditing(true); setMenuOpen(false) }}
-            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-secondary hover:bg-ink/10 hover:text-ink"
+            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-secondary transition-colors duration-200 hover:bg-ink/10 hover:text-ink"
           >
             <PencilIcon className="h-4 w-4" /> Ubah nama
           </button>
           <button
             type="button"
+            role="menuitem"
             onClick={() => { togglePin(playlist.id); setMenuOpen(false) }}
-            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-secondary hover:bg-ink/10 hover:text-ink"
+            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-secondary transition-colors duration-200 hover:bg-ink/10 hover:text-ink"
           >
             <PinIcon className="h-4 w-4" /> {playlist.pinned ? 'Lepaskan sematan' : 'Sematkan ke atas'}
           </button>
           <button
             type="button"
+            role="menuitem"
             onClick={() => { remove(playlist.id); setMenuOpen(false) }}
-            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-secondary hover:bg-ink/10 hover:text-ink"
+            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-secondary transition-colors duration-200 hover:bg-ink/10 hover:text-ink"
           >
             <TrashIcon className="h-4 w-4" /> Hapus playlist
           </button>
           <button
             type="button"
+            role="menuitem"
             onClick={() => { navigate(playlistTarget(playlist)); setMenuOpen(false) }}
-            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-secondary hover:bg-ink/10 hover:text-ink"
+            className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-xs font-semibold text-secondary transition-colors duration-200 hover:bg-ink/10 hover:text-ink"
           >
             <CheckIcon className="h-4 w-4" /> Buka playlist
           </button>
-        </div>
-      )}
+      </PortalMenu>
     </div>
   )
 }

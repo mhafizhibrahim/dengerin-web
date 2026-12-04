@@ -175,15 +175,16 @@ export default function ArtistPage() {
                       whileHover="hover"
                       className="group relative rounded-xl bg-panel p-3 transition-colors duration-200 hover:bg-elevated"
                     >
-                      <div className="relative aspect-square w-full">
-                        <Cover src={card.thumbnail} videoId={card.videoId} alt="" className="aspect-square w-full rounded-lg" logoClassName="h-10 w-10" />
-                        <PlayCircle
-                          size="md"
-                          label={`Putar ${card.title}`}
-                          playing={activeInList && isPlaying}
-                          onClick={playAll}
-                          className="absolute bottom-2 right-2 translate-y-2 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100 hover:scale-105"
-                        />
+                      <div className="relative aspect-square w-full overflow-hidden rounded-lg">
+                        <Cover src={card.thumbnail} videoId={card.videoId} alt="" className="h-full w-full rounded-lg transition-transform duration-300 ease-soft group-hover:scale-[1.04]" logoClassName="h-10 w-10" />
+                        <span className="absolute bottom-2 right-2 translate-y-2 opacity-0 transition-[opacity,transform] duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100">
+                          <PlayCircle
+                            size="md"
+                            label={`Putar ${card.title}`}
+                            playing={activeInList && isPlaying}
+                            onClick={playAll}
+                          />
+                        </span>
                       </div>
                       <p className="mt-3 truncate text-sm font-bold text-white">{card.title}</p>
                       <p className="mt-0.5 truncate text-xs text-secondary">{card.subtitle}</p>

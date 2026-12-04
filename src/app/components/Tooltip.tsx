@@ -8,6 +8,8 @@ import {
   type ReactElement,
 } from 'react'
 import { createPortal } from 'react-dom'
+import { AnimatePresence, motion } from 'framer-motion'
+import { EASE_SOFT } from '../lib/motion'
 
 type TooltipSide = 'top' | 'bottom' | 'right'
 
@@ -97,16 +99,24 @@ export default function Tooltip({
       >
         {children}
       </span>
-      {open && !disabled && createPortal(
-        <div
-          ref={tipRef}
-          id={id}
-          role="tooltip"
-          style={{ left: position.left, top: position.top }}
-          className="fixed bg-elevated-2 text-ink text-[13px] font-medium leading-none px-2.5 py-2 rounded-[4px] shadow-[0_8px_24px_rgba(0,0,0,0.65)] whitespace-nowrap pointer-events-none select-none z-[70]"
-        >
-          {label}
-        </div>,
+      {createPortal(
+        <AnimatePresence>
+          {open && !disabled && (
+            <motion.div
+              ref={tipRef}
+              id={id}
+              role="tooltip"
+              initial={{ opacity: 0, scale: 0.98, y: side === 'top' ? 2 : -2 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.98 }}
+              transition={{ duration: 0.12, ease: EASE_SOFT }}
+              style={{ left: position.left, top: position.top }}
+              className="pointer-events-none fixed z-[70] select-none whitespace-nowrap rounded-[4px] bg-elevated-2 px-2.5 py-2 text-[13px] font-medium leading-none text-ink shadow-[0_8px_24px_rgba(0,0,0,0.65)]"
+            >
+              {label}
+            </motion.div>
+          )}
+        </AnimatePresence>,
         document.body,
       )}
     </>

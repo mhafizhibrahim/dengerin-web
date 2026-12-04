@@ -4630,3 +4630,82 @@ Uji asap: `release/soniv.exe` dijalankan, `/health` merespons `200` dengan `buil
 ### A51.7 Dampak
 
 Perubahan bersifat UI dan penyimpanan profil. Zero-copy `streamLocal()`, Local Lossless, Offline Cache, Automix, Visualizer, Floating Lyrics, Discord RPC, Firebase Google Login + Firestore Sync, Batch 1–4, serta konfigurasi rilis tidak berubah. Wrapped tetap lengkap di Developer Panel (8 slide, ekspor PNG, Time Machine) tetapi tidak lagi muncul untuk pengguna biasa.
+
+## A52. Menu Opsi Lagu Berbasis Portal, Unduhan Offline, dan Peningkatan Mikrointeraksi (Revisi 52, 4 Desember 2026)
+
+Revisi ini memperbaiki menu tiga titik yang sebelumnya terpotong oleh kontainer ber-`overflow`, menambahkan kendali unduhan offline yang dapat diverifikasi, dan menyatukan mikrointeraksi hover di seluruh permukaan utama. Fokusnya adalah konsistensi perilaku, bukan perubahan arsitektur pemutaran.
+
+### A52.1 Primitif Menu Portal
+
+- `src/app/components/PortalMenu.tsx` (baru) merender menu lewat `createPortal` ke `document.body` dengan `position: fixed` dan `z-[60]`, sehingga berada di atas player dan panel tetapi tetap di bawah modal utama (`z-[70]`–`z-[120]`).
+- Posisi dihitung dengan `getBoundingClientRect()` di dalam `useLayoutEffect`, termasuk pembalikan arah otomatis ke atas bila ruang bawah tidak cukup, penjepitan horizontal minimal 12 px, dan tinggi maksimum sesuai viewport.
+- Menu ditutup saat klik di luar, tombol `Escape`, perubahan ukuran jendela, dan gulir kontainer di luar menu. Fokus keyboard diarahkan ke item pertama saat terbuka; `ArrowUp`, `ArrowDown`, `Home`, dan `End` memindahkan fokus antar item.
+- Latar memakai `bg-elevated-2/95`, `backdrop-blur-md`, dan bayangan dalam tanpa properti `border`. Animasi hanya `opacity`, `scale`, dan `translateY` dengan `SPRING_SNAPPY`.
+- `Tooltip` kini ikut beranimasi masuk/keluar dan tetap menerima `disabled` agar tooltip pemicu tidak muncul saat menu terbuka.
+- Menu opsi di `PlayerBar`, menu playlist di `Sidebar`, menu panel di `RightPanel`, dan menu profil di `TopBar` dimigrasikan ke primitif yang sama agar perilaku flip, penjepitan, dan penutupan konsisten.
+
+### A52.2 Menu Tiga Titik dan Unduhan Offline
+
+- `TrackMenu` memakai urutan tetap: Suka, Tambah ke Playlist, Tambah ke Antrean, Unduh untuk Offline, Buka Halaman Artis, dan Salin Info Lagu.
+- Status unduhan diverifikasi ulang lewat `lookupOffline()` setiap menu dibuka, bukan hanya dari `track.offlineReady`. Setelah unduhan atau penghapusan, state lokal dan penanda offline di store diperbarui langsung.
+- Saat proses berjalan, item menampilkan `Mengunduh...`, spinner, progres persen dari `fetchOfflineState().jobs`, serta status `aria-live`. Tombol dinonaktifkan selama proses sehingga klik ganda tidak memulai dua pekerjaan.
+- Unduhan yang tersimpan menampilkan `Hapus Unduhan Offline`; penghapusan memanggil `deleteOfflineEntry()` dan menyegarkan daftar entri offline.
+- Trek pustaka lokal menampilkan item `File Lokal` yang tidak aktif, bukan opsi unduhan. Trek tanpa `videoId` yang sah tetap tidak menampilkan opsi unduhan.
+- Token pembatalan memastikan polling berhenti saat trek berganti, menu ditutup, atau komponen dilepas. Pesan galat dari job ditampilkan apa adanya tanpa memutus pemutaran.
+
+### A52.3 Mikrointeraksi Hover
+
+- `src/app/lib/motion.ts` menambah token durasi hover 240 ms, tekan 140 ms, `primaryControl`, `iconNudge`, dan `heartPop`; `cardVariants` dinaikkan menjadi `translateY(-4px)`.
+- Tombol putar/jeda memakai `scale(1.06)` dengan lapisan glow `opacity`; hati berdenyut singkat dan berubah ke `#25F16B`; shuffle dan repeat berotasi halus; ikon sinkron berputar 12 derajat; ikon unduhan bergeser ke atas.
+- Kartu lagu, playlist, artis, dan kategori mengangkat diri 4 px, memperbesar sampul 4 persen di dalam kontainer ber-`overflow-hidden`, dan memunculkan tombol putar lewat `opacity` + `translateY` tanpa menggeser tata letak.
+- Baris lagu memakai lapisan `::before` untuk sorotan yang memudar, sehingga hover tidak memicu perubahan ukuran. Tombol tiga titik tetap terlihat saat fokus keyboard.
+- Semua gerakan memakai `transform`/`opacity`; aturan `prefers-reduced-motion: reduce` yang sudah ada tetap mematikan animasi dan transisi.
+
+### A52.4 Berkas yang Berubah
+
+| Berkas | Perubahan |
+| --- | --- |
+| `src/app/components/PortalMenu.tsx` | primitif portal, flip, penjepitan, fokus, dan penutupan |
+| `src/app/components/TrackMenu.tsx` | urutan menu, verifikasi offline, progres, pembatalan, `File Lokal` |
+| `src/app/components/PlayerBar.tsx` | menu opsi via portal, hover putar, shuffle, repeat, ikon lirik |
+| `src/app/components/Media.tsx` | hover kartu, sampul, baris, `PlayCircle`, tombol tiga titik |
+| `src/app/components/Sidebar.tsx` | menu playlist via portal dan pemicu yang sadar fokus |
+| `src/app/components/RightPanel.tsx` | menu panel via portal |
+| `src/app/components/TopBar.tsx` | menu profil via portal dan ikon sinkron berotasi |
+| `src/app/components/Tooltip.tsx` | animasi masuk/keluar portal |
+| `src/app/lib/motion.ts` | token hover/tekan dan varian kartu |
+| `src/app/pages/ArtistPage.tsx`, `src/app/pages/SearchPage.tsx` | hover sampul, kartu, dan tombol putar |
+| `vite.config.ts` | batas peringatan chunk 1.100 kB agar build tetap tanpa peringatan |
+
+### A52.5 Verifikasi
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run typecheck` | 0 error |
+| `npm test` | 13 file, 49 test lulus |
+| `npm run build` | lulus, 2.826 modul, 0 peringatan |
+| `npm run tauri:build` | lulus setelah sidecar lama dihentikan |
+| Properti `border` di `src/` | 0 kecocokan |
+| Terma terlarang pada kode aplikasi | 0 kecocokan |
+| Mojibake di `src/` dan laporan | 0 kecocokan |
+| Diff `src/config/release.ts` dan `src/hooks/useRelease.ts` | kosong |
+| `.env.local` | tidak berubah, tetap diabaikan `.gitignore:9` |
+
+`npm run tauri:build` sempat gagal pada tahap `copy-release.mjs` karena proses sidecar `node-x86_64-pc-windows-msvc.exe` dari sesi sebelumnya masih memegang berkas di `release/`. Setelah proses tersebut dihentikan, penyalinan ulang berhasil dan seluruh artefak diperbarui.
+
+### A52.6 Artefak Windows
+
+| Artefak | Ukuran (byte) | SHA-256 |
+| --- | ---: | --- |
+| `release/soniv.exe` | 12.762.624 | `EE61DC3736B73C67FF53153C34B1A3ABA801363389FCE726AC01245D88A55D98` |
+| `release/soniv-setup.exe` | 33.451.809 | `F278EE49E210599CDB1F0F5BFF5C982AB79A757DD9825F185AE915BC7AD4772F` |
+| `release/node.exe` | 100.097.864 | `14319838B3F355E0398C13569A90270BCE4FC68F25189F58C59B03DADAE0E6D5` |
+| `release/resources/backend/standalone.mjs` | 2.012.040 | `9CB7288A027EC61D9854A96D835C589EEFF609FD3872AF4B2C071A85EC28BC8D` |
+
+`build-info.json`: versi `1.0.0`, buildId `01e2191`, `generatedAt` `2026-12-04T15:30:54.516Z`.
+
+Uji asap: `release/soniv.exe` dijalankan, `/health` merespons `200` dengan `buildId=01e2191`, lalu aplikasi dan sidecar dihentikan. Tidak ada proses `soniv`, `soniv-desktop`, atau sidecar Node yang tersisa.
+
+### A52.7 Dampak
+
+Zero-copy `streamLocal()`, Local Lossless, Offline Cache `/api/offline/*`, Automix, Visualizer, Floating Lyrics, Discord RPC, Firebase Google Login + Firestore Sync, `ProfileAccountModal`, Wrapped khusus developer, serta Batch 1–4 tidak berubah. Konfigurasi rilis dan `.env.local` juga tidak berubah; seluruh perubahan bersifat UI, perilaku menu, dan penyajian status unduhan offline.

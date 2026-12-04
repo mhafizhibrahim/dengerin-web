@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { motion } from 'framer-motion'
 import { Link, useNavigate } from 'react-router-dom'
-import { cardVariants, controlTap, staggerContainer } from '../lib/motion'
+import { cardVariants, primaryControl, staggerContainer } from '../lib/motion'
 import type { ApiTrack as Track } from '../../../shared/types'
 import SonivLogo from '../../components/SonivLogo'
 import { artworkFallbackChain, squareCropClass, youtubeArtwork } from '../lib/artwork'
@@ -168,15 +168,19 @@ export function PlayCircle({ playing, onClick, label, className = '', size = 'lg
           event.stopPropagation()
           onClick()
         }}
-        className={`flex shrink-0 items-center justify-center rounded-full bg-[#25F16B] text-black shadow-[0_8px_20px_rgba(0,0,0,0.5)] ${PLAY_SIZES[size]} ${className}`}
-        {...controlTap}
+        className={`group/play relative flex shrink-0 items-center justify-center rounded-full bg-[#25F16B] text-black shadow-[0_8px_20px_rgba(0,0,0,0.5)] ${PLAY_SIZES[size]} ${className}`}
+        {...primaryControl}
       >
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute -inset-1 rounded-full bg-[#25F16B]/35 opacity-0 blur-md transition-opacity duration-200 group-hover/play:opacity-100"
+        />
         {playing && isLoading ? (
-          <SpinnerIcon className="h-5 w-5 animate-spin" />
+          <SpinnerIcon className="relative h-5 w-5 animate-spin" />
         ) : playing ? (
-          <PauseIcon className="h-4 w-4" />
+          <PauseIcon className="relative h-4 w-4" />
         ) : (
-          <PlayIcon className="h-5 w-5 translate-x-[1px]" />
+          <PlayIcon className="relative h-5 w-5 translate-x-[1px]" />
         )}
       </motion.button>
     </Tooltip>
@@ -210,19 +214,23 @@ type IconActionProps = {
 export function IconAction({ label, onClick, children, active = false, className = '' }: IconActionProps) {
   return (
     <Tooltip label={label} side="top">
-      <button
+      <motion.button
         type="button"
         aria-label={label}
         onClick={(event) => {
           event.stopPropagation()
           onClick()
         }}
-        className={`flex h-8 w-8 items-center justify-center rounded-full transition-[background-color,color,transform] duration-200 ease-soft hover:bg-white/10 active:scale-95 ${
-          active ? 'text-accent' : 'text-secondary hover:text-ink'
+        whileHover={{ scale: 1.08 }}
+        whileTap={{ scale: 0.88 }}
+        animate={active ? { scale: [1, 1.16, 1] } : { scale: 1 }}
+        transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+        className={`flex h-8 w-8 items-center justify-center rounded-full transition-[background-color,color] duration-200 ease-soft hover:bg-white/10 ${
+          active ? 'text-[#25F16B]' : 'text-secondary hover:text-ink'
         } ${className}`}
       >
         {children}
-      </button>
+      </motion.button>
     </Tooltip>
   )
 }
@@ -292,7 +300,7 @@ function TrackRow({
       draggable
       onDragStart={(event) => setDraggedTrack(event, track)}
       onContextMenu={(event) => openTrackContextMenu(event, track, source, playlistId)}
-      className="group grid h-14 grid-cols-[28px_minmax(0,5fr)_minmax(0,3fr)_76px_84px] items-center gap-3 rounded-lg px-3 py-2 transition-colors duration-200 hover:bg-white/[0.07] active:cursor-grabbing max-lg:grid-cols-[28px_minmax(0,5fr)_76px_84px]"
+      className="group relative grid h-14 grid-cols-[28px_minmax(0,5fr)_minmax(0,3fr)_76px_84px] items-center gap-3 rounded-lg px-3 py-2 before:pointer-events-none before:absolute before:inset-0 before:rounded-lg before:bg-white/[0.07] before:opacity-0 before:transition-opacity before:duration-200 before:content-[''] hover:before:opacity-100 active:cursor-grabbing max-lg:grid-cols-[28px_minmax(0,5fr)_76px_84px]"
     >
       <button
         type="button"
@@ -363,7 +371,7 @@ function TrackRow({
 
       <div className="flex items-center justify-end gap-1">
         <span className="tabular-nums text-xs text-secondary">{formatTime(track.duration)}</span>
-        <TrackMenu track={track} />
+        <TrackMenu track={track} triggerClassName="opacity-0 transition-opacity duration-200 group-hover:opacity-100 group-focus-within:opacity-100" />
       </div>
     </div>
   )
@@ -465,15 +473,16 @@ export function SectionRow({ title, subtitle, tracks, onSeeAll }: SectionRowProp
               onDoubleClick={() => navigate(`/app/artist/${encodeURIComponent(track.channelId || track.artist)}?name=${encodeURIComponent(track.artist)}`)}
               onContextMenu={(event) => openTrackContextMenu(event, track, tracks)}
             >
-              <div className="relative aspect-square w-full">
-                <Cover src={track.coverUrl || track.thumbnail} videoId={track.videoId} alt="" className="aspect-square w-full rounded-lg" logoClassName="h-10 w-10" />
-                <PlayCircle
-                  size="md"
-                  label={`Putar ${track.title}`}
-                  playing={active && isPlaying}
-                  onClick={() => playQueue(tracks, tracks.indexOf(track))}
-                  className="absolute bottom-2 right-2 opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 group-focus-within:opacity-100 group-focus-within:translate-y-0 hover:scale-105"
-                />
+              <div className="relative aspect-square w-full overflow-hidden rounded-lg">
+                <Cover src={track.coverUrl || track.thumbnail} videoId={track.videoId} alt="" className="h-full w-full rounded-lg transition-transform duration-300 ease-soft group-hover:scale-[1.04]" logoClassName="h-10 w-10" />
+                <span className="absolute bottom-2 right-2 translate-y-2 opacity-0 transition-[opacity,transform] duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100">
+                  <PlayCircle
+                    size="md"
+                    label={`Putar ${track.title}`}
+                    playing={active && isPlaying}
+                    onClick={() => playQueue(tracks, tracks.indexOf(track))}
+                  />
+                </span>
               </div>
               <p className={`mt-3 truncate text-sm font-bold ${active ? 'text-accent' : 'text-ink'}`}>{track.title}</p>
               <p className="mt-0.5 truncate text-xs text-secondary">{track.artist}</p>
@@ -522,21 +531,22 @@ export function PlaylistCardRow({ playlists, title, subtitle }: PlaylistCardRowP
                 if (first) openTrackContextMenu(event, first, playlist.tracks, playlist.id)
               }}
             >
-              <div className="relative aspect-square w-full">
-                <Link to={target} className="block h-full w-full rounded-lg">
+              <div className="relative aspect-square w-full overflow-hidden rounded-lg">
+                <Link to={target} className="block h-full w-full overflow-hidden rounded-lg">
                   <PlaylistArtwork
                     playlist={playlist}
-                    className="aspect-square w-full rounded-lg"
+                    className="h-full w-full rounded-lg transition-transform duration-300 ease-soft group-hover:scale-[1.04]"
                     logoClassName="h-10 w-10"
                   />
                 </Link>
-                <PlayCircle
-                  size="md"
-                  label={`Putar ${playlist.name}`}
-                  playing={active && isPlaying}
-                  onClick={() => playQueue(playlist.tracks, 0)}
-                  className="absolute bottom-2 right-2 opacity-0 translate-y-2 group-hover:opacity-100 group-hover:translate-y-0 group-focus-within:opacity-100 group-focus-within:translate-y-0 hover:scale-105"
-                />
+                <span className="absolute bottom-2 right-2 translate-y-2 opacity-0 transition-[opacity,transform] duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100">
+                  <PlayCircle
+                    size="md"
+                    label={`Putar ${playlist.name}`}
+                    playing={active && isPlaying}
+                    onClick={() => playQueue(playlist.tracks, 0)}
+                  />
+                </span>
               </div>
               <Link to={target} className={`mt-3 block truncate text-sm font-bold hover:underline ${active ? 'text-accent' : 'text-ink'}`}>
                 {playlist.name}
@@ -581,19 +591,20 @@ export function QuickGrid({ tracks, title }: QuickGridProps) {
                 state={{ title: track.title, context: tracks }}
                 className="flex min-w-0 flex-1 items-center gap-3 p-2"
               >
-                <Cover src={track.coverUrl || track.thumbnail} videoId={track.videoId} alt="" className="h-14 w-14 rounded-md" logoClassName="h-6 w-6" />
+                <Cover src={track.coverUrl || track.thumbnail} videoId={track.videoId} alt="" className="h-14 w-14 rounded-md transition-transform duration-300 ease-soft group-hover:scale-[1.04]" logoClassName="h-6 w-6" />
                 <span className="min-w-0">
                   <span className={`block truncate text-sm font-bold ${active ? 'text-accent' : 'text-ink'}`}>{track.title}</span>
                   <span className="mt-0.5 block truncate text-xs text-secondary">{track.artist}</span>
                 </span>
               </Link>
-              <PlayCircle
-                size="md"
-                label={`Putar ${track.title}`}
-                playing={active && isPlaying}
-                onClick={() => playQueue(tracks, tracks.indexOf(track))}
-                className="absolute right-3 top-1/2 -translate-y-1/2 opacity-0 scale-95 group-hover:opacity-100 group-hover:scale-100 group-focus-within:opacity-100 group-focus-within:scale-100"
-              />
+              <span className="absolute right-3 top-1/2 -translate-y-1/2 scale-95 opacity-0 transition-[opacity,transform] duration-200 group-hover:scale-100 group-hover:opacity-100 group-focus-within:scale-100 group-focus-within:opacity-100">
+                <PlayCircle
+                  size="md"
+                  label={`Putar ${track.title}`}
+                  playing={active && isPlaying}
+                  onClick={() => playQueue(tracks, tracks.indexOf(track))}
+                />
+              </span>
             </motion.div>
           )
         })}

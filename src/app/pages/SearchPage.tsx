@@ -235,8 +235,8 @@ function PlaylistCard({ playlist, className = 'w-[152px] shrink-0' }: { playlist
       whileHover="hover"
       className={`group relative cursor-pointer rounded-xl bg-panel p-3 text-left transition-colors duration-200 hover:bg-elevated ${className}`}
     >
-      <div className="relative aspect-square w-full">
-        <Cover src={playlist.coverUrl} alt="" className="aspect-square w-full rounded-lg" logoClassName="h-10 w-10" />
+      <div className="relative aspect-square w-full overflow-hidden rounded-lg">
+        <Cover src={playlist.coverUrl} alt="" className="h-full w-full rounded-lg transition-transform duration-300 ease-soft group-hover:scale-[1.04]" logoClassName="h-10 w-10" />
         <Tooltip label={`Putar ${playlist.title}`} side="top" wrapperClassName="absolute bottom-2 right-2">
           <button
             type="button"
@@ -600,7 +600,9 @@ export default function SearchPage() {
                         whileHover="hover"
                         className="group w-[152px] shrink-0 rounded-xl bg-panel p-4 text-left transition-colors duration-200 hover:bg-elevated"
                       >
-                        <Cover src={artist.thumbnail} alt="" className="aspect-square w-full rounded-full" logoClassName="h-10 w-10" />
+                        <span className="block overflow-hidden rounded-full">
+                          <Cover src={artist.thumbnail} alt="" className="aspect-square w-full rounded-full transition-transform duration-300 ease-soft group-hover:scale-[1.04]" logoClassName="h-10 w-10" />
+                        </span>
                         <p className="mt-3 truncate text-sm font-bold">{artist.name}</p>
                         <p className="text-xs text-secondary">Artis</p>
                       </motion.button>
@@ -647,7 +649,9 @@ export default function SearchPage() {
                       whileHover="hover"
                       className="rounded-xl bg-panel p-4 text-left transition-colors duration-200 hover:bg-elevated"
                     >
-                      <Cover src={artist.thumbnail} alt="" className="aspect-square w-full rounded-full" logoClassName="h-10 w-10" />
+                      <span className="block overflow-hidden rounded-full">
+                        <Cover src={artist.thumbnail} alt="" className="aspect-square w-full rounded-full transition-transform duration-300 ease-soft group-hover:scale-[1.04]" logoClassName="h-10 w-10" />
+                      </span>
                       <p className="mt-3 truncate text-sm font-bold">{artist.name}</p>
                       <p className="text-xs text-secondary">Artis</p>
                     </motion.button>

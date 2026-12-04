@@ -28,6 +28,7 @@ import {
   UserGearIcon,
 } from './AppIcons'
 import Tooltip from './Tooltip'
+import PortalMenu from './PortalMenu'
 
 export default function TopBar() {
   const navigate = useNavigate()
@@ -37,7 +38,7 @@ export default function TopBar() {
   const spotifyLink = spotifyPlaylistLink(query)
   const [profileOpen, setProfileOpen] = useState(false)
   const [confirmSignOut, setConfirmSignOut] = useState(false)
-  const profileRef = useRef<HTMLDivElement>(null)
+  const profileTriggerRef = useRef<HTMLButtonElement>(null)
   const update = useDesktopUpdate()
   const panelOpen = usePlayerStore((state) => state.panelOpen)
   const panelMode = usePlayerStore((state) => state.panelMode)
@@ -63,14 +64,6 @@ export default function TopBar() {
     }, 350)
     return () => window.clearTimeout(timer)
   }, [query, spotifyLink, location.pathname, navigate])
-
-  useEffect(() => {
-    const onPointerDown = (event: PointerEvent) => {
-      if (!profileRef.current?.contains(event.target as Node)) { setProfileOpen(false); setConfirmSignOut(false) }
-    }
-    window.addEventListener('pointerdown', onPointerDown)
-    return () => window.removeEventListener('pointerdown', onPointerDown)
-  }, [])
 
   const browse = () => {
     setQuery('')
@@ -188,14 +181,28 @@ export default function TopBar() {
           )}
         </Tooltip>
 
-        <div className="relative" ref={profileRef}>
-          <button type="button" aria-label="Profil" aria-expanded={profileOpen} onClick={() => { setProfileOpen((value) => !value); setConfirmSignOut(false) }} className="flex h-9 w-9 items-center justify-center rounded-full bg-elevated p-1 transition-transform duration-200 hover:scale-105">
+        <div className="relative">
+          <button
+            ref={profileTriggerRef}
+            type="button"
+            aria-label="Profil"
+            aria-haspopup="menu"
+            aria-expanded={profileOpen}
+            onClick={() => { setProfileOpen((value) => !value); setConfirmSignOut(false) }}
+            className="flex h-9 w-9 items-center justify-center rounded-full bg-elevated p-1 transition-transform duration-200 hover:scale-105 active:scale-95"
+          >
             <span className="flex h-full w-full items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-accent to-[#1E7F8C] text-[12px] font-extrabold text-black">
               {auth.profile?.avatarUrl ? <img src={auth.profile.avatarUrl} alt="" className="h-full w-full object-cover" /> : initial}
             </span>
           </button>
-          {profileOpen && (
-            <div data-overlay="true" className="animate-pop-in absolute right-0 top-11 z-40 w-[280px] rounded-2xl bg-elevated p-2 shadow-[0_18px_50px_rgba(0,0,0,0.65)]">
+          <PortalMenu
+            open={profileOpen}
+            anchorRef={profileTriggerRef}
+            onClose={() => { setProfileOpen(false); setConfirmSignOut(false) }}
+            label="Menu profil"
+            width={280}
+            align="end"
+          >
               <button type="button" onClick={() => { setProfileOpen(false); openProfileAccountModal('profile') }} className="flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left transition-colors duration-200 hover:bg-ink/[0.06]">
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-gradient-to-br from-accent to-[#1E7F8C] text-sm font-extrabold text-black">
                   {auth.profile?.avatarUrl ? <img src={auth.profile.avatarUrl} alt="" className="h-full w-full object-cover" /> : initial}
@@ -216,7 +223,7 @@ export default function TopBar() {
               <div className="my-1 h-px bg-ink/[0.06]" aria-hidden="true" />
 
               <button type="button" onClick={() => { setProfileOpen(false); openProfileAccountModal('profile') }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium text-secondary transition-colors duration-200 hover:bg-ink/[0.07] hover:text-ink"><UserGearIcon className="h-4 w-4 shrink-0" />Profil &amp; Kelola Akun</button>
-              <button type="button" onClick={() => { setProfileOpen(false); void syncNow('manual') }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium text-secondary transition-colors duration-200 hover:bg-ink/[0.07] hover:text-ink"><SyncIcon className="h-4 w-4 shrink-0" />Sinkronkan Sekarang</button>
+              <button type="button" onClick={() => { setProfileOpen(false); void syncNow('manual') }} className="group/sync flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium text-secondary transition-colors duration-200 hover:bg-ink/[0.07] hover:text-ink"><SyncIcon className="h-4 w-4 shrink-0 transition-transform duration-200 group-hover/sync:rotate-12" />Sinkronkan Sekarang</button>
               <button type="button" onClick={() => { setProfileOpen(false); if (isDesktopApp) openSettingsModal('audio'); else navigate('/app/settings') }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium text-secondary transition-colors duration-200 hover:bg-ink/[0.07] hover:text-ink"><SettingsIcon className="h-4 w-4 shrink-0" />Pengaturan</button>
               {isDev && <button type="button" onClick={() => { setProfileOpen(false); openDeveloperPanel() }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium text-secondary transition-colors duration-200 hover:bg-ink/[0.07] hover:text-ink"><LockIcon className="h-4 w-4 shrink-0" />Developer Panel</button>}
 
@@ -240,8 +247,7 @@ export default function TopBar() {
               {isDesktopApp && (
                 <button type="button" onClick={() => { setProfileOpen(false); void quitApp() }} className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] font-medium text-secondary transition-colors duration-200 hover:bg-[#F87171]/10 hover:text-[#FCA5A5]"><PowerIcon className="h-4 w-4 shrink-0" />Keluar soniv</button>
               )}
-            </div>
-          )}
+          </PortalMenu>
         </div>
       </div>
     </header>

@@ -7,7 +7,7 @@ import { audioEngine } from '../player/audioEngine'
 import { isDesktopApp } from '../lib/api'
 import { formatTime } from '../lib/format'
 import { openSettingsModal } from '../lib/modalEvents'
-import { controlTap, trackSwapVariants } from '../lib/motion'
+import { controlTap, iconNudge, primaryControl, trackSwapVariants } from '../lib/motion'
 import type { SleepTimerMode } from '../../../shared/types'
 import {
   CheckIcon,
@@ -37,6 +37,7 @@ import { Cover } from './Media'
 import { useSleepCountdown } from './AudioControls'
 import Tooltip from './Tooltip'
 import TrackMenu from './TrackMenu'
+import PortalMenu from './PortalMenu'
 
 /** Ikon volume mengikuti level aktual: 0 / pelan / sedang / kencang. */
 function volumeLevel(muted: boolean, volume: number): 0 | 1 | 2 | 3 {
@@ -237,7 +238,7 @@ export default function PlayerBar() {
   const setPanel = usePlayerStore((state) => state.setPanel)
   const closePanel = usePlayerStore((state) => state.closePanel)
 
-  const menuRef = useRef<HTMLDivElement>(null)
+  const optionsTriggerRef = useRef<HTMLButtonElement>(null)
   const [fullscreen, setFullscreen] = useState(false)
   const [menuOpen, setMenuOpen] = useState(false)
   const [pipOpen, setPipOpen] = useState(false)
@@ -254,22 +255,6 @@ export default function PlayerBar() {
     document.addEventListener('fullscreenchange', onChange)
     return () => document.removeEventListener('fullscreenchange', onChange)
   }, [])
-
-  useEffect(() => {
-    if (!menuOpen) return
-    const onPointerDown = (event: PointerEvent) => {
-      if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false)
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMenuOpen(false)
-    }
-    window.addEventListener('pointerdown', onPointerDown)
-    window.addEventListener('keydown', onKeyDown)
-    return () => {
-      window.removeEventListener('pointerdown', onPointerDown)
-      window.removeEventListener('keydown', onKeyDown)
-    }
-  }, [menuOpen])
 
   const togglePanelMode = (mode: PanelMode) => {
     if (panelIs(mode)) closePanel()
@@ -422,7 +407,9 @@ export default function PlayerBar() {
                   className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors duration-200 hover:bg-ink/[0.08] ${
                     shuffle ? 'text-accent' : 'text-secondary hover:text-ink'
                   }`}
-                  {...controlTap}
+                  whileHover={{ rotate: -12, scale: 1.06 }}
+                  whileTap={{ scale: 0.9 }}
+                  transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
                 >
                   <ShuffleIcon className="h-[17px] w-[17px]" />
                 </motion.button>
@@ -445,15 +432,19 @@ export default function PlayerBar() {
                 type="button"
                 aria-label={isPlaying ? 'Jeda' : 'Putar'}
                 onClick={togglePlay}
-                className="flex h-8 w-8 items-center justify-center rounded-full bg-ink text-canvas"
-                {...controlTap}
+                className="group/play relative flex h-8 w-8 items-center justify-center rounded-full bg-ink text-canvas"
+                {...primaryControl}
               >
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute -inset-1 rounded-full bg-white/25 opacity-0 blur-md transition-opacity duration-200 group-hover/play:opacity-100"
+                />
                 {isLoading ? (
-                  <SpinnerIcon className="h-[18px] w-[18px] animate-spin" />
+                  <SpinnerIcon className="relative h-[18px] w-[18px] animate-spin" />
                 ) : isPlaying ? (
-                  <PauseIcon className="h-4 w-4" />
+                  <PauseIcon className="relative h-4 w-4" />
                 ) : (
-                  <PlayIcon className="h-4 w-4 translate-x-[1px]" />
+                  <PlayIcon className="relative h-4 w-4 translate-x-[1px]" />
                 )}
               </motion.button>
             </Tooltip>
@@ -477,7 +468,9 @@ export default function PlayerBar() {
                   className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors duration-200 hover:bg-ink/[0.08] ${
                     repeat !== 'off' ? 'text-accent' : 'text-secondary hover:text-ink'
                   }`}
-                  {...controlTap}
+                  whileHover={{ rotate: 12, scale: 1.06 }}
+                  whileTap={{ scale: 0.9 }}
+                  transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
                 >
                   {repeat === 'one' ? <RepeatOneIcon className="h-[17px] w-[17px]" /> : <RepeatIcon className="h-[17px] w-[17px]" />}
                 </motion.button>
@@ -498,7 +491,7 @@ export default function PlayerBar() {
               className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full transition-colors duration-200 hover:bg-ink/[0.08] hover:text-ink ${
                 lyricsOpen ? 'text-accent' : ''
               }`}
-              {...controlTap}
+              {...iconNudge}
             >
               <MicIcon className="h-[17px] w-[17px]" />
             </motion.button>
@@ -549,25 +542,34 @@ export default function PlayerBar() {
             />
           </div>
 
-          <div ref={menuRef} className="relative flex h-8 w-8 shrink-0 items-center justify-center">
-            <Tooltip label="Opsi pemutar" side="top">
+          <div className="relative flex h-8 w-8 shrink-0 items-center justify-center">
+            <Tooltip label="Opsi pemutar" side="top" disabled={menuOpen}>
               <button
+                ref={optionsTriggerRef}
                 type="button"
                 aria-label="Opsi pemutar"
+                aria-haspopup="menu"
                 aria-expanded={menuOpen}
                 onClick={() => setMenuOpen((value) => !value)}
-                className={`flex h-8 w-8 items-center justify-center rounded-full transition-colors duration-200 hover:bg-ink/[0.08] ${
-                  menuOpen ? 'text-ink' : 'hover:text-ink'
+                className={`group/menu flex h-8 w-8 items-center justify-center rounded-full transition-[background-color,color,box-shadow] duration-200 hover:bg-ink/[0.08] ${
+                  menuOpen ? 'text-ink shadow-[0_0_0_1px_rgba(255,255,255,0.08)]' : 'hover:text-ink'
                 }`}
               >
-                <MoreIcon className="h-[18px] w-[18px]" />
+                <MoreIcon className="h-[18px] w-[18px] transition-transform duration-200 group-hover/menu:scale-110" />
               </button>
             </Tooltip>
             {(timerActive || overlayOpen) && (
               <span className="pointer-events-none absolute -bottom-0.5 h-1 w-1 rounded-full bg-accent" aria-hidden="true" />
             )}
-            {menuOpen && (
-              <div data-overlay="true" className="animate-pop-in absolute bottom-11 right-0 z-50 max-h-[calc(100dvh-140px)] w-64 overflow-y-auto rounded-xl bg-elevated-2 p-2 shadow-[0_18px_44px_rgba(0,0,0,0.65)]">
+            <PortalMenu
+              open={menuOpen}
+              anchorRef={optionsTriggerRef}
+              onClose={() => setMenuOpen(false)}
+              label="Opsi pemutar"
+              width={256}
+              align="end"
+              className="max-h-[calc(100dvh-140px)]"
+            >
                 <div className="flex items-center justify-between gap-2 px-3 py-2">
                   <p className="soniv-text-eyebrow text-muted">Timer Tidur</p>
                   {timerActive && (
@@ -643,8 +645,7 @@ export default function PlayerBar() {
                   <SettingsIcon className="h-4 w-4" />
                   <span className="flex-1">Equalizer</span>
                 </button>
-              </div>
-            )}
+            </PortalMenu>
           </div>
 
           <Tooltip label="Lirik layar penuh" side="top">
