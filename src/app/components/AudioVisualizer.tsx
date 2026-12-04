@@ -68,8 +68,8 @@ export default function AudioVisualizer({ className = '' }: { className?: string
   if (!enabled) return null
 
   return (
-    <div className={`w-full ${className}`} aria-hidden="true">
-      <canvas ref={canvasRef} width={480} height={44} className="h-11 w-full opacity-90" />
+    <div className={`w-full min-w-0 max-w-full overflow-hidden ${className}`} aria-hidden="true">
+      <canvas ref={canvasRef} width={480} height={44} className="block h-11 w-full max-w-full opacity-90" />
     </div>
   )
 }

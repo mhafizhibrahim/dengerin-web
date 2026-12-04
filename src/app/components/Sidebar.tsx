@@ -402,8 +402,8 @@ export default function Sidebar({ compact = false, width = 240 }: { compact?: bo
 
   return (
     <>
-      <aside className="flex shrink-0 flex-col overflow-hidden rounded-lg bg-canvas" style={{ width }}>
-        <header className="flex h-16 shrink-0 items-center gap-2 px-4">
+      <aside className="flex min-w-0 shrink-0 flex-col overflow-hidden rounded-lg bg-canvas" style={{ width }}>
+        <header className="flex h-16 min-w-0 shrink-0 items-center gap-2 px-4">
           <Tooltip label="Buat playlist" side="bottom">
             <button
               type="button"
@@ -427,14 +427,14 @@ export default function Sidebar({ compact = false, width = 240 }: { compact?: bo
           </Tooltip>
         </header>
 
-        <div className="px-4 pb-3">
-          <div className="flex gap-1.5">
+        <div className="min-w-0 px-4 pb-3">
+          <div className="flex min-w-0 flex-wrap gap-1.5">
             {FILTERS.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setFilter(item.id)}
-                className={`relative flex h-7 items-center overflow-hidden rounded-full px-3 text-[11px] font-bold transition-colors duration-200 ${
+                className={`relative flex h-7 max-w-full items-center overflow-hidden rounded-full px-3 text-[11px] font-bold transition-colors duration-200 ${
                   filter === item.id ? 'text-canvas' : 'bg-ink/[0.08] text-ink hover:bg-ink/[0.14]'
                 }`}
               >
@@ -445,12 +445,12 @@ export default function Sidebar({ compact = false, width = 240 }: { compact?: bo
                     transition={SPRING_SNAPPY}
                   />
                 )}
-                <span className="relative z-10">{item.label}</span>
+                <span className="relative z-10 truncate">{item.label}</span>
               </button>
             ))}
           </div>
 
-          <div className="mt-2 flex h-8 items-center gap-2 rounded-md bg-ink/[0.06] px-3">
+          <div className="mt-2 flex h-8 min-w-0 items-center gap-2 rounded-md bg-ink/[0.06] px-3">
             <SearchIcon className="h-3.5 w-3.5 shrink-0 text-secondary" />
             <input
               value={query}
@@ -464,26 +464,26 @@ export default function Sidebar({ compact = false, width = 240 }: { compact?: bo
           <button
             type="button"
             onClick={() => setSortBy((value) => (value === 'terbaru' ? 'nama' : 'terbaru'))}
-            className="mt-2 flex items-center gap-1 text-[11px] font-bold text-secondary transition-colors duration-200 hover:text-ink"
+            className="mt-2 flex max-w-full items-center gap-1 text-[11px] font-bold text-secondary transition-colors duration-200 hover:text-ink"
           >
-            {sortBy === 'terbaru' ? 'Terbaru' : 'Nama'}
-            <ChevronRightIcon className="h-3 w-3 rotate-90" />
+            <span className="truncate">{sortBy === 'terbaru' ? 'Terbaru' : 'Nama'}</span>
+            <ChevronRightIcon className="h-3 w-3 shrink-0 rotate-90" />
           </button>
 
           <button
             type="button"
             onClick={() => { setCreating(true); setImportMode(true) }}
-            className="mt-2 flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11px] font-semibold text-secondary transition-colors duration-200 hover:bg-ink/[0.06] hover:text-ink"
+            className="mt-2 flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-[11px] font-semibold text-secondary transition-colors duration-200 hover:bg-ink/[0.06] hover:text-ink"
           >
             <ImportIcon className="h-3.5 w-3.5 shrink-0" />
-            Impor Playlist soniv
+            <span className="min-w-0 truncate">Impor Playlist soniv</span>
           </button>
         </div>
 
-        <nav className="soniv-scroll min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+        <nav className="soniv-scroll min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-2 pb-4">
           <Link
             to="/app/liked"
-            className="mb-1 flex items-center gap-3 rounded-lg p-2 transition-colors duration-200 hover:bg-ink/[0.07]"
+            className="mb-1 flex min-w-0 items-center gap-3 rounded-lg p-2 transition-colors duration-200 hover:bg-ink/[0.07]"
           >
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-[#4A7BFF] to-[#9B5CFF] text-white">
               <HeartIcon className="h-5 w-5" filled />
@@ -498,7 +498,7 @@ export default function Sidebar({ compact = false, width = 240 }: { compact?: bo
             <>
               <Link
                 to="/app/library"
-                className="mb-1 flex items-center gap-3 rounded-lg p-2 transition-colors duration-200 hover:bg-ink/[0.07]"
+                className="mb-1 flex min-w-0 items-center gap-3 rounded-lg p-2 transition-colors duration-200 hover:bg-ink/[0.07]"
               >
                 <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-gradient-to-br from-[#1E7A4A] to-[#25F16B] text-black">
                   <LibraryIcon className="h-5 w-5" />
@@ -510,7 +510,7 @@ export default function Sidebar({ compact = false, width = 240 }: { compact?: bo
               </Link>
               <Link
                 to="/app/downloads"
-                className="mb-1 flex items-center gap-3 rounded-lg p-2 transition-colors duration-200 hover:bg-ink/[0.07]"
+                className="mb-1 flex min-w-0 items-center gap-3 rounded-lg p-2 transition-colors duration-200 hover:bg-ink/[0.07]"
               >
                 <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-md bg-elevated text-secondary">
                   <DownloadIcon className="h-5 w-5" />
@@ -530,7 +530,7 @@ export default function Sidebar({ compact = false, width = 240 }: { compact?: bo
                   key={track.id}
                   type="button"
                   onClick={() => usePlayerStore.getState().playTrack(track, liked)}
-                  className="flex w-full items-center gap-2.5 rounded-lg p-2 text-left hover:bg-ink/[0.07]"
+                  className="flex w-full min-w-0 items-center gap-2.5 rounded-lg p-2 text-left hover:bg-ink/[0.07]"
                 >
                   <Cover src={track.thumbnail} alt="" className="h-9 w-9 rounded-md" logoClassName="h-4 w-4" />
                   <span className="min-w-0">
@@ -549,7 +549,7 @@ export default function Sidebar({ compact = false, width = 240 }: { compact?: bo
                   key={artist.id}
                   type="button"
                   onClick={() => navigate(`/app/artist/${artist.id}?name=${encodeURIComponent(artist.name)}`)}
-                  className="flex w-full items-center gap-2.5 rounded-lg p-2 text-left hover:bg-ink/[0.07]"
+                  className="flex w-full min-w-0 items-center gap-2.5 rounded-lg p-2 text-left hover:bg-ink/[0.07]"
                 >
                   <Cover src={artist.thumbnail} alt="" className="h-9 w-9 rounded-full" logoClassName="h-4 w-4" />
                   <span className="truncate text-xs font-semibold">{artist.name}</span>
@@ -568,7 +568,7 @@ export default function Sidebar({ compact = false, width = 240 }: { compact?: bo
               <p className="px-2 pb-1 pt-5 text-[11px] font-bold uppercase tracking-[0.16em] text-muted">Riwayat Putar</p>
               <Link
                 to="/app/playlist/history"
-                className="flex items-center gap-3 rounded-lg p-2 transition-colors duration-200 hover:bg-ink/[0.07]"
+                className="flex min-w-0 items-center gap-3 rounded-lg p-2 transition-colors duration-200 hover:bg-ink/[0.07]"
               >
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-elevated text-secondary">
                   <HistoryIcon className="h-5 w-5" />

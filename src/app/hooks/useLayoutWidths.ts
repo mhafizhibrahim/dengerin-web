@@ -3,15 +3,15 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 export const LAYOUT_WIDTHS_KEY = 'soniv-layout-widths-v1'
 
 export const SIDEBAR_WIDTH = {
-  min: 180,
+  min: 220,
   max: 340,
   default: 240,
   compact: 72,
-  collapseAt: 140,
+  collapseAt: 180,
 } as const
 
 export const RIGHT_WIDTH = {
-  min: 240,
+  min: 280,
   max: 420,
   default: 300,
 } as const

@@ -4709,3 +4709,40 @@ Uji asap: `release/soniv.exe` dijalankan, `/health` merespons `200` dengan `buil
 ### A52.7 Dampak
 
 Zero-copy `streamLocal()`, Local Lossless, Offline Cache `/api/offline/*`, Automix, Visualizer, Floating Lyrics, Discord RPC, Firebase Google Login + Firestore Sync, `ProfileAccountModal`, Wrapped khusus developer, serta Batch 1–4 tidak berubah. Konfigurasi rilis dan `.env.local` juga tidak berubah; seluruh perubahan bersifat UI, perilaku menu, dan penyajian status unduhan offline.
+
+## A53. Responsif RightPanel dan Sidebar pada lebar minimum (Revisi 53, 4 Desember 2026)
+
+Perbaikan ini menutup overflow horizontal saat panel kanan maupun kiri diperkecil sampai batas minimum.
+
+### A53.1 RightPanel
+
+- `RightPanel` kini menjadi container CSS (`@container`, `[container-type:inline-size]`) dengan `min-w-0` + `overflow-x-hidden`, sehingga kartu di dalamnya bisa beradaptasi terhadap lebar panel aktual, bukan hanya viewport.
+- Semua kartu panel memakai batas aman `w-full max-w-full min-w-0 overflow-hidden box-border`; area scroll info/non-info juga mengunci `overflow-x-hidden`.
+- Kartu "Sedang Diputar": sampul album tidak lagi memakai ukuran tetap yang bisa meluber. Cover memakai wrapper `max-w-[280px]` + kontainer `aspect-square w-full overflow-hidden` dan gambar `block h-full w-full object-cover`. Visualizer berada dalam wrapper `w-full max-w-full overflow-hidden`.
+- Header panel dan baris judul lagu memakai pola `min-w-0 flex-1 truncate` untuk teks, sementara grup aksi memakai `shrink-0` agar tombol tidak terdorong keluar.
+- Kartu "Sambung Ponsel" adaptif: saat sempit tersusun vertikal (judul, QR, instruksi, kode, tombol salin tautan, tautan buka ponsel, status ponsel), lalu beralih horizontal mulai `@[320px]`. QR responsif (`max-w-[168px]`, `aspect-square`), kode 6 digit satu baris (`whitespace-nowrap tabular-nums`) dengan ukuran `clamp(...)`, tombol salin tautan `w-full justify-center`.
+- Kontrol offset lirik dirapikan: mode compact menampilkan badge offset di baris atas dan empat tombol offset dalam grid `grid-cols-4` selebar penuh dengan padding kompak, sehingga tidak mepet di panel minimum.
+
+### A53.2 Sidebar dan batas resize
+
+- Batas minimum layout dinaikkan agar tetap nyaman: Sidebar `220px` (collapseAt `180px`, compact icon mode tetap `72px`), RightPanel `280px`. Nilai lama di localStorage akan dinormalisasi ke minimum baru oleh `useLayoutWidths`.
+- Sidebar menambah pengaman `min-w-0`/`overflow-x-hidden` pada root, header, filter, dan nav scroll. Baris filter koleksi memakai `flex-wrap` agar pil tidak mendorong lebar saat sempit.
+- Item "Lagu Disukai", "Perpustakaan Lokal", "Unduhan Offline", daftar playlist, artis, dan riwayat tetap memakai `truncate` + `min-w-0`; label impor playlist juga dipaksa truncate.
+
+### A53.3 Verifikasi
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run typecheck` | 0 error |
+| `npm test` | 13 file, 49 test lulus |
+| `npm run build` | lulus, 2.826 modul, 0 peringatan |
+| `npm run tauri:build` | lulus, artefak `release/` diperbarui |
+| Properti `border` di `src/` | 0 kecocokan |
+| Mojibake di `src/` | 0 kecocokan |
+| Terma terlarang di `src/`/kode aplikasi | 0 kecocokan |
+| Diff `src/config/release.ts` dan `src/hooks/useRelease.ts` | kosong |
+| `.env.local` | tetap utuh, ter-ignore (`.gitignore:9`), tidak ter-stage |
+
+Artefak hasil build: `release/soniv.exe` (`d2193737962b...f8759e`, 12.762.624 B), `release/soniv-setup.exe` (`72996b15b6cd...ea11f5`, 33.453.452 B), `release/node.exe` (`14319838b3f3...e0e6d5`, 100.097.864 B), `release/resources/backend/standalone.mjs` (`cc3d63dafcc0...2a8a7b`, 2.012.040 B), `build-info.json` buildId `36adf1b` (`2026-12-04T16:29:27.264Z`).
+
+Uji asap: `release/soniv.exe` dijalankan, `/health` merespons `200` dengan `buildId=36adf1b`, lalu proses dihentikan. Tidak ada proses `soniv`/`soniv-desktop`/sidecar Node yang tersisa.
