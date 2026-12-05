@@ -6,11 +6,38 @@ import { coverCacheKey, spotifyTrackKey } from '../lib/trackKey'
 import { usePlayerStore } from '../store/playerStore'
 
 const RESOLVE_TIMEOUT_MS = 12_000
+/**
+ * Kegagalan resolver hanya menahan kandidat selama beberapa menit. Cache
+ * permanen membuat satu gangguan singkat meracuni lagu sampai aplikasi
+ * dimuat ulang, termasuk ketika kegagalan berasal dari prefetch sampul.
+ */
+const FAILURE_TTL_MS = 2.5 * 60 * 1000
 const inFlight = new Map<string, Promise<{ videoId: string; thumbnail: string }>>()
-const failed = new Set<string>()
+const playbackFailures = new Map<string, number>()
+const coverFailures = new Map<string, number>()
 const coverQueue: Array<() => void> = []
 let coverActive = 0
 const MAX_COVER_CONCURRENCY = 3
+
+function failureActive(cache: Map<string, number>, key: string): boolean {
+  const expiresAt = cache.get(key)
+  if (!expiresAt) return false
+  if (expiresAt <= Date.now()) {
+    cache.delete(key)
+    return false
+  }
+  return true
+}
+
+function rememberFailure(cache: Map<string, number>, key: string): void {
+  cache.set(key, Date.now() + FAILURE_TTL_MS)
+}
+
+/** Koneksi kembali atau antrean berganti: buang semua penanda gagal. */
+export function resetResolveFailures(): void {
+  playbackFailures.clear()
+  coverFailures.clear()
+}
 
 export interface ResolveOptions {
   /** videoId yang sudah terbukti gagal distream; server harus mencari kandidat lain. */
@@ -64,6 +91,7 @@ export async function tryResolve(track: ApiTrack, options: ResolveOptions = {}):
   if (isOffline()) return { track, ok: false, offline: true }
 
   const key = spotifyTrackKey(track)
+  if (options.force) playbackFailures.delete(key)
   const excluded = new Set((options.exclude ?? '').split(',').map((id) => id.trim()).filter(Boolean))
   if (!excluded.size && !options.force) {
     const state = usePlayerStore.getState()
@@ -77,7 +105,7 @@ export async function tryResolve(track: ApiTrack, options: ResolveOptions = {}):
         ok: true,
       }
     }
-    if (failed.has(key)) return { track, ok: false }
+    if (failureActive(playbackFailures, key)) return { track, ok: false }
   }
 
   const attemptKey = `${key}|${options.exclude ?? ''}|${options.force ? 'force' : 'normal'}`
@@ -108,7 +136,7 @@ export async function tryResolve(track: ApiTrack, options: ResolveOptions = {}):
   try {
     const result = await promise
     if (!result.videoId || excluded.has(result.videoId)) return { track, ok: false }
-    failed.delete(key)
+    playbackFailures.delete(key)
     return {
       track: {
         ...track,
@@ -121,7 +149,7 @@ export async function tryResolve(track: ApiTrack, options: ResolveOptions = {}):
     // Putusnya jaringan bukan kandidat buruk: jangan racuni cache dan jangan
     // mematikan spinner, karena lagu sedang ditahan sampai koneksi kembali.
     if (isOfflineLikeError(error)) return { track, ok: false, offline: true }
-    failed.add(key)
+    rememberFailure(playbackFailures, key)
     const state = usePlayerStore.getState()
     if (state.isLoading && state.queue[state.index]?.id === track.id) state.setLoading(false)
     return { track, ok: false }
@@ -132,17 +160,44 @@ export async function ensureResolved(track: ApiTrack, options: ResolveOptions = 
   return (await tryResolve(track, options)).track
 }
 
+/**
+ * Prefetch sampul hanya boleh memperbarui cache. Kegagalannya dicatat di
+ * `coverFailures`, bukan `playbackFailures`, sehingga daftar yang di-scroll
+ * tidak pernah membuat lagu gagal diputar.
+ */
 export function queueResolveTrackCover(track: ApiTrack, playlistCover?: string): void {
   if (isOffline()) return
   if (trackHasResolvedCover(track, playlistCover)) return
   if (!track.title || !track.artist) return
   const key = spotifyTrackKey(track)
-  if (failed.has(key) || [...inFlight.keys()].some((entry) => entry.startsWith(`${key}|`))) return
+  if (failureActive(coverFailures, key)) return
+  if ([...inFlight.keys()].some((entry) => entry.startsWith(`${key}|`))) return
 
   coverQueue.push(() => {
     coverActive += 1
-    void ensureResolved(track)
-      .catch(() => undefined)
+    const attemptKey = `${key}|cover`
+    let promise = inFlight.get(attemptKey)
+    if (!promise) {
+      promise = resolveTrack({
+        title: track.title,
+        artist: track.artist,
+        duration: track.duration,
+      }, resolveAbortSignal(RESOLVE_TIMEOUT_MS)).then((result) => {
+        if (!result.videoId) throw new Error('Resolver tidak menemukan kandidat.')
+        const state = usePlayerStore.getState()
+        const cover = youtubeArtwork(result.videoId) || result.thumbnail
+        state.setResolvedVideoId(key, result.videoId)
+        state.applyResolvedVideo(track.id, result.videoId, cover)
+        if (cover) state.setCoverCache(coverCacheKey(track), cover)
+        coverFailures.delete(key)
+        return { videoId: result.videoId, thumbnail: cover }
+      }).finally(() => {
+        inFlight.delete(attemptKey)
+      })
+      inFlight.set(attemptKey, promise)
+    }
+    void promise
+      .catch(() => rememberFailure(coverFailures, key))
       .finally(() => {
         coverActive = Math.max(0, coverActive - 1)
         pumpCoverQueue()

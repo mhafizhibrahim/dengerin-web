@@ -216,6 +216,7 @@ export default function PlayerBar() {
   const isLoading = usePlayerStore((state) => state.isLoading)
   const loadingPhase = usePlayerStore((state) => state.loadingPhase)
   const loadingStalled = usePlayerStore((state) => state.loadingStalled)
+  const playbackError = usePlayerStore((state) => state.playbackError)
   const duration = usePlayerStore((state) => state.duration)
   const volume = usePlayerStore((state) => state.volume)
   const muted = usePlayerStore((state) => state.muted)
@@ -292,7 +293,9 @@ export default function PlayerBar() {
   }
 
   const retryCurrentLoad = () => {
-    usePlayerStore.getState().setLoadingStalled(false)
+    const state = usePlayerStore.getState()
+    state.setLoadingStalled(false)
+    state.setPlaybackError(null)
     audioEngine.retryCurrentLoad()
   }
 
@@ -305,7 +308,30 @@ export default function PlayerBar() {
     <>
       {pipOpen && <PiPWindow onClose={() => setPipOpen(false)} />}
       <footer className="relative z-30 flex h-[84px] shrink-0 items-center justify-between gap-6 bg-canvas px-4">
-        {isLoading && !loadingStalled && (
+        {playbackError && (
+          <div
+            role="alert"
+            className="absolute -top-10 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-elevated px-3 py-1.5 text-[11px] font-semibold text-secondary shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+          >
+            <span>{playbackError}</span>
+            <button
+              type="button"
+              onClick={retryCurrentLoad}
+              className="rounded-full bg-ink px-2.5 py-1 text-[11px] font-bold text-canvas transition-transform duration-200 hover:scale-[1.03] active:scale-95"
+            >
+              Coba Lagi
+            </button>
+            <button
+              type="button"
+              aria-label="Tutup pesan"
+              onClick={() => usePlayerStore.getState().setPlaybackError(null)}
+              className="flex h-5 w-5 items-center justify-center rounded-full text-secondary transition-colors duration-200 hover:bg-hover hover:text-ink"
+            >
+              <CloseIcon className="h-3 w-3" />
+            </button>
+          </div>
+        )}
+        {!playbackError && isLoading && !loadingStalled && (
           <div
             role="status"
             className="absolute -top-10 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-elevated px-3 py-1.5 text-[11px] font-semibold text-secondary shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
@@ -313,7 +339,7 @@ export default function PlayerBar() {
             <span>{loadingPhase === 'resolving' ? 'Menyiapkan sumber...' : 'Memuat audio...'}</span>
           </div>
         )}
-        {isLoading && loadingStalled && (
+        {!playbackError && isLoading && loadingStalled && (
           <div
             role="status"
             className="absolute -top-10 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-elevated px-3 py-1.5 text-[11px] font-semibold text-secondary shadow-[0_8px_24px_rgba(0,0,0,0.45)]"

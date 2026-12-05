@@ -25,6 +25,7 @@ class FakeAudio {
   currentTime = 0
   volume = 1
   muted = false
+  buffered = { length: 0, start: () => 0, end: () => 0 }
   error: { message: string } | null = null
 
   private readonly listeners = new Map<string, Set<Listener>>()
@@ -93,6 +94,7 @@ function resetStore(
     isLoading: false,
     loadingPhase: 'idle',
     loadingStalled: false,
+    playbackError: null,
     currentTime: 0,
     resumePending: false,
     resumeTime: 0,
@@ -250,5 +252,99 @@ describe('AudioEngine state transitions', () => {
     engine.loadCurrent()
     expect(audio.src).toBe(srcBefore)
     expect(loadSpy).not.toHaveBeenCalled()
+  })
+
+  it('watchdog ekor memajukan lagu tepat sekali saat timeupdate berhenti', () => {
+    vi.useFakeTimers()
+    resetStore([track(), track({ id: 'bbbbbbbbbbb' }), track({ id: 'ccccccccccc' })], { isPlaying: true })
+    const engine = new AudioEngine()
+    engine.attach()
+    const audio = activeAudio()
+    audio.dispatch('playing')
+
+    audio.duration = 100
+    audio.currentTime = 99.5
+    audio.seeking = false
+    audio.ended = false
+    audio.paused = false
+    audio.dispatch('timeupdate')
+    expect(usePlayerStore.getState().index).toBe(0)
+
+    vi.advanceTimersByTime(2_800)
+    expect(usePlayerStore.getState().index).toBe(1)
+
+    // `ended` yang datang terlambat tidak boleh memajukan lagu kedua kali.
+    audio.dispatch('ended')
+    expect(usePlayerStore.getState().index).toBe(1)
+  })
+
+  it('watchdog ekor menghormati timer tidur akhir lagu', () => {
+    vi.useFakeTimers()
+    resetStore([track(), track({ id: 'bbbbbbbbbbb' })], {
+      isPlaying: true,
+      sleepTimerMode: 'end_of_track',
+    })
+    const engine = new AudioEngine()
+    engine.attach()
+    const audio = activeAudio()
+    audio.dispatch('playing')
+    audio.duration = 100
+    audio.currentTime = 99.6
+    audio.paused = false
+    audio.dispatch('timeupdate')
+
+    vi.advanceTimersByTime(2_800)
+    const state = usePlayerStore.getState()
+    expect(state.index).toBe(0)
+    expect(state.isPlaying).toBe(false)
+    expect(state.sleepTimerMode).toBe('off')
+  })
+
+  it('resolve gagal menahan lagu dan menampilkan Coba Lagi tanpa auto-skip', () => {
+    vi.useFakeTimers()
+    resetStore([track(), track({ id: 'bbbbbbbbbbb' })], { isPlaying: true })
+    const engine = new AudioEngine()
+    engine.attach()
+    activeAudio().dispatch('playing')
+
+    engine.notifyUnplayable('aaaaaaaaaaa')
+    vi.advanceTimersByTime(5_000)
+
+    const state = usePlayerStore.getState()
+    expect(state.index).toBe(0)
+    expect(state.isPlaying).toBe(false)
+    expect(state.playbackError).toBeTruthy()
+    expect(state.isLoading).toBe(false)
+  })
+
+  it('circuit breaker berhenti setelah tiga kegagalan media beruntun', () => {
+    vi.useFakeTimers()
+    resetStore([
+      track(),
+      track({ id: 'bbbbbbbbbbb', videoId: 'bbbbbbbbbbb' }),
+      track({ id: 'ccccccccccc', videoId: 'ccccccccccc' }),
+    ], { isPlaying: true })
+    const engine = new AudioEngine()
+    engine.attach()
+    const audio = activeAudio()
+    audio.dispatch('playing')
+
+    const failTrack = () => {
+      audio.dispatch('error')
+      audio.dispatch('error')
+    }
+
+    failTrack()
+    vi.advanceTimersByTime(1_600)
+    engine.loadCurrent()
+
+    failTrack()
+    vi.advanceTimersByTime(1_600)
+    engine.loadCurrent()
+
+    failTrack()
+    const state = usePlayerStore.getState()
+    expect(state.playbackError).toBeTruthy()
+    expect(state.isPlaying).toBe(false)
   })
 })

@@ -64,6 +64,8 @@ interface PlayerState {
   loadingPhase: 'idle' | 'resolving' | 'loading'
   /** true bila pemuatan melewati ambang aman; hanya status UI, stream tetap jalan. */
   loadingStalled: boolean
+  /** Pesan ramah saat sumber gagal disiapkan; bukan kesalahan teknis mentah. */
+  playbackError: string | null
   currentTime: number
   resumeTime: number
   duration: number
@@ -128,6 +130,8 @@ interface PlayerState {
   setLoading: (value: boolean) => void
   setLoadingPhase: (phase: 'idle' | 'resolving' | 'loading') => void
   setLoadingStalled: (value: boolean) => void
+  /** Pesan ramah saat sumber gagal disiapkan; ditampilkan bersama tombol Coba Lagi. */
+  setPlaybackError: (message: string | null) => void
   setVolume: (value: number) => void
   toggleMute: () => void
   cycleRepeat: () => void
@@ -390,6 +394,7 @@ export const usePlayerStore = create<PlayerState>()(
       isLoading: false,
       loadingPhase: 'idle',
       loadingStalled: false,
+      playbackError: null,
       currentTime: 0,
       resumeTime: 0,
       duration: 0,
@@ -453,6 +458,7 @@ export const usePlayerStore = create<PlayerState>()(
           isLoading: alreadyPlaying ? state.isLoading : true,
           loadingPhase: alreadyPlaying ? state.loadingPhase : 'loading',
           loadingStalled: alreadyPlaying ? state.loadingStalled : false,
+          playbackError: null,
           duration: queue[index]?.duration ?? track.duration ?? 0,
           contextName: playbackContext?.name ?? state.contextName,
           contextPath: playbackContext?.path ?? state.contextPath,
@@ -478,6 +484,7 @@ export const usePlayerStore = create<PlayerState>()(
           isLoading: alreadyPlaying ? state.isLoading : true,
           loadingPhase: alreadyPlaying ? state.loadingPhase : 'loading',
           loadingStalled: alreadyPlaying ? state.loadingStalled : false,
+          playbackError: null,
           duration: capped[safeIndex]?.duration ?? 0,
           contextName: playbackContext?.name ?? state.contextName,
           contextPath: playbackContext?.path ?? state.contextPath,
@@ -511,6 +518,7 @@ export const usePlayerStore = create<PlayerState>()(
             isLoading: true,
             loadingPhase: 'loading',
             loadingStalled: false,
+            playbackError: null,
             endedTrackId: null,
           }))
           return
@@ -572,6 +580,9 @@ export const usePlayerStore = create<PlayerState>()(
         ? { isLoading: false, loadingPhase: 'idle', loadingStalled: false }
         : { isLoading: true, loadingPhase: phase }),
       setLoadingStalled: (value) => set({ loadingStalled: Boolean(value) }),
+      setPlaybackError: (message) => set({
+        playbackError: message?.trim() ? message.trim().slice(0, 160) : null,
+      }),
 
       setVolume: (value) => {
         const volume = Math.max(0, Math.min(1, value))

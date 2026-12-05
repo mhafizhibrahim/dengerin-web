@@ -8,7 +8,7 @@ import { shouldRecordListening } from '../lib/activityEvents'
 import { selectCurrentTrack, usePlayerStore } from '../store/playerStore'
 import { audioEngine } from './audioEngine'
 import { connectPollDelayMs, resetConnectPollingStatus, setConnectPollingStatus } from './connectPolling'
-import { tryResolve } from './resolveTrack'
+import { resetResolveFailures, tryResolve } from './resolveTrack'
 
 const SAVE_MS = 4000
 const DISCORD_SEEK_DEBOUNCE_MS = 800
@@ -90,9 +90,14 @@ export default function AudioBridge() {
   const connectSinkId = usePlayerStore((state) => state.connectSinkId)
   const [networkToken, setNetworkToken] = useState(0)
   const listenRef = useRef({ sessionId: '', trackId: '', listenedSec: 0, lastAt: 0, recorded: false, startedAt: '' })
+  const resolvedTrackRef = useRef('')
 
   useEffect(() => {
-    const refresh = () => setNetworkToken((value) => value + 1)
+    const refresh = () => {
+      // Koneksi kembali: penanda gagal lama tidak boleh menahan lagu.
+      resetResolveFailures()
+      setNetworkToken((value) => value + 1)
+    }
     window.addEventListener('online', refresh)
     window.addEventListener('offline', refresh)
     return () => {
@@ -116,6 +121,11 @@ export default function AudioBridge() {
     if (!track) {
       audioEngine.loadCurrent()
       return () => { cancelled = true }
+    }
+    if (resolvedTrackRef.current !== track.id) {
+      // Antrean/lagu berganti: kegagalan lama tidak relevan lagi.
+      resolvedTrackRef.current = track.id
+      resetResolveFailures()
     }
     if ((state.isPlaying || state.resumePending) && !audioEngine.matchesCurrent(track)) audioEngine.markLoadingPending()
     if (isOffline() && !track.localId && !track.offlineReady) {

@@ -30,6 +30,16 @@ const STORE_TIME_INTERVAL_MS = 250
  * memberi status ramah dan tidak pernah menghentikan stream yang sehat.
  */
 const LOAD_GUARD_MS = 18_000
+/**
+ * Di ekor lagu, `timeupdate` bisa berhenti tanpa `ended` (stream terpotong
+ * atau rentang hulu menolak byte terakhir). Watchdog ini hanya mengamati
+ * posisi dan tidak pernah menyentuh stream yang masih maju.
+ */
+const TAIL_WATCHDOG_MS = 2_800
+/** Jeda antar percobaan saat sumber lagu benar-benar gagal. */
+const FAILURE_BACKOFF_MS = 1_600
+/** Batas kegagalan beruntun sebelum antrean dihentikan dengan Coba Lagi. */
+const MAX_CONSECUTIVE_FAILURES = 3
 
 const AUDIO_DEBUG = (() => {
   try {
@@ -78,9 +88,15 @@ export class AudioEngine {
   private offlineHeld = false
   /** Timer status "lambat" non-destruktif; dibersihkan pada setiap terminal. */
   private loadGuardTimer: number | null = null
+  /** Generasi pemutaran; satu lagu hanya boleh maju sekali per generasi. */
+  private playbackGeneration = 0
+  private advancedGeneration = -1
+  /** Watchdog ekor lagu; terpisah dari load guard yang hanya soal buffering. */
+  private tailWatchTimer: number | null = null
+  private tailWatchAnchor = 0
 
   private logTransition(
-    event: 'load' | 'waiting' | 'stalled' | 'error' | 'recovered' | 'failed',
+    event: 'load' | 'waiting' | 'stalled' | 'error' | 'recovered' | 'failed' | 'tail' | 'breaker',
     detail = '',
   ): void {
     if (!AUDIO_DEBUG) return
@@ -104,6 +120,90 @@ export class AudioEngine {
       window.clearTimeout(this.loadGuardTimer)
       this.loadGuardTimer = null
     }
+  }
+
+  private clearTailWatchdog(): void {
+    if (this.tailWatchTimer !== null) {
+      window.clearTimeout(this.tailWatchTimer)
+      this.tailWatchTimer = null
+    }
+    this.tailWatchAnchor = 0
+  }
+
+  /** Satu lagu hanya boleh memicu satu perpindahan, baik `ended` maupun watchdog. */
+  private claimAdvance(): boolean {
+    if (this.playbackGeneration === this.advancedGeneration) return false
+    this.advancedGeneration = this.playbackGeneration
+    return true
+  }
+
+  /**
+   * Amati posisi ekor. Timer hanya dipasang saat lagu benar-benar berada di
+   * 0,75 detik terakhir dan sedang berjalan; bila posisi maju, timer dipasang
+   * ulang. `ended` normal tetap menjadi jalur utama.
+   */
+  private updateTailWatchdog(audio: HTMLAudioElement, state: ReturnType<typeof usePlayerStore.getState>): void {
+    const duration = Number.isFinite(audio.duration) ? audio.duration : state.duration
+    const remaining = duration - audio.currentTime
+    const eligible = duration > 0
+      && remaining <= 0.75
+      && !audio.paused
+      && !audio.seeking
+      && !audio.ended
+      && state.isPlaying
+      && !this.transition
+    if (!eligible) {
+      this.clearTailWatchdog()
+      return
+    }
+    if (this.tailWatchTimer !== null) return
+    this.tailWatchAnchor = audio.currentTime
+    const generation = this.playbackGeneration
+    this.tailWatchTimer = window.setTimeout(() => {
+      this.tailWatchTimer = null
+      const latest = usePlayerStore.getState()
+      const element = this.audio
+      if (!element || generation !== this.playbackGeneration) return
+      const total = Number.isFinite(element.duration) ? element.duration : latest.duration
+      const left = total - element.currentTime
+      if (!latest.isPlaying || element.paused || element.seeking || element.ended || this.transition) return
+      if (total <= 0 || left > 0.75) return
+      // Masih ada kemajuan: beri kesempatan `ended` normal.
+      if (element.currentTime - this.tailWatchAnchor > 0.05) {
+        this.updateTailWatchdog(element, latest)
+        return
+      }
+      this.clearTailWatchdog()
+      if (!this.claimAdvance()) return
+      this.logTransition('tail', `watchdog t=${element.currentTime.toFixed(2)}/${total.toFixed(2)}`)
+      this.finishTailPlayback(latest)
+    }, TAIL_WATCHDOG_MS)
+  }
+
+  /** Tindakan akhir lagu yang dipakai bersama oleh `ended` dan watchdog. */
+  private finishTailPlayback(state: ReturnType<typeof usePlayerStore.getState>): void {
+    state.markTrackEnded()
+    if (state.sleepTimerMode === 'end_of_track') {
+      state.setPlaying(false)
+      state.clearSleepTimer()
+      return
+    }
+    state.next(true)
+  }
+
+  private holdCurrentTrack(trackId: string, message: string): void {
+    const state = usePlayerStore.getState()
+    if (selectCurrentTrack(state)?.id !== trackId) return
+    if (this.recoveryTimer !== null) {
+      window.clearTimeout(this.recoveryTimer)
+      this.recoveryTimer = null
+    }
+    this.clearTailWatchdog()
+    this.finishLoading()
+    state.setLoading(false)
+    state.setPlaybackError(message)
+    state.setPlaying(false)
+    this.logTransition('failed', 'resolve-hold')
   }
 
   /** Mulai timer status lambat sekali; tidak memotong stream yang sedang sehat. */
@@ -283,7 +383,7 @@ export class AudioEngine {
     return this.analyser
   }
 
-  /** Dipanggil bila resolve gagal/timeout: spinner dipadamkan, antrean mengalir. */
+  /** Dipanggil bila resolve gagal/timeout: tahan lagu, tampilkan Coba Lagi. */
   notifyUnplayable(trackId: string): void {
     const state = usePlayerStore.getState()
     if (selectCurrentTrack(state)?.id !== trackId) return
@@ -291,7 +391,7 @@ export class AudioEngine {
       this.holdForOffline()
       return
     }
-    this.failCurrentTrack(trackId)
+    this.holdCurrentTrack(trackId, 'Sumber lagu ini belum bisa disiapkan.')
   }
 
   /** Jalur resolve eksternal (AudioBridge): tampilkan status resolving tanpa memblokir UI. */
@@ -307,6 +407,9 @@ export class AudioEngine {
     if (!track) return
     this.recoveryAttempts.delete(track.id)
     this.recoveryExcludes.delete(track.id)
+    this.failureStreak = 0
+    this.lastFailureKey = ''
+    this.clearTailWatchdog()
     if (this.recoveryTimer !== null) {
       window.clearTimeout(this.recoveryTimer)
       this.recoveryTimer = null
@@ -314,7 +417,36 @@ export class AudioEngine {
     // Batalkan token lama agar safePlay() pending tidak balapan dengan retry.
     this.token += 1
     this.playPending = null
-    this.load(track, state.quality, state.isPlaying, true)
+    // Tombol Coba Lagi adalah niat memutar: jangan berhenti dalam keadaan pause.
+    const autoplay = state.isPlaying || Boolean(state.playbackError)
+    state.setPlaybackError(null)
+    if (trackNeedsResolve(track)) {
+      // Lagu impor butuh kandidat baru; resolusi lama tidak dipakai ulang.
+      // Jangan nyalakan putar sebelum sumber benar-benar siap: elemen audio
+      // masih menyimpan src lagu lama dan bisa memutar byte yang salah.
+      state.setLoadingPhase('resolving')
+      this.armLoadGuard()
+      void tryResolve(track, { force: true }).then((outcome) => {
+        const latest = usePlayerStore.getState()
+        if (selectCurrentTrack(latest)?.id !== track.id) return
+        if (outcome.offline) {
+          this.holdForOffline()
+          return
+        }
+        if (!outcome.ok || trackNeedsResolve(outcome.track)) {
+          this.holdCurrentTrack(track.id, 'Sumber lagu ini belum bisa disiapkan.')
+          return
+        }
+        if (autoplay) latest.setPlaying(true)
+        this.loadCurrent()
+        syncMediaMetadata(selectCurrentTrack(latest) ?? track)
+      }).catch(() => {
+        this.holdCurrentTrack(track.id, 'Sumber lagu ini belum bisa disiapkan.')
+      })
+      return
+    }
+    if (autoplay) state.setPlaying(true)
+    this.load(track, state.quality, autoplay, true)
     syncMediaMetadata(track)
   }
 
@@ -322,6 +454,10 @@ export class AudioEngine {
     const target = Math.max(0, seconds)
     this.ensureContext(true)
     this.cancelCrossfade()
+    // Setiap lompatan posisi adalah segmen putar baru (termasuk ulang lagu
+    // mode repeat-one), sehingga ia berhak memicu satu perpindahan sendiri.
+    this.clearTailWatchdog()
+    this.playbackGeneration += 1
     this.ensureLoaded()
     const audio = this.audio
     if (!audio) return
@@ -423,7 +559,9 @@ export class AudioEngine {
       this.ensureContext(true)
       this.failureStreak = 0
       this.lastFailureKey = ''
-      const wasLoading = usePlayerStore.getState().isLoading || usePlayerStore.getState().loadingStalled
+      const current = usePlayerStore.getState()
+      const wasLoading = current.isLoading || current.loadingStalled
+      if (current.playbackError) current.setPlaybackError(null)
       this.finishLoading()
       if (wasLoading) this.logTransition('recovered')
       this.releaseOfflineHold()
@@ -455,14 +593,20 @@ export class AudioEngine {
       if (element !== this.audio) return
       // Lagu lama mencapai akhir lebih dulu saat crossfade masih berjalan.
       if (this.transition?.from === element) return
-      const state = usePlayerStore.getState()
-      state.markTrackEnded()
-      if (state.sleepTimerMode === 'end_of_track') {
-        state.setPlaying(false)
-        state.clearSleepTimer()
-        return
-      }
-      state.next(true)
+      // `ended` susulan setelah lagu diulang dari awal bukan akhir segmen ini.
+      const total = Number.isFinite(element.duration) ? element.duration : 0
+      if (total > 0 && element.currentTime < total - 0.75) return
+      this.clearTailWatchdog()
+      if (!this.claimAdvance()) return
+      this.finishTailPlayback(usePlayerStore.getState())
+    }
+    const onPause = () => {
+      if (element !== this.audio) return
+      this.clearTailWatchdog()
+    }
+    const onSeeking = () => {
+      if (element !== this.audio) return
+      this.clearTailWatchdog()
     }
 
     element.addEventListener('loadedmetadata', onLoadedMetadata)
@@ -475,6 +619,8 @@ export class AudioEngine {
     element.addEventListener('stalled', onStalled)
     element.addEventListener('error', onError)
     element.addEventListener('ended', onEnded)
+    element.addEventListener('pause', onPause)
+    element.addEventListener('seeking', onSeeking)
     this.cleanups.push(() => {
       element.removeEventListener('loadedmetadata', onLoadedMetadata)
       element.removeEventListener('canplay', onCanPlay)
@@ -486,6 +632,8 @@ export class AudioEngine {
       element.removeEventListener('stalled', onStalled)
       element.removeEventListener('error', onError)
       element.removeEventListener('ended', onEnded)
+      element.removeEventListener('pause', onPause)
+      element.removeEventListener('seeking', onSeeking)
       this.bound.delete(element)
     })
   }
@@ -512,7 +660,11 @@ export class AudioEngine {
 
     this.tickSleepTimer()
     const current = usePlayerStore.getState()
-    if (!current.isPlaying) return
+    if (!current.isPlaying) {
+      this.clearTailWatchdog()
+      return
+    }
+    this.updateTailWatchdog(audio, current)
     const duration = Number.isFinite(audio.duration) ? audio.duration : current.duration
     if (duration > 0) this.maybeStartCrossfade(current, duration - audio.currentTime)
     this.maybeResolveNext(current)
@@ -630,6 +782,9 @@ export class AudioEngine {
     this.crossfadeTimer = null
     this.transition = null
     this.crossfadeArmedKey = ''
+    // Lagu masuk menjadi generasi baru: ia berhak memicu `ended` sendiri.
+    this.clearTailWatchdog()
+    this.playbackGeneration += 1
 
     const { from, to, key } = transition
     this.setTrackGain(to, 1)
@@ -657,6 +812,7 @@ export class AudioEngine {
   private cancelCrossfade(): void {
     if (this.crossfadeTimer !== null) window.clearTimeout(this.crossfadeTimer)
     this.crossfadeTimer = null
+    this.clearTailWatchdog()
     const transition = this.transition
     this.transition = null
     this.crossfadeArmedKey = ''
@@ -772,7 +928,11 @@ export class AudioEngine {
       }
     }
     this.resumeAt = 0
-    usePlayerStore.getState().clearResumePending()
+    const state = usePlayerStore.getState()
+    state.clearResumePending()
+    // Resume sangat dekat ekor: biarkan `ended`/watchdog menutup lagu, bukan
+    // menggantung di posisi terakhir.
+    if (state.isPlaying && target >= duration - 0.75) this.updateTailWatchdog(element, state)
   }
 
   private ensureLoaded(): void {
@@ -818,6 +978,8 @@ export class AudioEngine {
     }
     const store = usePlayerStore.getState()
     this.cancelCrossfade()
+    if (store.playbackError) store.setPlaybackError(null)
+    this.playbackGeneration += 1
     this.token += 1
     this.playPending = null
     const id = this.mediaId(track)
@@ -983,7 +1145,11 @@ export class AudioEngine {
     this.load(track, state.quality, state.isPlaying, true)
   }
 
-  /** Putuskan spinner dan lanjut ke lagu berikutnya tanpa loop tak berujung. */
+  /**
+   * Kegagalan sumber media nyata (setelah retry=1) boleh maju otomatis, tetapi
+   * hanya sampai tiga kali beruntun. Setelah itu antrean dihentikan dan pengguna
+   * mendapat tombol Coba Lagi, bukan iterasi tanpa akhir.
+   */
   private failCurrentTrack(trackId: string): void {
     if (this.isHoldingOffline()) {
       this.holdForOffline()
@@ -995,22 +1161,33 @@ export class AudioEngine {
     }
     const state = usePlayerStore.getState()
     if (selectCurrentTrack(state)?.id !== trackId) return
+    this.clearTailWatchdog()
     this.logTransition('failed', 'no-playable-source')
     this.finishLoading()
-    if (state.queue.length <= 1 || !state.isPlaying) return
+    state.setLoading(false)
+    if (!state.isPlaying) return
 
-    this.failureStreak = this.lastFailureKey === trackId ? this.failureStreak : this.failureStreak + 1
-    this.lastFailureKey = trackId
-    if (this.failureStreak >= state.queue.length) {
+    if (this.lastFailureKey !== trackId) {
+      this.failureStreak += 1
+      this.lastFailureKey = trackId
+    } else if (this.failureStreak === 0) {
+      this.failureStreak = 1
+    }
+    if (this.failureStreak >= MAX_CONSECUTIVE_FAILURES) {
+      state.setPlaybackError('Beberapa lagu gagal diputar. Periksa koneksi lalu coba lagi.')
       state.setPlaying(false)
+      this.logTransition('breaker', `streak=${this.failureStreak}`)
       return
     }
+    // Token generasi mencegah timer lama memajukan lagu baru pilihan pengguna.
+    const generation = this.playbackGeneration
     this.recoveryTimer = window.setTimeout(() => {
       this.recoveryTimer = null
       const latest = usePlayerStore.getState()
+      if (generation !== this.playbackGeneration) return
       if (!latest.isPlaying || selectCurrentTrack(latest)?.id !== trackId) return
       latest.next(false)
-    }, 400)
+    }, FAILURE_BACKOFF_MS)
   }
 
   /** Arahkan kedua elemen audio ke perangkat keluaran yang dipilih pengguna. */
