@@ -4229,19 +4229,19 @@ Catatan build: proses `soniv.exe` dihentikan sebelum build. Pada percobaan perta
 - Zero-copy `streamLocal()`, Pustaka Lossless Lokal, cache offline, Smart Automix, visualizer, P0 sidecar/`backend.log`, P1 keamanan LAN `X-Soniv-Token`, Discord RPC, serta tautan APK Android lama di `src/config/release.ts` dan `src/hooks/useRelease.ts` tidak berubah.
 
 
-## A47. Supabase Hybrid Auth, Sinkronisasi Aktivitas, Developer Panel, Wrapped, dan Stats (Revisi 47)
+## A47. Supabase Hybrid Auth, Sinkronisasi Aktivitas, Developer Panel, Wrapped, dan Stats (Revisi 47)
 
-### A47.1 Ringkasan
+### A47.1 Ringkasan
 
 Revisi 47 menambahkan mode akun opsional berbasis Supabase tanpa mengubah perilaku tamu/lokal. Saat `VITE_SUPABASE_URL`/`VITE_SUPABASE_ANON_KEY` tidak ada, PC offline, atau pengguna memilih "Lanjut Tanpa Akun", soniv tetap berjalan penuh secara lokal. Aktivitas mendengar dicatat lewat mesin tunggal, disimpan lokal-first, disinkronkan ke Supabase saat login/online/manual/interval aman, dan dipakai oleh Developer Panel, Wrapped, serta dashboard `/app/stats`.
 
-### A47.2 Skema Supabase & RLS
+### A47.2 Skema Supabase & RLS
 
 - `public.profiles`: `id uuid pk -> auth.users`, `email`, `display_name`, `avatar_url`, `role text default 'user' check in ('user','developer')`, `created_at`, `updated_at`. Trigger `prevent_profile_role_escalation` mencegah user mengubah `role` sendiri. RLS: user select/update profil sendiri; insert profil sendiri.
 - `public.listening_events`: `id bigint identity`, `user_id uuid`, `client_event_id text`, `device_type`, `device_name`, `track_id`, `title`, `artist`, `artwork`, `video_id`, `duration_sec`, `listened_sec`, `audio_source`, `played_at timestamptz`, `is_mock boolean`, `created_at`, `updated_at`, unique `(user_id, client_event_id)`. Index pada `user_id, played_at desc`, `user_id, updated_at desc`, `user_id, is_mock`, `user_id, device_type`. RLS: user CRUD baris miliknya; insert/update `is_mock=true` hanya untuk `profiles.role='developer'`.
 - Klien mengirim `client_event_id` sebagai idempoten dedup key. Normalizer menerima `snake_case`/`camelCase` dan melewati baris malformed.
 
-### A47.3 Auth & Config
+### A47.3 Auth & Config
 
 - Dependensi: `@supabase/supabase-js`; dev test: `vitest`, `@vitest/coverage-v8`.
 - `.env.example` menambah `VITE_SUPABASE_URL=` dan `VITE_SUPABASE_ANON_KEY=`; `.env.local` lokal/gitignored.
@@ -4251,7 +4251,7 @@ Revisi 47 menambahkan mode akun opsional berbasis Supabase tanpa mengubah perila
 - `TopBar.tsx`/`SettingsModal.tsx`: akun, status sinkronisasi, Sinkronkan Sekarang, keluar, badge DEV.
 - CSP Tauri `connect-src` ditambah `https://*.supabase.co wss://*.supabase.co`.
 
-### A47.4 Mesin Aktivitas & Endpoint Lokal
+### A47.4 Mesin Aktivitas & Endpoint Lokal
 
 - `src/app/lib/activityTypes.ts`: `ListeningEvent` dengan `clientEventId, deviceType, deviceName, trackId, title, artist, artwork, videoId, durationSec, listenedSec, audioSource, playedAt, isMock, synced, updatedAt`.
 - `src/app/lib/activityEvents.ts`: normalisasi, dedup merge, pruning, threshold helper.
@@ -4262,30 +4262,30 @@ Revisi 47 menambahkan mode akun opsional berbasis Supabase tanpa mengubah perila
 
 Kontrak `/api/activity`: GET loopback mengembalikan `{ events, updatedAt? }`; PUT loopback menerima array atau `{ events }` max 2MB, normalisasi+merge+tulis atomik, balas payload tersimpan.
 
-### A47.5 Sync Orchestration
+### A47.5 Sync Orchestration
 
 - Push/pull saat login/auth ready, online, interval 5 menit, manual; auto-sync ditunda saat offline/hidden.
 - Upsert `(user_id,client_event_id)`; mock hanya diupload developer.
 - Pull incremental `updated_at > lastSyncedAt`, fallback full pull; merge idempoten by `clientEventId`.
 - Sign-out/account change membersihkan state sync sensitif.
 
-### A47.6 Developer Panel
+### A47.6 Developer Panel
 
 `DeveloperPanelModal.tsx` + `devStore.ts`: akses role developer atau 7x klik versi Settings; `Ctrl+Shift+Alt+D`. Time Machine memengaruhi Wrapped season/UI saja. Mock seeder +50/+250/+1000, rasio PC/Android, cloud upload hanya developer login, `isMock: true`, hapus mock aman. Sync inspector dan diagnostik/reset flag lokal. Cloud actions tanpa role developer terkunci/lokal saja.
 
-### A47.7 soniv Wrapped
+### A47.7 soniv Wrapped
 
 `WrappedModal.tsx` + `wrappedAnalytics.ts` + `wrappedSeason.ts`: musiman 1 Des-15 Jan via `getAppNow()` atau force banner. Story 8 slide, progress segmented, auto-advance/pause, nav click/arrows/Space/Esc. Soundtrack pakai audio element terpisah, tidak menyentuh `audioEngine`. Share card 4 tema, export PNG 1080x1920 canvas, artwork via `/api/img`/same-origin dengan fallback gradien/monogram. 6 persona + override dev.
 
-### A47.8 Halaman Statistik /app/stats
+### A47.8 Halaman Statistik /app/stats
 
 `StatsPage.tsx`: route `/app/stats`, Sidebar/QuickSearch entry, filter periode/perangkat, kartu Wrapped musiman, KPI, rasio PC/Android, status sync, Top 10 lagu/artis clickable, chart jam/bulanan CSS/Tailwind + Framer Motion, ekspor JSON, reset lokal dengan konfirmasi.
 
-### A47.9 Verifikasi
+### A47.9 Verifikasi
 
 Dijalankan: `npx vitest run` lulus (4 file, 11 test); `npm run build` lulus (`tsc --noEmit && vite build`, warning chunk size saja); `npm run backend:build` lulus; `cargo check --manifest-path src-tauri/Cargo.toml` lulus; `npm run tauri:build` lulus (NSIS bundle dibuat, `copy-release` sempat `EBUSY` karena `release/soniv.exe` + sidecar node sedang berjalan; proses dihentikan lalu `node scripts/copy-release.mjs` berhasil). Artefak: `release/soniv.exe` (12.444.672 B), `release/soniv-setup.exe` (33.183.470 B), `release/node.exe` (100.097.864 B), `release/resources/backend/standalone.mjs` (2.000.146 B). Statis: 0 `border` di `src/`, scan istilah terlarang proyek bersih, `.env.local` gitignored. Belum dijalankan di sesi ini: uji runtime loopback/non-loopback `/api/activity`, uji manual UI Dev Panel/Wrapped/PNG/export/delete mock, dan `git push`.
 
-### A47.10 Dampak
+### A47.10 Dampak
 
 Pengguna dapat memakai soniv penuh tanpa akun; login menambah sinkronisasi lintas perangkat. Aktivitas PC/Android punya fondasi event idempoten tahan offline. Developer mendapat alat diagnostik aman. Wrapped/Stats memberi ringkasan tanpa mengganggu audio engine utama. Kontrak lama dipertahankan: zero-copy `streamLocal()`, Local Lossless Library, Offline Cache, Smart Automix, Visualizer, Floating Lyrics, Discord RPC, P0/P1, dan link APK Android lama.
 
@@ -4776,9 +4776,96 @@ Poles UI difokuskan pada header/kontrol offset lirik, TopBar, dan transisi lock/
 
 ### A56. TTFA Instan & Stabil (tanpa Pause -> Play)
 
-- **Backend hot-path /api/stream dipercepat (pi/_lib/musicApi.ts):** probeStreamUrl blocking 15 detik dihapus dari jalur play pertama (esolveVisionStream/esolveStream); metadata URL stream dikembalikan secepatnya dan di-cache (esolvedStreamCache/streamCache) per ideoId+quality. Stabilitas dijaga reaktif: saat upstream streamLocal() gagal/merespons status buruk atau error jaringan, cache stream di-invalidate (invalidateResolvedStream) lalu metadata di-refresh (maks. 2 retry terkontrol) sebelum gagal final. Zero-copy pipe, normalisasi Range eksplisit, dan pass-through 206/Content-Range/Content-Length dipertahankan.
-- **Singleton Innertube VisionOS:** getVisionosClient() memakai in-flight promise bersama (anti init ganda paralel) dan reset otomatis saat init gagal agar percobaan berikutnya bisa pulih. Tidak ada Innertube.create() VisionOS per request pada jalur kritis.
-- **Warm metadata proaktif (best-effort, anti-spam):** warmStreamMetadata() (client, dedupe in-flight + cooldown) memanggil /api/stream?...&warm=1 tanpa mengunduh byte audio. Dipicu setelah track online aktif resolved/siap diputar (AudioBridge) dan untuk next-track playable (udioEngine.maybeResolveNext()), dengan guard: skip lokal/offline/offline-mode.
-- **Load deterministik pasca-resolve (AudioBridge.tsx):** effect bergantung pada 	rackId + trackVideoId + quality + networkToken, sehingga saat ideoId terisi dari resolve/cache, loadCurrent() dipanggil deterministik tanpa perlu Pause->Play. Guard matchesCurrent/pendingLoadKey di engine mencegah reset src identik/double-load.
-- **Play cepat & status loading jujur (udioEngine.ts, playerStore.ts, PlayerBar.tsx):** preload="auto" + play() langsung dipertahankan (tanpa gate buffer 2 detik, tanpa tunggu canplaythrough). Pause tidak menghapus/reset src (hanya pause + clear state pending); resume via canplay/progress/playing tetap aman dengan token/pending guard. State loading dipisah: esolving = "Menyiapkan sumber..." (sebelum byte audio) vs loading = "Memuat audio..."; guard non-destruktif 18 detik dipertahankan.
-- **Verifikasi:** 	sc --noEmit lulus; itest 14 file / 53 test lulus (termasuk singleton VisionOS, pause tidak reset src, load deterministik source identik/playable). Audit: 0 order di src/, 0 mojibake, elease.ts/useRelease.ts tanpa diff, .env.local tidak di-stage.
+- **Backend hot-path `/api/stream` dipercepat (`api/_lib/musicApi.ts`):** probe `probeStreamUrl` blocking 15 detik dihapus dari jalur play pertama (`resolveVisionStream`/`resolveStream`); metadata URL stream dikembalikan secepatnya dan di-cache (`resolvedStreamCache`/`streamCache`) per `videoId`+quality. Stabilitas dijaga reaktif: saat upstream `streamLocal()` gagal/merespons status buruk atau error jaringan, cache stream di-invalidate (`invalidateResolvedStream`) lalu metadata di-refresh (maksimal 2 retry terkontrol) sebelum gagal final. Zero-copy pipe, normalisasi Range eksplisit, dan pass-through `206`/`Content-Range`/`Content-Length` dipertahankan.
+- **Singleton Innertube VisionOS:** `getVisionosClient()` memakai in-flight promise bersama (anti init ganda paralel) dan reset otomatis saat init gagal agar percobaan berikutnya bisa pulih. Tidak ada `Innertube.create()` VisionOS per request pada jalur kritis.
+- **Warm metadata proaktif (best-effort, anti-spam):** `warmStreamMetadata()` (client, dedupe in-flight + cooldown) memanggil `/api/stream?...&warm=1` tanpa mengunduh byte audio. Dipicu setelah track online aktif resolved/siap diputar (`AudioBridge`) dan untuk next-track playable (`audioEngine.maybeResolveNext()`), dengan guard: skip lokal/offline/offline-mode.
+- **Load deterministik pasca-resolve (`AudioBridge.tsx`):** effect bergantung pada `trackId` + `trackVideoId` + `quality` + `networkToken`, sehingga saat `videoId` terisi dari resolve/cache, `loadCurrent()` dipanggil deterministik tanpa perlu Pause->Play. Guard `matchesCurrent`/`pendingLoadKey` di engine mencegah reset src identik/double-load.
+- **Play cepat & status loading jujur (`audioEngine.ts`, `playerStore.ts`, `PlayerBar.tsx`):** `preload="auto"` + `play()` langsung dipertahankan (tanpa gate buffer 2 detik, tanpa tunggu `canplaythrough`). Pause tidak menghapus/reset src (hanya pause + clear state pending); resume via `canplay`/`progress`/`playing` tetap aman dengan token/pending guard. State loading dipisah: `resolving` = "Menyiapkan sumber..." (sebelum byte audio) vs `loading` = "Memuat audio..."; guard non-destruktif 18 detik dipertahankan.
+- **Verifikasi:** `tsc --noEmit` lulus; `vitest` 14 file / 53 test lulus (termasuk singleton VisionOS, pause tidak reset src, load deterministik source identik/playable). Audit: 0 `border` di `src/`, 0 mojibake, `release.ts`/`useRelease.ts` tanpa diff, `.env.local` tidak di-stage.
+
+## 48. Batch A+B — Real Shuffle, Sinkronisasi Crossfade/Automix/Pre-Resolve, dan Hardening Visualizer + Stream Lokal (5 Desember 2026)
+
+### 48.1 Ruang lingkup
+
+Batch A dan Batch B menutup jalur audio yang paling rawan: pemulihan ekor stream lokal, pemutaran otomatis lintas lagu, dan visualizer. Tidak ada perubahan pada Firebase Google Login, Firestore Sync, ProfileAccountModal, TrackOptionsMenu Portal, Floating Lyrics, Discord RPC, maupun tautan rilis. `src/config/release.ts` dan `src/hooks/useRelease.ts` tetap byte-identik (0 diff), dan `.env.local` tetap gitignored serta tidak pernah di-stage.
+
+Prinsip yang dipegang: satu sumber kebenaran untuk urutan lagu, satu token untuk satu perpindahan lagu, dan tidak ada pemanggilan Web Audio di dalam loop render.
+
+### 48.2 Batch A — Fondasi stream lokal dan pemulihan ekor
+
+- **Chunk adaptif:** `streamLocal()` membatasi chunk pertama ke `FIRST_CHUNK_BYTES`, lalu mengecil otomatis (mis. 128 KiB) bila upstream membalas `403`/`416` untuk rentang besar. `Range` open-ended, suffix, dan tanpa `Range` tidak pernah menjadi satu permintaan raksasa.
+- **Zero-copy tetap utuh:** body hulu dialirkan lewat `Readable.fromWeb(webBody).pipe(res, { end: false })`; byte audio tidak pernah ditampung di memori.
+- **Deteksi truncation:** bila upstream berhenti sebelum `Content-Length`, respons di-`destroy()` agar browser menerima error jaringan yang jelas, bukan menggantung di ekor lagu.
+- **`retry=1` nyata:** permintaan retry meng-invalidate `resolvedStreamCache` dan memaksa metadata baru dengan preferensi relay, bukan sekadar mengulang URL basi.
+- **Tail probe latar belakang:** probe byte terakhir dijadwalkan tanpa memblokir play pertama. `403` pada probe menandai URL rusak; permintaan berikutnya memakai relay tanpa menghukum URL sehat baru.
+- **Watchdog ekor + satu token:** `ended` dan watchdog berbagi `claimAdvance()` sehingga satu lagu hanya memicu satu perpindahan. `MAX_CONSECUTIVE_FAILURES = 3` menghentikan loop kegagalan media.
+- **Resolve hold:** kegagalan resolver menahan lagu dengan pesan "Coba Lagi" alih-alih auto-skip, dan `failedPlayback`/`failedCover` dipisah agar prefetch sampul yang gagal tidak meracuni pemutaran.
+- **`HEAD` header-only:** `streamLocal()` membalas header tanpa body dan membatalkan body hulu. Batch B memperbaiki urutan pembatalan: `Readable.fromWeb()` mengunci body hulu, sehingga `cancel()` harus dipanggil sebelum wrapper Node dibuat. Tanpa perbaikan ini `HEAD` meninggalkan koneksi hulu terbuka.
+
+### 48.3 Batch B — Shuffle deterministik dengan satu selektor
+
+- **`shuffleOrder` persisten:** `playerStore` menyimpan permutasi indeks antrean hasil Fisher-Yates (`buildShuffleOrder`). Saat shuffle dinyalakan, lagu aktif selalu menjadi elemen pertama.
+- **Satu selektor bersama:** `selectNextIndex()` dan `selectPreviousIndex()` dipakai oleh tombol next/previous, `advanceForCrossfade()`, `maybeStartCrossfade()`, dan `maybeResolveNext()`. Tidak ada lagi `index + 1` yang tersebar.
+- **Semantik repeat:** `one` hanya mengulang lagu yang sama saat dipicu otomatis (`next(true)`); `all` membungkus ke elemen pertama dari `shuffleOrder` yang sama tanpa mengacak ulang; `off` berhenti bersih di akhir antrean.
+- **Mutasi antrean aman:** `addToQueue` menambahkan indeks baru ke akhir order; `removeFromQueue` memperbaiki pergeseran `index` saat lagu sebelum lagu aktif dihapus dan meremap order; `reorderQueue` memetakan posisi dengan aturan geser yang sama sehingga lagu yang diputar tidak berubah.
+- **Persistensi v8:** `partialize` menyertakan `shuffleOrder`; `merge`/`migrate` menormalisasi order rusak atau usang dan mengosongkannya saat shuffle mati.
+- **Halaman Shuffle All:** `CollectionPage`, `ArtistPage`, dan `YtmPlaylistPage` memakai pola yang sama. Bug YTM yang mematikan shuffle saat tombol ditekan ketika shuffle sudah aktif diperbaiki.
+
+### 48.4 Sinkronisasi Crossfade, Automix, dan Pre-Resolve
+
+- **Crossfade mengikuti shuffle:** `maybeStartCrossfade()` memilih lagu masuk lewat `selectNextIndex()`, menyimpan `nextIndex` di transisi, dan `finishCrossfade()` memanggil `advanceForCrossfade(..., nextIndex)` sehingga store tidak melompat ke `index + 1`.
+- **Guard deck lama:** `ended` dari deck `from` diabaikan selama transisi, dan guard yang sama diterapkan pada `maybeResolveNext()` agar pre-resolve tidak menyiapkan lagu yang salah.
+- **Self-crossfade dicegah:** bila lagu berikutnya sama dengan lagu aktif (antrean satu lagu atau repeat-one), crossfade tidak dimulai.
+- **Mid-transition disable:** `applyAudioSettings()` membatalkan transisi aktif saat crossfade/automix dimatikan, mereset gain kedua deck, dan mengosongkan src deck partner sehingga tidak ada elemen yang tertinggal bisu atau tetap berbunyi.
+- **Pre-resolve konsisten:** `warmStreamMetadata()` dan `ensureResolved()` untuk next-track memakai selektor yang sama, sehingga lagu yang dihangatkan adalah lagu yang benar-benar akan diputar.
+
+### 48.5 Hardening Visualizer dan Graf Audio
+
+- **Analyser di-cache:** `AudioVisualizer` mengambil `AudioEngine.getAudioAnalyser()` sekali (getter murni) atau `primeAudioGraph()` saat mulai. Loop rAF hanya membaca `getByteFrequencyData()`; tidak ada `ensureContext(true)` atau `ctx.resume()` per frame.
+- **Idle saat pause/tab tersembunyi:** loop berhenti saat `!isPlaying` atau `document.hidden`, dan memulai lagi lewat `visibilitychange`. Tidak ada timer/rAF yang terus berjalan di latar.
+- **Dua deck selalu terhubung:** `ensureContext()` selalu memanggil `connectElement(audio)` dan `connectElement(partner)` setelah konteks ada, termasuk bila `AudioContext` dibuat sebelum deck di-assign (mis. visualizer prime lebih dulu). `connectElement` idempoten lewat `sources.has(element)`.
+- **Master gain tidak macet di 0:** `applyVolume()` tetap dijalankan saat konteks dibuat/dipulihkan, dan gain deck diatur ulang saat transisi dibatalkan.
+
+### 48.6 Pengujian deterministik baru
+
+- `src/app/store/playerStore.shuffle.test.ts`: 20 test — Fisher-Yates dengan lagu aktif di depan, next/previous konsisten, repeat off/all/one, `playQueue`/`playTrack`, `addToQueue`, `removeFromQueue`, `reorderQueue`, `advanceForCrossfade`, persistensi v8, `merge`/`migrate`.
+- `src/app/player/audioEngine.test.ts`: 17 test — termasuk watchdog ekor pada durasi 278 detik (`currentTime=277.9`), resume dekat ekor (`277.8/278`), `ended` deck lama saat crossfade tidak memajukan dua kali, crossfade memakai `shuffleOrder` bukan `index + 1`, dan pembatalan crossfade di tengah transisi.
+- `src/app/player/resolveTrack.test.ts`: 6 test — cache gagal play TTL 2,5 menit, `resetResolveFailures()`, isolasi `playbackFailures` vs `coverFailures`, `ensureResolved()` saat gagal, dan mode offline yang tidak meracuni cache.
+- `api/_lib/musicApi.stream.local.test.ts`: 9 test — `FIRST_CHUNK_BYTES`, pengecilan adaptif pada `403`, truncation `destroy()`, upstream `200` dipotong via `sliceUpstreamBody()`, koreksi `totalSize` dari `Content-Range`, `HEAD` header-only + cancel hulu, `416` di luar rentang, `retry=1`, dan tail probe `403` yang memilih relay tanpa menghukum URL sehat.
+
+Seluruh test tidak memakai jaringan nyata, tidak meninggalkan timer (`detach()` → `vi.getTimerCount() === 0`), dan lulus baik urutan normal maupun `--sequence.shuffle`.
+
+### 48.7 Verifikasi
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run typecheck` | 0 error |
+| `npm test` | 17 file, 97 test lulus |
+| `npx vitest run --sequence.shuffle` | 17 file, 97 test lulus |
+| `npm run build` | lulus, 2.826 modul, 0 error/0 peringatan |
+| `npm run backend:build` | lulus |
+| `cargo check --manifest-path src-tauri/Cargo.toml` | lulus |
+| `cargo test --manifest-path src-tauri/Cargo.toml --lib` | 6 test lulus |
+| Properti `border` di `src/` | 0 kecocokan |
+| Mojibake/control char di `src/` dan `reports/` | 0 kecocokan |
+| Diff `src/config/release.ts` dan `src/hooks/useRelease.ts` | kosong |
+| `.env.local` | utuh, ter-ignore (`.gitignore:9`), tidak ter-stage |
+
+### 48.8 Artefak rilis dan checksum
+
+`npm run tauri:build` dijalankan ulang setelah menghentikan hanya proses proyek. Kompilasi dan bundel NSIS lulus, tetapi `copy-release.mjs` sempat gagal `EBUSY` karena sidecar lama `release/node-x86_64-pc-windows-msvc.exe` masih berjalan. Proses itu dihentikan (hanya proses dengan path `dengerin-web\release`), lalu `node scripts/copy-release.mjs` dijalankan ulang tanpa membangun ulang. `build-info.json` mencatat `version 1.0.0`, `buildId 70c46d5`, `generatedAt 2026-12-05T07:40:34.136Z`.
+
+| Berkas | Ukuran | SHA-256 |
+| --- | --- | --- |
+| `release/soniv.exe` | 12.766.720 byte | `B81449457D397358A459D926A3E9D2AEE7928CED467C0933744F259744836C23` |
+| `release/soniv-setup.exe` | 33.461.035 byte | `B90013599A57F4F745244224373CF9AC83DCBF28A8AF40CB948F23DD40408D9B` |
+| `release/node.exe` | 100.097.864 byte | `14319838B3F355E0398C13569A90270BCE4FC68F25189F58C59B03DADAE0E6D5` |
+| `release/resources/backend/standalone.mjs` | 2.019.335 byte | `FB536AED1B6C96520D266466E41E7D764D47D46087F9A78463E74AEEFADB7861` |
+
+### 48.9 Dampak & jaminan non-regresi
+
+- Tekan Next/Previous, selesaikan lagu, crossfade, Automix, dan pre-resolve kini melihat urutan lagu yang sama; tidak ada lagi lompatan ke `index + 1` saat shuffle aktif.
+- Visualizer tidak lagi memicu resume AudioContext 60 kali per detik dan berhenti total saat pause atau tab tersembunyi.
+- Dua deck audio selalu berada di graf yang sama, sehingga crossfade tidak pernah menghasilkan deck bisu atau master gain macet.
+- Stream lokal mempertahankan zero-copy, `Range`/`206`, `crossOrigin="anonymous"`, chunk adaptif, truncation recovery, dan tail probe; `HEAD` kini benar-benar menutup koneksi hulu.
+- Kontrak lama tetap: `/api/local/stream`, `/api/offline/stream`, Floating Lyrics, Discord RPC, Firebase Google Login + Firestore Sync, ProfileAccountModal, TrackOptionsMenu Portal, dan Wrapped khusus developer.

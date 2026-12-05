@@ -83,9 +83,10 @@ export default function YtmPlaylistPage() {
   }
   const shuffleAll = () => {
     if (!visibleTracks.length) return
-    const turningOn = !shuffle
-    toggleShuffle()
-    playQueue(visibleTracks, turningOn ? Math.floor(Math.random() * visibleTracks.length) : 0, playbackContext)
+    // Shuffle yang sudah aktif tidak boleh dimatikan oleh tombol ini; cukup
+    // pilih lagu pertama acak lalu biarkan playQueue membangun order baru.
+    if (!shuffle) toggleShuffle()
+    playQueue(visibleTracks, Math.floor(Math.random() * visibleTracks.length), playbackContext)
   }
 
   if (loading) {

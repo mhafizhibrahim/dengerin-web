@@ -347,4 +347,150 @@ describe('AudioEngine state transitions', () => {
     expect(state.playbackError).toBeTruthy()
     expect(state.isPlaying).toBe(false)
   })
+
+  it('watchdog ekor memajukan lagu panjang pada durasi 278 detik', () => {
+    vi.useFakeTimers()
+    resetStore([track(), track({ id: 'bbbbbbbbbbb' })], { isPlaying: true })
+    const engine = new AudioEngine()
+    engine.attach()
+    const audio = activeAudio()
+    audio.dispatch('playing')
+
+    audio.duration = 278
+    audio.currentTime = 277.9
+    audio.paused = false
+    audio.seeking = false
+    audio.ended = false
+    audio.dispatch('timeupdate')
+    expect(usePlayerStore.getState().index).toBe(0)
+
+    vi.advanceTimersByTime(2_800)
+    expect(usePlayerStore.getState().index).toBe(1)
+  })
+
+  it('resume di 277,8 dari 278 langsung memicu watchdog ekor', () => {
+    vi.useFakeTimers()
+    resetStore([track(), track({ id: 'bbbbbbbbbbb' })], {
+      isPlaying: true,
+      resumePending: true,
+      resumeTime: 277.8,
+      duration: 278,
+    })
+    const engine = new AudioEngine()
+    engine.attach()
+    const audio = activeAudio()
+    audio.duration = 278
+    audio.currentTime = 0
+    audio.paused = false
+    audio.seeking = false
+    audio.ended = false
+
+    audio.dispatch('loadedmetadata')
+
+    const state = usePlayerStore.getState()
+    expect(state.resumePending).toBe(false)
+    expect(audio.currentTime).toBeCloseTo(277.75, 2)
+
+    vi.advanceTimersByTime(2_800)
+    expect(usePlayerStore.getState().index).toBe(1)
+  })
+
+  it('ended deck lama saat crossfade tidak memajukan lagu dua kali', () => {
+    vi.useFakeTimers()
+    resetStore([track(), track({ id: 'bbbbbbbbbbb' })], {
+      isPlaying: true,
+      crossfadeEnabled: true,
+      crossfadeSeconds: 5,
+    })
+    const engine = new AudioEngine()
+    engine.attach()
+    const audio = activeAudio()
+    audio.dispatch('playing')
+
+    audio.duration = 100
+    audio.currentTime = 96
+    audio.paused = false
+    audio.seeking = false
+    audio.ended = false
+    audio.dispatch('timeupdate')
+
+    expect(usePlayerStore.getState().index).toBe(0)
+    expect(FakeAudio.instances[1].src).toContain('/api/stream')
+
+    // `ended` dari deck lama diabaikan selama transisi.
+    audio.dispatch('ended')
+    expect(usePlayerStore.getState().index).toBe(0)
+
+    vi.advanceTimersByTime(5_060)
+    expect(usePlayerStore.getState().index).toBe(1)
+
+    // `ended` susulan dari deck lama (kini partner) tetap diabaikan.
+    audio.dispatch('ended')
+    expect(usePlayerStore.getState().index).toBe(1)
+  })
+
+  it('crossfade memakai urutan shuffle, bukan index + 1', () => {
+    vi.useFakeTimers()
+    resetStore([
+      track({ id: 'aaaaaaaaaaa', videoId: 'aaaaaaaaaaa' }),
+      track({ id: 'bbbbbbbbbbb', videoId: 'bbbbbbbbbbb' }),
+      track({ id: 'ccccccccccc', videoId: 'ccccccccccc' }),
+      track({ id: 'ddddddddddd', videoId: 'ddddddddddd' }),
+    ], {
+      isPlaying: true,
+      shuffle: true,
+      shuffleOrder: [0, 2, 1, 3],
+      crossfadeEnabled: true,
+      crossfadeSeconds: 5,
+    })
+    const engine = new AudioEngine()
+    engine.attach()
+    const audio = activeAudio()
+    audio.dispatch('playing')
+
+    audio.duration = 100
+    audio.currentTime = 96
+    audio.paused = false
+    audio.seeking = false
+    audio.ended = false
+    audio.dispatch('timeupdate')
+
+    // Elemen shuffle berikut setelah 0 adalah 2.
+    expect(FakeAudio.instances[1].src).toContain('id=ccccccccccc')
+
+    vi.advanceTimersByTime(5_060)
+    expect(usePlayerStore.getState().index).toBe(2)
+    expect(usePlayerStore.getState().shuffleOrder).toEqual([0, 2, 1, 3])
+  })
+
+  it('crossfade yang dimatikan di tengah transisi mereset kedua deck', () => {
+    vi.useFakeTimers()
+    resetStore([track(), track({ id: 'bbbbbbbbbbb' })], {
+      isPlaying: true,
+      crossfadeEnabled: true,
+      crossfadeSeconds: 5,
+    })
+    const engine = new AudioEngine()
+    engine.attach()
+    const audio = activeAudio()
+    audio.dispatch('playing')
+
+    audio.duration = 100
+    audio.currentTime = 96
+    audio.paused = false
+    audio.seeking = false
+    audio.ended = false
+    audio.dispatch('timeupdate')
+    expect(FakeAudio.instances[1].src).toContain('/api/stream')
+
+    usePlayerStore.setState({ crossfadeEnabled: false, automixEnabled: false })
+    engine.applyAudioSettings()
+
+    expect(usePlayerStore.getState().index).toBe(0)
+    expect(FakeAudio.instances[1].src).toBe('')
+
+    // Timer transisi dibatalkan; tidak ada perpindahan susulan.
+    vi.advanceTimersByTime(6_000)
+    expect(usePlayerStore.getState().index).toBe(0)
+  })
 })

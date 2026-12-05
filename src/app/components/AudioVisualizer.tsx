@@ -12,7 +12,8 @@ function accentColor(): string {
 
 /**
  * Visualizer ringan: satu canvas, satu loop rAF, tanpa state React per frame.
- * Data diambil dari AnalyserNode yang sudah disisipkan ke graf audio.
+ * Analyser di-cache sekali dan loop berhenti saat pause/tab tersembunyi, jadi
+ * tidak ada `ensureContext`/`resume` yang dipanggil 60 kali per detik.
  */
 export default function AudioVisualizer({ className = '' }: { className?: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -34,19 +35,19 @@ export default function AudioVisualizer({ className = '' }: { className?: string
     const smoothed = new Float32Array(BAR_COUNT)
     const color = accentColor()
     let raf = 0
+    let analyser: AnalyserNode | null = null
 
-    const draw = () => {
+    const render = (silent: boolean) => {
       const width = canvas.width
       const height = canvas.height
       ctx.clearRect(0, 0, width, height)
-      const analyser = audioEngine.getAudioAnalyser()
-      if (analyser) analyser.getByteFrequencyData(frequency)
+      if (!silent && analyser) analyser.getByteFrequencyData(frequency)
 
       const gap = 2
       const barWidth = (width - gap * (BAR_COUNT - 1)) / BAR_COUNT
       for (let index = 0; index < BAR_COUNT; index += 1) {
         const sourceIndex = Math.floor((index / BAR_COUNT) * 160) + 2
-        const target = (analyser ? frequency[sourceIndex] : 0) / 255
+        const target = silent || !analyser ? 0 : frequency[sourceIndex] / 255
         smoothed[index] += (target - smoothed[index]) * 0.28
         const value = Math.max(0.02, Math.min(1, smoothed[index]))
         const barHeight = value * height
@@ -58,11 +59,41 @@ export default function AudioVisualizer({ className = '' }: { className?: string
         ctx.fill()
       }
       ctx.globalAlpha = 1
-      raf = window.requestAnimationFrame(draw)
     }
 
-    raf = window.requestAnimationFrame(draw)
-    return () => window.cancelAnimationFrame(raf)
+    const stop = () => {
+      if (raf) window.cancelAnimationFrame(raf)
+      raf = 0
+    }
+
+    const frame = () => {
+      raf = 0
+      if (document.hidden || !usePlayerStore.getState().isPlaying) {
+        render(true)
+        return
+      }
+      analyser = analyser ?? audioEngine.getAudioAnalyser()
+      render(!analyser)
+      raf = window.requestAnimationFrame(frame)
+    }
+
+    const start = () => {
+      stop()
+      if (document.hidden || !usePlayerStore.getState().isPlaying) {
+        render(true)
+        return
+      }
+      analyser = audioEngine.primeAudioGraph() ?? audioEngine.getAudioAnalyser()
+      raf = window.requestAnimationFrame(frame)
+    }
+
+    const onVisibility = () => start()
+    document.addEventListener('visibilitychange', onVisibility)
+    start()
+    return () => {
+      stop()
+      document.removeEventListener('visibilitychange', onVisibility)
+    }
   }, [enabled, isPlaying])
 
   if (!enabled) return null

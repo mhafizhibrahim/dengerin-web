@@ -50,6 +50,10 @@ export class TtlCache<V extends TtlEntry> {
     this.entries.delete(key)
   }
 
+  clear(): void {
+    this.entries.clear()
+  }
+
   sweep(now = Date.now()): void {
     for (const [key, value] of this.entries) {
       if (value.expiresAt <= now) this.entries.delete(key)

@@ -6,7 +6,7 @@ import {
 import { isDesktopApp, isOffline, localStreamPath, offlineStreamPath, streamPath, warmStreamMetadata } from '../lib/api'
 import { openQuickSearch, openShortcutGuide } from '../lib/modalEvents'
 import { isPlayableId, trackNeedsResolve } from '../lib/spotify'
-import { selectCurrentTrack, usePlayerStore } from '../store/playerStore'
+import { selectCurrentTrack, selectNextIndex, usePlayerStore } from '../store/playerStore'
 import { installMediaActions, removeMediaActions, syncMediaMetadata, syncMediaPosition, syncMediaState } from './mediaSession'
 import { publishPlaybackProgress, resetPlaybackProgress } from './playbackProgress'
 import { ensureResolved, tryResolve } from './resolveTrack'
@@ -20,6 +20,8 @@ interface Crossfade {
   key: string
   startedAt: number
   durationMs: number
+  /** Indeks antrean yang sudah dipilih saat transisi dimulai. */
+  nextIndex: number
 }
 
 const SLEEP_FADE_MS = 2000
@@ -377,8 +379,13 @@ export class AudioEngine {
     return this.audio?.currentTime ?? 0
   }
 
-  /** Analyser untuk visualizer real-time; null bila Web Audio tidak tersedia. */
+  /** Analyser untuk visualizer real-time; getter murni tanpa resume per frame. */
   getAudioAnalyser(): AnalyserNode | null {
+    return this.analyser
+  }
+
+  /** Buat/pulihkan graf audio sekali saat play atau visualizer mulai aktif. */
+  primeAudioGraph(): AnalyserNode | null {
     this.ensureContext(true)
     return this.analyser
   }
@@ -477,6 +484,11 @@ export class AudioEngine {
   applyAudioSettings(): void {
     this.applyEq()
     const state = usePlayerStore.getState()
+    // Crossfade dimatikan di tengah transisi: reset gain kedua deck agar tidak
+    // ada elemen yang tertinggal bisu atau tetap berbunyi.
+    if (this.transition && !state.automixEnabled && (!state.crossfadeEnabled || state.crossfadeSeconds <= 0)) {
+      this.cancelCrossfade()
+    }
     const timed = state.sleepTimerMode !== 'off'
       && state.sleepTimerMode !== 'end_of_track'
       && typeof state.sleepTimerEndAt === 'number'
@@ -676,7 +688,9 @@ export class AudioEngine {
     if ((!smart && manual <= 0) || this.transition || this.crossfadeArmedKey) return
     if (this.isHoldingOffline()) return
     if (state.repeat === 'one' || state.sleepTimerMode === 'end_of_track') return
-    const next = state.queue[state.index + 1]
+    const nextIndex = selectNextIndex(state)
+    if (nextIndex === null || nextIndex === state.index) return
+    const next = state.queue[nextIndex]
     if (!next) return
     const id = this.mediaId(next)
     if (!id) return
@@ -690,8 +704,14 @@ export class AudioEngine {
     this.crossfadeArmedKey = key
     const begin = () => {
       const current = usePlayerStore.getState()
-      const incoming = current.queue[current.index + 1]
-      if (incoming?.id !== next.id || (!current.automixEnabled && (!current.crossfadeEnabled || current.crossfadeSeconds <= 0))
+      const targetIndex = selectNextIndex(current)
+      if (targetIndex === null) {
+        this.crossfadeArmedKey = ''
+        return
+      }
+      const incoming = current.queue[targetIndex]
+      if (!incoming || targetIndex === current.index || incoming.id !== next.id
+        || (!current.automixEnabled && (!current.crossfadeEnabled || current.crossfadeSeconds <= 0))
         || current.repeat === 'one' || current.sleepTimerMode === 'end_of_track') {
         this.crossfadeArmedKey = ''
         return
@@ -704,7 +724,7 @@ export class AudioEngine {
         return
       }
       const activeSeconds = current.automixEnabled ? this.automixWindow(incoming) : current.crossfadeSeconds
-      this.startCrossfade(next, activeSeconds, key, current.automixEnabled)
+      this.startCrossfade(next, activeSeconds, key, current.automixEnabled, targetIndex)
     }
 
     if (trackNeedsResolve(next) && !next.localId) {
@@ -737,7 +757,7 @@ export class AudioEngine {
     return Math.sqrt(sum / data.length)
   }
 
-  private startCrossfade(next: Track, seconds: number, key: string, equalPower = false): void {
+  private startCrossfade(next: Track, seconds: number, key: string, equalPower = false, nextIndex = -1): void {
     const from = this.audio
     const to = this.partner
     const id = this.mediaId(next)
@@ -770,6 +790,7 @@ export class AudioEngine {
       key,
       startedAt: Date.now(),
       durationMs: seconds * 1000,
+      nextIndex,
     }
     this.crossfadeTimer = window.setTimeout(() => this.finishCrossfade(), seconds * 1000 + 60)
     void this.playElement(to)
@@ -786,7 +807,7 @@ export class AudioEngine {
     this.clearTailWatchdog()
     this.playbackGeneration += 1
 
-    const { from, to, key } = transition
+    const { from, to, key, nextIndex } = transition
     this.setTrackGain(to, 1)
     this.setTrackGain(from, 0)
     from.pause()
@@ -804,7 +825,7 @@ export class AudioEngine {
     this.lastStoredTimeAt = 0
     publishPlaybackProgress(to.currentTime, 0)
     const duration = Number.isFinite(to.duration) ? to.duration : to.currentTime
-    usePlayerStore.getState().advanceForCrossfade(Math.min(to.currentTime, duration))
+    usePlayerStore.getState().advanceForCrossfade(Math.min(to.currentTime, duration), nextIndex)
     this.publishProgress(to)
     this.applyVolume()
   }
@@ -1278,8 +1299,6 @@ export class AudioEngine {
         this.master = master
         this.analyser = analyser
         this.filters = filters
-        this.connectElement(this.audio)
-        this.connectElement(this.partner)
         this.applyEq()
         this.applyVolume()
       } catch {
@@ -1290,6 +1309,11 @@ export class AudioEngine {
         return null
       }
     }
+    if (!this.ctx) return null
+    // Deck bisa di-assign setelah AudioContext dibuat (mis. visualizer prime
+    // lebih dulu). Selalu pastikan kedua elemen terhubung; operasi idempoten.
+    this.connectElement(this.audio)
+    this.connectElement(this.partner)
     if (resume && this.ctx.state === 'suspended') void this.ctx.resume().catch(() => {})
     return this.ctx
   }
@@ -1312,7 +1336,9 @@ export class AudioEngine {
   private maybeResolveNext(state: ReturnType<typeof usePlayerStore.getState>): void {
     if (!state.preResolve) return
     if (this.isHoldingOffline()) return
-    const next = state.queue[state.index + 1]
+    const nextIndex = selectNextIndex(state)
+    if (nextIndex === null || nextIndex === state.index) return
+    const next = state.queue[nextIndex]
     if (!next || next.localId || this.resolvingNext.has(next.id)) return
     const id = this.mediaId(next)
     const key = next.id

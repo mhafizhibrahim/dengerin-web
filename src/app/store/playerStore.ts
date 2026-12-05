@@ -74,6 +74,8 @@ interface PlayerState {
   volume: number
   muted: boolean
   shuffle: boolean
+  /** Permutasi indeks antrean yang dipakai bersama oleh next/prev/crossfade. */
+  shuffleOrder: number[]
   repeat: RepeatMode
   quality: AudioQuality
   preResolve: boolean
@@ -156,7 +158,7 @@ interface PlayerState {
   removeFromQueue: (index: number) => void
   reorderQueue: (from: number, to: number) => void
   /** Ganti lagu aktif setelah crossfade tanpa membatalkan posisi audio baru. */
-  advanceForCrossfade: (seconds: number) => void
+  advanceForCrossfade: (seconds: number, index?: number) => void
   recordHistory: (track: Track) => void
   clearHistory: () => void
   setResolvedVideoId: (key: string, videoId: string) => void
@@ -385,6 +387,112 @@ function createSafeStorage<T>(): PersistStorage<T> {
   }
 }
 
+/** Indeks natural 0..n-1; dipakai saat shuffle mati atau order belum tersedia. */
+function naturalOrder(length: number): number[] {
+  return Array.from({ length }, (_, index) => index)
+}
+
+function isShuffleOrderValid(value: unknown, length: number): value is number[] {
+  if (!Array.isArray(value) || value.length !== length) return false
+  const seen = new Set<number>()
+  for (const item of value) {
+    if (typeof item !== 'number' || !Number.isInteger(item) || item < 0 || item >= length) return false
+    if (seen.has(item)) return false
+    seen.add(item)
+  }
+  return true
+}
+
+/**
+ * Fisher-Yates dengan lagu aktif sebagai elemen pertama. Urutan disimpan di
+ * store, bukan diacak ulang setiap navigasi, sehingga next/prev/crossfade/resolve
+ * selalu melihat lagu berikutnya yang sama.
+ */
+export function buildShuffleOrder(length: number, firstIndex = 0): number[] {
+  if (length <= 0) return []
+  const order = naturalOrder(length)
+  const first = clampIndex(firstIndex, length)
+  const position = order.indexOf(first)
+  if (position > 0) {
+    order[position] = order[0]
+    order[0] = first
+  }
+  for (let index = length - 1; index > 1; index -= 1) {
+    const swap = 1 + Math.floor(Math.random() * index)
+    const value = order[index]
+    order[index] = order[swap]
+    order[swap] = value
+  }
+  return order
+}
+
+/** Order tersimpan hanya dipakai bila benar-benar permutasi antrean yang sah. */
+export function normalizeShuffleOrder(
+  value: unknown,
+  length: number,
+  firstIndex = 0,
+  shuffle = true,
+): number[] {
+  if (!shuffle || length <= 0) return []
+  if (isShuffleOrderValid(value, length)) return [...value]
+  return buildShuffleOrder(length, firstIndex)
+}
+
+function playbackOrder(state: PlayerState): number[] {
+  if (!state.shuffle) return naturalOrder(state.queue.length)
+  if (isShuffleOrderValid(state.shuffleOrder, state.queue.length)) return state.shuffleOrder
+  return naturalOrder(state.queue.length)
+}
+
+/**
+ * Selektor tunggal untuk lagu berikutnya. `auto` membedakan akhir lagu dari
+ * tombol next: repeat-one hanya mengulang saat dipicu otomatis.
+ */
+export function selectNextIndex(
+  state: PlayerState,
+  options: { auto?: boolean } = {},
+): number | null {
+  const length = state.queue.length
+  if (!length) return null
+  if (options.auto && state.repeat === 'one') return state.index
+  const order = playbackOrder(state)
+  const position = order.indexOf(state.index)
+  if (position >= 0 && position + 1 < order.length) return order[position + 1]
+  if (state.repeat === 'all') return order[0] ?? null
+  return null
+}
+
+/** Selektor tunggal untuk previous; repeat-all membungkus ke elemen terakhir order. */
+export function selectPreviousIndex(state: PlayerState): number | null {
+  const length = state.queue.length
+  if (!length) return null
+  const order = playbackOrder(state)
+  const position = order.indexOf(state.index)
+  if (position > 0) return order[position - 1]
+  if (state.repeat === 'all') return order[order.length - 1] ?? null
+  return null
+}
+
+/** Patch perpindahan lagu tanpa membangun ulang shuffleOrder. */
+function commitQueueIndex(state: PlayerState, index: number): Partial<PlayerState> {
+  const target = clampIndex(index, state.queue.length)
+  return {
+    index: target,
+    currentTime: 0,
+    resumeTime: 0,
+    resumePending: false,
+    bufferedRatio: 0,
+    seekToken: state.seekToken + 1,
+    isPlaying: true,
+    isLoading: true,
+    loadingPhase: 'loading',
+    loadingStalled: false,
+    playbackError: null,
+    duration: state.queue[target]?.duration ?? 0,
+    endedTrackId: null,
+  }
+}
+
 export const usePlayerStore = create<PlayerState>()(
   persist(
     (set, get) => ({
@@ -403,6 +511,7 @@ export const usePlayerStore = create<PlayerState>()(
       volume: 0.72,
       muted: false,
       shuffle: false,
+      shuffleOrder: [],
       repeat: 'off',
       quality: 'standard',
       preResolve: true,
@@ -460,6 +569,7 @@ export const usePlayerStore = create<PlayerState>()(
           loadingStalled: alreadyPlaying ? state.loadingStalled : false,
           playbackError: null,
           duration: queue[index]?.duration ?? track.duration ?? 0,
+          shuffleOrder: state.shuffle ? buildShuffleOrder(queue.length, index) : [],
           contextName: playbackContext?.name ?? state.contextName,
           contextPath: playbackContext?.path ?? state.contextPath,
           endedTrackId: null,
@@ -486,6 +596,7 @@ export const usePlayerStore = create<PlayerState>()(
           loadingStalled: alreadyPlaying ? state.loadingStalled : false,
           playbackError: null,
           duration: capped[safeIndex]?.duration ?? 0,
+          shuffleOrder: state.shuffle ? buildShuffleOrder(capped.length, safeIndex) : [],
           contextName: playbackContext?.name ?? state.contextName,
           contextPath: playbackContext?.path ?? state.contextPath,
           endedTrackId: null,
@@ -508,38 +619,22 @@ export const usePlayerStore = create<PlayerState>()(
         const state = get()
         if (!state.queue.length) return
         if (auto && state.repeat === 'one') {
+          set((current) => commitQueueIndex(current, current.index))
+          return
+        }
+        const nextIndex = selectNextIndex(state)
+        if (nextIndex === null) {
           set((current) => ({
+            isPlaying: false,
             currentTime: 0,
             resumeTime: 0,
             resumePending: false,
             bufferedRatio: 0,
-            seekToken: current.seekToken + 1,
-            isPlaying: true,
-            isLoading: true,
-            loadingPhase: 'loading',
-            loadingStalled: false,
-            playbackError: null,
-            endedTrackId: null,
+            endedTrackId: current.queue[current.index]?.id ?? null,
           }))
           return
         }
-        const nextIndex = state.index + 1
-        if (nextIndex >= state.queue.length) {
-          if (state.repeat === 'all') {
-            get().playQueue(state.queue, 0)
-          } else {
-            set((current) => ({
-              isPlaying: false,
-              currentTime: 0,
-              resumeTime: 0,
-              resumePending: false,
-              bufferedRatio: 0,
-              endedTrackId: current.queue[current.index]?.id ?? null,
-            }))
-          }
-          return
-        }
-        get().playQueue(state.queue, nextIndex)
+        set((current) => commitQueueIndex(current, nextIndex))
       },
 
       previous: () => {
@@ -549,12 +644,12 @@ export const usePlayerStore = create<PlayerState>()(
           state.seek(0)
           return
         }
-        const index = state.index > 0 ? state.index - 1 : state.repeat === 'all' ? state.queue.length - 1 : 0
-        if (index === state.index) {
+        const previousIndex = selectPreviousIndex(state)
+        if (previousIndex === null || previousIndex === state.index) {
           state.seek(0)
           return
         }
-        get().playQueue(state.queue, index)
+        set((current) => commitQueueIndex(current, previousIndex))
       },
 
       seek: (seconds) => set((state) => {
@@ -592,7 +687,13 @@ export const usePlayerStore = create<PlayerState>()(
       cycleRepeat: () => set((state) => ({
         repeat: state.repeat === 'off' ? 'all' : state.repeat === 'all' ? 'one' : 'off',
       })),
-      toggleShuffle: () => set((state) => ({ shuffle: !state.shuffle })),
+      toggleShuffle: () => set((state) => {
+        const shuffle = !state.shuffle
+        return {
+          shuffle,
+          shuffleOrder: shuffle ? buildShuffleOrder(state.queue.length, state.index) : [],
+        }
+      }),
 
       setPanel: (mode, open = true) => set({ panelMode: mode, panelOpen: open }),
       closePanel: () => set({ panelOpen: false }),
@@ -704,15 +805,31 @@ export const usePlayerStore = create<PlayerState>()(
           : playlist),
       })),
 
-      addToQueue: (track) => set((state) => ({
-        queue: state.queue.length >= MAX_PLAYLIST_TRACKS || state.queue.some((item) => item.id === track.id)
-          ? state.queue
-          : [...state.queue, track],
-      })),
+      addToQueue: (track) => set((state) => {
+        if (state.queue.length >= MAX_PLAYLIST_TRACKS || state.queue.some((item) => item.id === track.id)) {
+          return state
+        }
+        const queue = [...state.queue, track]
+        const nextIndex = queue.length - 1
+        return {
+          queue,
+          shuffleOrder: state.shuffle
+            ? [...normalizeShuffleOrder(state.shuffleOrder, state.queue.length, state.index), nextIndex]
+            : [],
+        }
+      }),
 
       removeFromQueue: (index) => set((state) => {
         if (index === state.index || index < 0 || index >= state.queue.length) return state
-        return { queue: state.queue.filter((_, position) => position !== index) }
+        const queue = state.queue.filter((_, position) => position !== index)
+        // Menghapus lagu sebelum lagu aktif menggeser posisi aktif ke kiri.
+        const nextIndex = index < state.index ? state.index - 1 : state.index
+        const shuffleOrder = state.shuffle
+          ? normalizeShuffleOrder(state.shuffleOrder, state.queue.length, state.index)
+            .filter((position) => position !== index)
+            .map((position) => (position > index ? position - 1 : position))
+          : []
+        return { queue, index: nextIndex, shuffleOrder }
       }),
 
       reorderQueue: (from, to) => set((state) => {
@@ -724,15 +841,26 @@ export const usePlayerStore = create<PlayerState>()(
         if (from === index) index = to
         else if (from < index && to >= index) index -= 1
         else if (from > index && to <= index) index += 1
-        return { queue, index }
+        // Posisi lama dipetakan dengan aturan geser yang sama seperti queue,
+        // sehingga permutasi shuffle tetap menunjuk lagu yang sama.
+        const remap = (position: number): number => {
+          if (position === from) return to
+          if (from < position && position <= to) return position - 1
+          if (to <= position && position < from) return position + 1
+          return position
+        }
+        const shuffleOrder = state.shuffle
+          ? normalizeShuffleOrder(state.shuffleOrder, state.queue.length, state.index).map(remap)
+          : []
+        return { queue, index, shuffleOrder }
       }),
 
-      advanceForCrossfade: (seconds) => set((state) => {
-        const nextIndex = state.index + 1
-        if (nextIndex >= state.queue.length) return state
+      advanceForCrossfade: (seconds, index) => set((state) => {
+        const target = typeof index === 'number' ? clampIndex(index, state.queue.length) : selectNextIndex(state)
+        if (target === null || target === state.index) return state
         const time = clampTime(seconds)
         return {
-          index: nextIndex,
+          index: target,
           currentTime: time,
           resumeTime: time,
           resumePending: false,
@@ -920,7 +1048,7 @@ export const usePlayerStore = create<PlayerState>()(
     }),
     {
       name: 'dengerin-web-player-v1',
-      version: 7,
+      version: 8,
       storage: createSafeStorage(),
       partialize: (state) => ({
         queue: state.queue,
@@ -930,6 +1058,7 @@ export const usePlayerStore = create<PlayerState>()(
         volume: state.volume,
         muted: state.muted,
         shuffle: state.shuffle,
+        shuffleOrder: state.shuffleOrder,
         repeat: state.repeat,
         quality: state.quality,
         preResolve: state.preResolve,
@@ -964,6 +1093,7 @@ export const usePlayerStore = create<PlayerState>()(
         const track = queue[index]
         const currentTime = clampTime(state.resumeTime ?? state.currentTime)
         const duration = clampTime(state.duration) || clampTime(track?.duration)
+        const shuffle = state.shuffle === true
         return {
           ...current,
           ...state,
@@ -972,6 +1102,8 @@ export const usePlayerStore = create<PlayerState>()(
           theme: state.theme === 'light' || state.theme === 'frosted' ? state.theme : 'dark',
           queue,
           index,
+          shuffle,
+          shuffleOrder: normalizeShuffleOrder(state.shuffleOrder, queue.length, index, shuffle),
           isPlaying: false,
           isLoading: false,
           loadingPhase: 'idle',
@@ -996,6 +1128,7 @@ export const usePlayerStore = create<PlayerState>()(
         const queue = normalizeQueueTracks(state.queue)
         const index = clampIndex(state.index, queue.length)
         const currentTime = clampTime(state.resumeTime ?? state.currentTime)
+        const shuffle = state.shuffle === true
         return {
           ...state,
           ...normalizeAudioSettings(state),
@@ -1003,6 +1136,8 @@ export const usePlayerStore = create<PlayerState>()(
           theme: state.theme === 'light' || state.theme === 'frosted' ? state.theme : 'dark',
           queue,
           index,
+          shuffle,
+          shuffleOrder: normalizeShuffleOrder(state.shuffleOrder, queue.length, index, shuffle),
           isPlaying: false,
           isLoading: false,
           loadingPhase: 'idle',

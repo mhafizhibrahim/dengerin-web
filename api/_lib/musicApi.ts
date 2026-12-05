@@ -84,7 +84,7 @@ const CONNECT_CODE = /^\d{6}$/
 const CONNECT_COMMANDS = new Set<ConnectCommandType>(['play', 'pause', 'next', 'prev', 'seek'])
 
 /** Metadata stream disimpan, byte audio tidak pernah ditampung di memori. */
-interface StreamMetadata {
+export interface StreamMetadata {
   url: string
   quality: AudioQuality
   codec: 'AAC' | 'Opus'
@@ -98,7 +98,7 @@ interface StreamMetadata {
   source?: 'googlevideo' | 'relay'
 }
 
-type ResolvedStream = StreamInfo & { url: string; upstreamHeaders?: Record<string, string>; source?: 'googlevideo' | 'relay' }
+export type ResolvedStream = StreamInfo & { url: string; upstreamHeaders?: Record<string, string>; source?: 'googlevideo' | 'relay' }
 
 const searchCache = new Map<string, { expiresAt: number; value: SearchResponse }>()
 const ytmPlaylistCache = new TtlCache<{ expiresAt: number; value: YtmPlaylistResponse }>(YTM_PLAYLIST_CACHE_MAX, YTM_PLAYLIST_TTL)
@@ -120,6 +120,74 @@ const tailProbeInFlight = new Map<string, Promise<void>>()
 /** Ukuran potongan terakhir yang diterima hulu, dipakai untuk menghindari probe gagal. */
 const upstreamChunkHints = new Map<string, { bytes: number; expiresAt: number }>()
 let homeCacheEntry: { expiresAt: number; value: HomeResponse } | null = null
+
+/**
+ * Seam pengujian deterministik: metadata dan fetch dapat diganti tanpa jaringan.
+ * Tidak dipakai di jalur produksi (keduanya null).
+ */
+type StreamMetadataProvider = (
+  id: string,
+  quality: AudioQuality,
+  force: boolean,
+  preferRelay: boolean,
+) => StreamMetadata | Promise<StreamMetadata>
+let testMetadataProvider: StreamMetadataProvider | null = null
+let testFetch: typeof fetch | null = null
+
+function streamFetch(input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]): Promise<Response> {
+  return (testFetch ?? fetch)(input, init)
+}
+
+async function streamMetadataFor(
+  id: string,
+  quality: AudioQuality,
+  retry: boolean,
+): Promise<StreamMetadata> {
+  if (retry) invalidateResolvedStream(id, quality)
+  const preferRelay = retry || hasBrokenTail(id, quality)
+  if (testMetadataProvider) return testMetadataProvider(id, quality, retry, preferRelay)
+  return getStreamMetadata(id, quality, retry, preferRelay)
+}
+
+export function _setStreamMetadataForTests(
+  provider: StreamMetadataProvider | null,
+  fetchImpl: typeof fetch | null = null,
+): void {
+  testMetadataProvider = provider
+  testFetch = fetchImpl
+}
+
+export function _seedResolvedStreamForTests(
+  id: string,
+  quality: AudioQuality,
+  resolved: ResolvedStream,
+): void {
+  resolvedStreamCache.set(`${id}:${quality}`, { ...resolved, expiresAt: Date.now() + DIRECT_URL_TTL })
+}
+
+export async function _drainTailProbesForTests(): Promise<void> {
+  while (tailProbeInFlight.size > 0) {
+    await Promise.allSettled([...tailProbeInFlight.values()])
+  }
+}
+
+export function _resetStreamStateForTests(): void {
+  testMetadataProvider = null
+  testFetch = null
+  resolvedStreamCache.clear()
+  streamCache.clear()
+  tailProbeCache.clear()
+  tailProbeInFlight.clear()
+  upstreamChunkHints.clear()
+}
+
+export function _streamLocalForTests(
+  req: IncomingMessage,
+  res: ServerResponse,
+  url: URL,
+): Promise<void> {
+  return streamLocal(req, res, url)
+}
 
 /**
  * Cache dan janji sesi Innertube disimpan di `globalThis` supaya tetap hangat
@@ -367,7 +435,7 @@ function scheduleTailProbe(
   const task = (async () => {
     let broken = false
     try {
-      const response = await fetch(url, {
+      const response = await streamFetch(url, {
         headers: {
           ...(upstreamHeaders ?? {}),
           Range: `bytes=${totalSize - 1}-${totalSize - 1}`,
@@ -2383,8 +2451,7 @@ async function stream(req: IncomingMessage, res: ServerResponse, url: URL): Prom
 
   let metadata: StreamMetadata
   try {
-    if (retry) invalidateResolvedStream(id, quality)
-    metadata = await getStreamMetadata(id, quality, retry, retry || hasBrokenTail(id, quality))
+    metadata = await streamMetadataFor(id, quality, retry)
   } catch (error) {
     sendApiError(res, 502, error, 'Gagal menyiapkan audio', 'STREAM_UNAVAILABLE')
     return
@@ -2578,8 +2645,7 @@ async function streamLocal(req: IncomingMessage, res: ServerResponse, url: URL):
 
   let metadata: StreamMetadata
   try {
-    if (retry) invalidateResolvedStream(id, quality)
-    metadata = await getStreamMetadata(id, quality, retry, retry || hasBrokenTail(id, quality))
+    metadata = await streamMetadataFor(id, quality, retry)
   } catch (error) {
     sendApiError(res, 502, error, 'Gagal menyiapkan audio', 'STREAM_UNAVAILABLE')
     return
@@ -2604,6 +2670,14 @@ async function streamLocal(req: IncomingMessage, res: ServerResponse, url: URL):
 
   // Normalisasi header browser lalu batasi ke satu chunk cepat. Open-ended,
   // suffix, dan tanpa Range tidak pernah menjadi satu request raksasa.
+  const rawRange = typeof req.headers.range === 'string' ? req.headers.range.trim() : ''
+  if (rawRange && !parseByteRange(rawRange, metadata.totalSize)) {
+    res.statusCode = 416
+    res.setHeader('Content-Range', `bytes */${metadata.totalSize}`)
+    res.setHeader('Cache-Control', 'no-store')
+    res.end()
+    return
+  }
   const browserRange = normalizeExplicitRange(req.headers.range, metadata.totalSize)
   const requestedStart = browserRange.start
   const requestedEnd = browserRange.end
@@ -2634,7 +2708,7 @@ async function streamLocal(req: IncomingMessage, res: ServerResponse, url: URL):
     const controller = new AbortController()
     activeControllers.add(controller)
     const connectTimer = setTimeout(() => controller.abort(), 15_000)
-    return fetch(target, {
+    return streamFetch(target, {
       headers: { ...(metadata.upstreamHeaders ?? {}), Range: header },
       signal: controller.signal,
     }).then((response) => {
@@ -2762,11 +2836,6 @@ async function streamLocal(req: IncomingMessage, res: ServerResponse, url: URL):
     return
   }
 
-  const webBody = upstream.body as unknown as WebReadableStream<Uint8Array>
-  const needsSlice = !match && (outStart > 0 || length < total)
-  const body = needsSlice
-    ? sliceUpstreamBody(webBody, outStart, length)
-    : Readable.fromWeb(webBody)
   res.statusCode = 206
   res.setHeader('Content-Type', upstream.headers.get('content-type')?.split(';')[0] || metadata.contentType)
   res.setHeader('Accept-Ranges', 'bytes')
@@ -2778,6 +2847,8 @@ async function streamLocal(req: IncomingMessage, res: ServerResponse, url: URL):
   res.setHeader('X-Soniv-Audio', `${metadata.codec.toLowerCase()}-${metadata.bitrateKbps}`)
   if (metadata.source) res.setHeader('X-Soniv-Source', metadata.source)
 
+  // HEAD harus membatalkan body hulu mentah sebelum `Readable.fromWeb` sempat
+  // menguncinya; kalau tidak, cancel() gagal dan koneksi hulu bocor.
   if (req.method === 'HEAD') {
     try {
       await upstream.body.cancel()
@@ -2788,6 +2859,12 @@ async function streamLocal(req: IncomingMessage, res: ServerResponse, url: URL):
     res.end()
     return
   }
+
+  const webBody = upstream.body as unknown as WebReadableStream<Uint8Array>
+  const needsSlice = !match && (outStart > 0 || length < total)
+  const body = needsSlice
+    ? sliceUpstreamBody(webBody, outStart, length)
+    : Readable.fromWeb(webBody)
 
   let sent = 0
   let settled = false
