@@ -252,25 +252,62 @@ fn backend_script(app: &AppHandle) -> Option<PathBuf> {
     candidates.into_iter().find(|candidate| candidate.is_file())
 }
 
+/// Nama runtime Node yang diterima. Installer NSIS memasang `node.exe`,
+/// sedangkan layout portable/dev memakai nama target-triple Tauri.
+fn node_runtime_names() -> Vec<&'static str> {
+    let mut names = vec!["node.exe", "node-x86_64-pc-windows-msvc.exe", NODE_SIDECAR];
+    names.dedup();
+    let mut unique: Vec<&'static str> = Vec::with_capacity(names.len());
+    for name in names {
+        if !unique.contains(&name) {
+            unique.push(name);
+        }
+    }
+    unique
+}
+
+/// Resolver murni untuk satu direktori agar mudah diuji tanpa `AppHandle`.
+/// Urutan: di samping executable, `binaries/`, lalu `resources/binaries/`.
+fn resolve_node_in_dir(root: &std::path::Path) -> Option<PathBuf> {
+    let names = node_runtime_names();
+    let dirs = [root.to_path_buf(), root.join("binaries"), root.join("resources").join("binaries")];
+    for dir in dirs {
+        for name in &names {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+    None
+}
+
 /// Utamakan runtime Node yang dibundel; `node` dari PATH hanya untuk development.
 fn backend_node(app: &AppHandle) -> Option<PathBuf> {
-    let mut candidates: Vec<PathBuf> = Vec::new();
+    let mut roots: Vec<PathBuf> = Vec::new();
 
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
-            candidates.push(dir.join(NODE_SIDECAR));
-            candidates.push(dir.join("binaries").join(NODE_SIDECAR));
+            roots.push(dir.to_path_buf());
         }
     }
 
     if let Ok(root) = app.path().resource_dir() {
-        candidates.push(root.join("binaries").join(NODE_SIDECAR));
-        candidates.push(root.join(NODE_SIDECAR));
-        candidates.push(root.join("resources").join("binaries").join(NODE_SIDECAR));
+        roots.push(root);
     }
 
-    candidates.push(PathBuf::from(NODE_SIDECAR));
-    candidates.into_iter().find(|candidate| candidate.is_file())
+    // Fallback direktori kerja hanya untuk development; build rilis wajib
+    // memakai runtime yang benar-benar dibundel di samping executable/resource.
+    if cfg!(debug_assertions) {
+        roots.push(PathBuf::from("."));
+    }
+
+    for root in roots {
+        if let Some(found) = resolve_node_in_dir(&root) {
+            return Some(found);
+        }
+    }
+    None
 }
 
 fn backend_log_path(app: &AppHandle) -> Result<PathBuf, String> {
@@ -1016,7 +1053,62 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{restart_poll_delay_ms, validate_external_url};
+    use super::{resolve_node_in_dir, restart_poll_delay_ms, validate_external_url};
+    use std::path::PathBuf;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    /// Direktori sementara unik per test tanpa menambah dependensi crate.
+    fn temp_dir(label: &str) -> PathBuf {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map(|duration| duration.as_nanos())
+            .unwrap_or_default();
+        let dir = std::env::temp_dir().join(format!(
+            "soniv-node-resolver-{label}-{}-{nonce}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).expect("direktori sementara gagal dibuat");
+        dir
+    }
+
+    fn touch(dir: &std::path::Path, name: &str) {
+        std::fs::write(dir.join(name), b"stub").expect("berkas stub gagal dibuat");
+    }
+
+    #[test]
+    fn finds_node_exe_from_nsis_installer_layout() {
+        let dir = temp_dir("nsis");
+        touch(&dir, "node.exe");
+        let found = resolve_node_in_dir(&dir).expect("node.exe harus ditemukan");
+        assert_eq!(found, dir.join("node.exe"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn finds_target_triple_sidecar_from_portable_layout() {
+        let dir = temp_dir("portable");
+        touch(&dir, "node-x86_64-pc-windows-msvc.exe");
+        let found = resolve_node_in_dir(&dir).expect("sidecar target-triple harus ditemukan");
+        assert_eq!(found, dir.join("node-x86_64-pc-windows-msvc.exe"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn finds_bundled_node_inside_binaries_directory() {
+        let dir = temp_dir("binaries");
+        std::fs::create_dir_all(dir.join("binaries")).expect("subfolder binaries gagal dibuat");
+        touch(&dir.join("binaries"), "node.exe");
+        let found = resolve_node_in_dir(&dir).expect("node.exe di binaries harus ditemukan");
+        assert_eq!(found, dir.join("binaries").join("node.exe"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn returns_none_for_empty_directory() {
+        let dir = temp_dir("empty");
+        assert!(resolve_node_in_dir(&dir).is_none());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn restart_poll_delay_grows_then_caps() {

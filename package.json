@@ -11,9 +11,10 @@
     "test": "vitest run",
     "preview": "vite preview",
     "prepare:sidecar": "node scripts/prepare-sidecar.mjs",
-    "backend:build": "node scripts/build-backend.mjs && node scripts/copy-backend-assets.mjs && npm run prepare:sidecar",
+    "backend:build": "node scripts/build-backend.mjs && node scripts/copy-backend-assets.mjs && node scripts/sync-license.mjs && npm run prepare:sidecar",
     "tauri:dev": "tauri dev",
-    "tauri:build": "tauri build && node scripts/copy-release.mjs"
+    "tauri:build": "tauri build && node scripts/copy-release.mjs",
+    "package:local": "node scripts/package-release.mjs"
   },
   "engines": {
     "node": ">=22.0.0"

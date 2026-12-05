@@ -20,6 +20,9 @@ src-tauri/gen/schemas/
 src-tauri/resources/backend/*
 !src-tauri/resources/backend/.gitkeep
 
+# Salinan lisensi untuk bundel installer dihasilkan dari root THIRD_PARTY_LICENSES.txt.
+src-tauri/resources/THIRD_PARTY_LICENSES.txt
+
 # Runtime Node mandiri untuk installer dan executable portabel.
 src-tauri/binaries/
 

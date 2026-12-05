@@ -30,6 +30,11 @@ function newestExecutable(directory) {
 mkdirSync(releaseDir, { recursive: true })
 const copied = []
 
+// Artefak paket lama dihapus agar hash yang tersisa selalu berasal dari build terbaru.
+for (const stale of ['soniv-portable.zip', 'SHA256SUMS.txt', sidecarName]) {
+  rmSync(path.join(releaseDir, stale), { force: true })
+}
+
 if (existsSync(portableSource)) {
   const target = path.join(releaseDir, 'soniv.exe')
   copyFileSync(portableSource, target)
@@ -47,23 +52,26 @@ if (installerSource) {
   console.warn('[release] installer NSIS tidak ditemukan; lewati salinan installer')
 }
 
-// Versi portabel memakai runtime Node dan backend di sebelah executable.
+// Versi portabel memakai satu runtime Node (`node.exe`) dan backend di sebelah executable.
 for (const source of [
+  path.join(root, 'src-tauri', 'target', 'release', 'node.exe'),
   path.join(root, 'src-tauri', 'target', 'release', sidecarName),
   path.join(root, 'src-tauri', 'binaries', sidecarName),
 ]) {
   if (!existsSync(source)) continue
-  const target = path.join(releaseDir, sidecarName)
+  const target = path.join(releaseDir, 'node.exe')
   copyFileSync(source, target)
   copied.push(path.relative(root, target))
-  // Salinan `node.exe` memudahkan pemeriksaan rilis. Resolver Tauri tetap
-  // memakai nama sidecar asli, jadi perilaku backend tidak berubah.
-  if (sidecarName !== 'node.exe') {
-    const alias = path.join(releaseDir, 'node.exe')
-    copyFileSync(source, alias)
-    copied.push(path.relative(root, alias))
-  }
   break
+}
+
+const licenseSource = path.join(root, 'THIRD_PARTY_LICENSES.txt')
+if (existsSync(licenseSource)) {
+  const target = path.join(releaseDir, 'THIRD_PARTY_LICENSES.txt')
+  copyFileSync(licenseSource, target)
+  copied.push(path.relative(root, target))
+} else {
+  console.warn('[release] THIRD_PARTY_LICENSES.txt tidak ditemukan; lewati salinan lisensi')
 }
 
 if (existsSync(backendSource)) {

@@ -2,7 +2,7 @@
 
 Tanggal: 3 Desember 2026
 
-Versi: **Revisi 55** — persistensi pemutar anti-spam, bundel awal 116,4 KB gzip, aset landing WebP + font lokal, focus trap dialog, dan kontras light/frosted. Revisi 54 mencatat Batch D: kartu media tanpa luberan, ikon Home Duotone Glass, thumbnail HD dengan fallback berantai, skoring Audio Studio, dan lirik tersinkron presisi rAF. Revisi 46 mencatat Lirik tanpa Aurora Sweep, Floating Lyrics dengan enam template dan kustomisasi penuh, serta kartu lirik dan kartu artis terpisah dengan scroll berantai.
+Versi: **Revisi 56** — kesiapan uji lokal installer: dukungan `node.exe` di `backend_node()`, metadata publisher/lisensi pihak ketiga, CSP produksi tanpa origin dev, dan skrip packaging portabel ramping. Revisi 55 mencatat persistensi pemutar anti-spam, bundel awal 116,4 KB gzip, aset landing WebP + font lokal, focus trap dialog, dan kontras light/frosted. Revisi 54 mencatat Batch D: kartu media tanpa luberan, ikon Home Duotone Glass, thumbnail HD dengan fallback berantai, skoring Audio Studio, dan lirik tersinkron presisi rAF. Revisi 46 mencatat Lirik tanpa Aurora Sweep, Floating Lyrics dengan enam template dan kustomisasi penuh, serta kartu lirik dan kartu artis terpisah dengan scroll berantai.
 
 Lingkup: modul `/app/*`, rute `/connect`, API impor/resolve/stream/connect-session/img, backend lokal Node + Tauri v2, aset merek, dokumentasi open-source, dan artefak rilis Windows.
 
@@ -5263,3 +5263,66 @@ Non-regresi yang diverifikasi tetap utuh: audio Batch A/B dan `streamLocal()` ze
 | --- | ---: | --- |
 | `release/soniv.exe` | 11.510.272 byte | `6D4A6276D96FB7ABA81E66524C0E913D6111082FA8B661D2176D47BC9A49E0D3` |
 | `release/soniv-setup.exe` | 30.638.757 byte | `FE47E5F3771D2926DBB0340AA02C026DD770DFD36CCA46BCE8B2B6C213BC8A15` |
+
+## 53. Revisi 56 — Kesiapan uji lokal installer
+
+### 53.1 Runtime Node pada installer NSIS
+
+- Akar masalah: `externalBin` Tauri memasang runtime dengan nama `node.exe`, sedangkan `backend_node()` hanya mencari `node-x86_64-pc-windows-msvc.exe`, sehingga backend gagal start pada instalasi NSIS.
+- Resolver kandidat diekstrak menjadi `resolve_node_in_dir()` yang murni dan mudah diuji. Nama yang diterima: `node.exe`, `node-x86_64-pc-windows-msvc.exe`, dan nama sidecar target-triple platform.
+- Urutan pencarian per direktori: di samping executable, `binaries/`, lalu `resources/binaries/`. Direktori yang diperiksa: folder executable, `resource_dir`, dan (khusus development) direktori kerja.
+- Build rilis tetap **tidak** jatuh ke `node` global dari `PATH`; fallback itu hanya aktif saat `cfg!(debug_assertions)`.
+- `cargo test` menambahkan 4 test resolver: layout NSIS (`node.exe`), layout portable (nama target-triple), subfolder `binaries/`, dan direktori kosong (`None`).
+
+### 53.2 Metadata, lisensi, dan CSP produksi
+
+- `bundle.publisher` = `Muhammad Hafizh Ibrahim`, `bundle.copyright` = `Copyright © 2026 Muhammad Hafizh Ibrahim`, deskripsi pendek/panjang, `category` = `Entertainment`, `license` = `MIT`, dan `licenseFile` = `../LICENSE` (halaman lisensi NSIS).
+- `src-tauri/Cargo.toml` memakai `authors`, `license`, dan `description` yang sama agar metadata biner konsisten.
+- `THIRD_PARTY_LICENSES.txt` di root memuat MIT soniv, disclaimer bahwa lisensi hanya mencakup kode sumber (bukan konten media pihak ketiga), notice Node.js MIT, serta notice Tauri, React, Vite, Framer Motion, Zustand (MIT), dan Lucide (ISC).
+- `scripts/sync-license.mjs` menyalin notice ke `src-tauri/resources/` agar ikut dibundel installer. Tab **Pembaruan & Tentang** menampilkan ringkasan lisensi tanpa properti `border`.
+- CSP produksi tidak lagi memuat origin dev `ws://localhost:5173`, serta membersihkan origin Google Fonts yang sudah tidak dipakai. Origin dev dipindahkan ke `app.security.devCsp` sehingga `tauri dev` dan HMR tetap berjalan.
+
+### 53.3 Packaging lokal bersih
+
+- `scripts/copy-release.mjs` kini hanya menyalin **satu** runtime `node.exe` (tidak lagi menggandakan nama target-triple), ikut menyalin `THIRD_PARTY_LICENSES.txt`, dan membersihkan `soniv-portable.zip`/`SHA256SUMS.txt` lama sebelum build baru.
+- `scripts/package-release.mjs` membuat `release/soniv-portable.zip` dengan isi persis: `soniv.exe`, satu `node.exe`, `resources/backend/`, dan `THIRD_PARTY_LICENSES.txt`. ZIP ditulis dengan deflate tanpa dependensi tambahan, sehingga paket jauh lebih ramping daripada duplikasi runtime sebelumnya.
+- Skrip juga menulis `release/SHA256SUMS.txt` dan memvalidasi `build-info.json` (`version` sama dengan `package.json`, `buildId` sama dengan `git rev-parse --short HEAD`) sebelum membuat paket.
+- `README.md` menjelaskan pemakaian `soniv-setup.exe`, `soniv-portable.zip`, perintah `npm run package:local`, dan perilaku relay audio.
+
+### 53.4 Transparansi relay audio
+
+- `parseAudioRelayHosts()` mempertahankan default `yt.chocolatemoo53.com` agar fallback akhir lagu tetap tersedia.
+- `SONIV_AUDIO_RELAY=none` atau string kosong menonaktifkan relay sepenuhnya; beberapa host tetap dapat dipisah koma. Relay hanya jalur fallback, bukan jalur utama, dan perilakunya didokumentasikan di `README.md`.
+
+### 53.5 Hasil verifikasi
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run typecheck` | 0 error |
+| `npm test` | 25 file, **170 test lulus** |
+| `npm run build` | lulus, 0 error/0 warning |
+| `npm run backend:build` | lulus; `build-info.json` v1.0.0 dengan `buildId` dari HEAD |
+| `cargo check --manifest-path src-tauri/Cargo.toml` | lulus |
+| `cargo test --manifest-path src-tauri/Cargo.toml` | **10 test lulus** (4 test resolver baru) |
+| `npm run tauri:build` | lulus; installer NSIS diperbarui |
+| `npm run package:local` | lulus; ZIP portabel + `SHA256SUMS.txt` dibuat |
+
+### 53.6 Audit aturan mutlak
+
+| Pemeriksaan | Cakupan | Hasil |
+| --- | --- | --- |
+| Properti `border` | `src/` | **0 properti** |
+| Mojibake/control char | `src/`, `public/`, `reports/`, `README.md`, notice lisensi | **0 kecocokan** |
+| Terma terlarang | `src/` | **0 hasil nyata** |
+| Diff `src/config/release.ts` dan `src/hooks/useRelease.ts` | keduanya | kosong |
+| `.env.local` | status git | ter-ignore, tidak ter-stage |
+
+### 53.7 Artefak uji lokal
+
+Artefak uji dibuat di `release/` dan **tidak** di-commit karena folder tersebut memang di-ignore. Berkas yang dihasilkan:
+
+- `release/soniv-setup.exe` — installer NSIS.
+- `release/soniv-portable.zip` — satu `node.exe`, `soniv.exe`, `resources/backend/`, dan `THIRD_PARTY_LICENSES.txt`.
+- `release/SHA256SUMS.txt` — hash SHA-256 untuk kedua artefak di atas.
+
+Tidak ada tag Git maupun rilis publik yang dibuat pada revisi ini; pengujian manual dilakukan lebih dulu.

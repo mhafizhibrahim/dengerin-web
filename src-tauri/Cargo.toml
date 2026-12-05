@@ -1,8 +1,9 @@
 [package]
 name = "soniv-desktop"
 version = "1.0.0"
-description = "soniv music player for web and desktop"
-authors = ["soniv"]
+description = "soniv - music player for web and desktop"
+authors = ["Muhammad Hafizh Ibrahim"]
+license = "MIT"
 edition = "2021"
 
 [lib]

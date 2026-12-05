@@ -35,8 +35,8 @@ Rilis desktop terbaru tersedia di halaman GitHub Releases:
 
 Unduh salah satu berkas:
 
-- `soniv-setup.exe` — installer Windows (NSIS).
-- `soniv.exe` — versi portabel; letakkan bersama runtime Node dan folder `resources/backend` dari paket rilis.
+- `soniv-setup.exe` — installer Windows (NSIS); sudah menyertakan runtime Node dan backend lokal.
+- `soniv-portable.zip` — versi portabel tanpa instalasi. Ekstrak seluruh isi ZIP, lalu jalankan `soniv.exe`. Di dalamnya sudah ada satu `node.exe`, folder `resources/backend/`, dan `THIRD_PARTY_LICENSES.txt`.
 
 Kanal APK Android tetap memakai repo rilis lama dan tidak diubah oleh rilis desktop ini.
 
@@ -57,6 +57,7 @@ npm run dev          # web/Vite
 npm run build        # TypeScript check + build web
 npm run backend:build
 npm run tauri:build  # build installer + salin artefak ke release/
+npm run package:local # buat soniv-portable.zip + SHA256SUMS.txt di release/
 ```
 
 Discord Rich Presence memakai Application ID bawaan `1577622359832002571`; tidak perlu environment variable. Untuk memakai aplikasi Discord lain, timpa client ID saat build:
@@ -66,7 +67,11 @@ $env:SONIV_DISCORD_CLIENT_ID = "123456789012345678"
 npm run tauri:build
 ```
 
-Presence tetap opt-in lewat Pengaturan dan tidak pernah menggagalkan pemutaran bila Discord tertutup. Aplikasi juga mendukung `SONIV_AUDIO_RELAY` dan `SONIV_DIST_DIR` untuk konfigurasi backend lokal lanjutan.
+Presence tetap opt-in lewat Pengaturan dan tidak pernah menggagalkan pemutaran bila Discord tertutup.
+
+Backend lokal mendukung `SONIV_AUDIO_RELAY` untuk relay audio fallback. Default-nya memakai host relay pihak ketiga `yt.chocolatemoo53.com` agar akhir lagu tetap stabil saat URL googlevideo dibatasi. Relay hanya dipakai sebagai fallback, bukan jalur utama. Set `SONIV_AUDIO_RELAY=none` (atau string kosong) untuk menonaktifkan relay sepenuhnya; beberapa host dapat dipisah koma. `SONIV_DIST_DIR` tetap tersedia untuk menunjuk folder aset web lokal.
+
+Untuk uji lokal, setelah `npm run tauri:build` jalankan `npm run package:local`. Skrip itu membuat `release/soniv-portable.zip` (hanya satu `node.exe`), menyalin `THIRD_PARTY_LICENSES.txt`, dan menulis `release/SHA256SUMS.txt`.
 
 ## Struktur Singkat
 

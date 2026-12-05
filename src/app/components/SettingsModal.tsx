@@ -487,6 +487,13 @@ export default function SettingsModal({ open, onClose, initialTab = 'audio', onO
             </button>
           </div>
 
+          <div className="rounded-xl bg-elevated p-4">
+            <h4 className="text-sm font-bold text-ink">Lisensi &amp; pihak ketiga</h4>
+            <p className="mt-1 text-[11px] leading-relaxed text-secondary">
+              Kode sumber soniv dirilis dengan lisensi MIT. Runtime Node.js, Tauri, React, Vite, Framer Motion, Zustand, dan Lucide memakai lisensi MIT/ISC masing-masing. Teks lengkap, notice Node.js, dan disclaimer konten media pihak ketiga tersedia di <span className="font-semibold text-ink">THIRD_PARTY_LICENSES.txt</span> pada folder instalasi.
+            </p>
+          </div>
+
           <button
             type="button"
             onClick={() => {

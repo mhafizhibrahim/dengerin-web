@@ -296,9 +296,23 @@ async function createClient(): Promise<Innertube> {
  * berikutnya memakai `resolveRelayStream()` bila URL direct ditandai rusak,
  * sehingga Time-To-First-Audio tetap cepat tanpa mengorbankan akhir lagu.
  */
-const AUDIO_RELAY_HOSTS = (process.env.SONIV_AUDIO_RELAY?.split(',') ?? ['yt.chocolatemoo53.com'])
-  .map((host) => host.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, ''))
-  .filter(Boolean)
+/**
+ * Host relay pihak ketiga untuk fallback bila URL googlevideo terbatas.
+ * Default `yt.chocolatemoo53.com`. Set `SONIV_AUDIO_RELAY=none` (atau string
+ * kosong) untuk menonaktifkan relay sepenuhnya; beberapa host dapat dipisah
+ * koma. Saat dinonaktifkan, pemutaran tetap memakai URL googlevideo langsung.
+ */
+function parseAudioRelayHosts(value: string | undefined): string[] {
+  if (value === undefined) return ['yt.chocolatemoo53.com']
+  const trimmed = value.trim()
+  if (!trimmed || trimmed.toLowerCase() === 'none') return []
+  return trimmed
+    .split(',')
+    .map((host) => host.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, ''))
+    .filter(Boolean)
+}
+
+const AUDIO_RELAY_HOSTS = parseAudioRelayHosts(process.env.SONIV_AUDIO_RELAY)
 const AUDIO_RELAY_HEADERS: Record<string, string> = { 'User-Agent': 'Mozilla/5.0' }
 const AUDIO_RELAY_TIMEOUT = 8_000
 
