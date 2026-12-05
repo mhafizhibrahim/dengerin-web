@@ -178,9 +178,11 @@ export default function SettingsPage() {
                     ? `Versi v${update.latestVersion} tersedia. Versi terpasang ${update.currentVersion}.`
                     : update.status === 'current'
                       ? `Versi ${update.currentVersion} sudah terbaru.`
-                      : update.status === 'error'
-                        ? 'Tidak dapat memeriksa GitHub saat ini. Buka halaman rilis untuk memeriksa manual.'
-                        : 'Pemeriksaan belum berjalan.'}
+                      : update.status === 'unpublished'
+                        ? 'Belum ada rilis desktop yang dipublikasikan. Versi terpasang tetap dapat dipakai.'
+                        : update.status === 'error'
+                          ? 'Tidak dapat memeriksa GitHub saat ini. Buka halaman rilis untuk memeriksa manual.'
+                          : 'Pemeriksaan belum berjalan.'}
             </p>
             <button
               type="button"

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState } from 'react'
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
 import { Route, Routes, useLocation, useNavigate } from 'react-router-dom'
 import ErrorBoundary from '../components/ErrorBoundary'
@@ -33,35 +33,37 @@ import { useActivityStore } from './store/activityStore'
 import BackendStatusBanner from './components/BackendStatusBanner'
 import ContextMenuLayer from './components/ContextMenu'
 import DesktopTitleBar from './components/DesktopTitleBar'
-import DownloadApkModal from './components/DownloadApkModal'
 import MeshBackdrop from './components/MeshBackdrop'
 import PanelResizeHandle from './components/PanelResizeHandle'
 import PlayerBar from './components/PlayerBar'
-import QuickSearchModal from './components/QuickSearchModal'
 import RightPanel from './components/RightPanel'
-import SettingsModal from './components/SettingsModal'
-import ShortcutGuideModal from './components/ShortcutGuideModal'
 import Sidebar from './components/Sidebar'
-import StatsModal from './components/StatsModal'
 import TopBar from './components/TopBar'
-import AuthModal from './components/AuthModal'
-import DeveloperPanelModal from './components/DeveloperPanelModal'
-import ProfileAccountModal from './components/ProfileAccountModal'
-import WrappedModal from './components/WrappedModal'
-import ArtistPage from './pages/ArtistPage'
-import CategoryPage from './pages/CategoryPage'
-import CollectionPage from './pages/CollectionPage'
-import DownloadsPage from './pages/DownloadsPage'
-import HomePage from './pages/HomePage'
-import LibraryPage from './pages/LibraryPage'
-import LyricsPage from './pages/LyricsPage'
-import LyricsFullscreenPage from './pages/LyricsFullscreenPage'
-import SearchPage from './pages/SearchPage'
-import SettingsPage from './pages/SettingsPage'
-import StatsPage from './pages/StatsPage'
-import YtmPlaylistPage from './pages/YtmPlaylistPage'
 import { useArtworkTheme } from './utils/artworkTheme'
 import './app.css'
+
+const DownloadApkModal = lazy(() => import('./components/DownloadApkModal'))
+const QuickSearchModal = lazy(() => import('./components/QuickSearchModal'))
+const SettingsModal = lazy(() => import('./components/SettingsModal'))
+const ShortcutGuideModal = lazy(() => import('./components/ShortcutGuideModal'))
+const StatsModal = lazy(() => import('./components/StatsModal'))
+const AuthModal = lazy(() => import('./components/AuthModal'))
+const DeveloperPanelModal = lazy(() => import('./components/DeveloperPanelModal'))
+const ProfileAccountModal = lazy(() => import('./components/ProfileAccountModal'))
+const WrappedModal = lazy(() => import('./components/WrappedModal'))
+
+const ArtistPage = lazy(() => import('./pages/ArtistPage'))
+const CategoryPage = lazy(() => import('./pages/CategoryPage'))
+const CollectionPage = lazy(() => import('./pages/CollectionPage'))
+const DownloadsPage = lazy(() => import('./pages/DownloadsPage'))
+const HomePage = lazy(() => import('./pages/HomePage'))
+const LibraryPage = lazy(() => import('./pages/LibraryPage'))
+const LyricsPage = lazy(() => import('./pages/LyricsPage'))
+const LyricsFullscreenPage = lazy(() => import('./pages/LyricsFullscreenPage'))
+const SearchPage = lazy(() => import('./pages/SearchPage'))
+const SettingsPage = lazy(() => import('./pages/SettingsPage'))
+const StatsPage = lazy(() => import('./pages/StatsPage'))
+const YtmPlaylistPage = lazy(() => import('./pages/YtmPlaylistPage'))
 
 export default function AppPlayer() {
   const navigate = useNavigate()
@@ -324,22 +326,24 @@ export default function AppPlayer() {
                     exit="exit"
                     className={lyricsView ? 'relative h-full min-h-0' : 'relative'}
                   >
-                    <Routes location={location}>
-                      <Route index element={<HomePage />} />
-                      <Route path="search" element={<SearchPage />} />
-                      <Route path="category/:id" element={<CategoryPage />} />
-                      <Route path="lyrics" element={<LyricsPage />} />
-                      <Route path="lyrics/layar-penuh" element={<LyricsFullscreenPage />} />
-                      <Route path="library" element={<LibraryPage />} />
-                      <Route path="downloads" element={<DownloadsPage />} />
-                      <Route path="liked" element={<CollectionPage variant="liked" />} />
-                      <Route path="playlist/:id" element={<CollectionPage />} />
-                      <Route path="ytm-playlist/:id" element={<YtmPlaylistPage />} />
-                      <Route path="artist/:id" element={<ArtistPage />} />
-                      <Route path="stats" element={<StatsPage />} />
-                      <Route path="settings" element={<SettingsPage />} />
-                      <Route path="*" element={<HomePage />} />
-                    </Routes>
+                    <Suspense fallback={<div className="px-6 py-16 text-sm text-secondary">Memuat halaman…</div>}>
+                      <Routes location={location}>
+                        <Route index element={<HomePage />} />
+                        <Route path="search" element={<SearchPage />} />
+                        <Route path="category/:id" element={<CategoryPage />} />
+                        <Route path="lyrics" element={<LyricsPage />} />
+                        <Route path="lyrics/layar-penuh" element={<LyricsFullscreenPage />} />
+                        <Route path="library" element={<LibraryPage />} />
+                        <Route path="downloads" element={<DownloadsPage />} />
+                        <Route path="liked" element={<CollectionPage variant="liked" />} />
+                        <Route path="playlist/:id" element={<CollectionPage />} />
+                        <Route path="ytm-playlist/:id" element={<YtmPlaylistPage />} />
+                        <Route path="artist/:id" element={<ArtistPage />} />
+                        <Route path="stats" element={<StatsPage />} />
+                        <Route path="settings" element={<SettingsPage />} />
+                        <Route path="*" element={<HomePage />} />
+                      </Routes>
+                    </Suspense>
                   </motion.div>
                 </AnimatePresence>
               </div>
@@ -389,21 +393,33 @@ export default function AppPlayer() {
 
           <PlayerBar />
 
-          <DownloadApkModal open={downloadModalOpen} onClose={() => setDownloadModalOpen(false)} />
-          <SettingsModal
-            open={settingsModalOpen}
-            initialTab={settingsTab}
-            onClose={() => setSettingsModalOpen(false)}
-            onOpenAuth={() => setAuthOpen(true)}
-            onOpenDeveloper={() => setDevOpen(true)}
-          />
-          <QuickSearchModal open={quickSearchOpen} onClose={() => setQuickSearchOpen(false)} />
-          <ShortcutGuideModal open={shortcutGuideOpen} onClose={() => setShortcutGuideOpen(false)} />
-          <StatsModal open={statsOpen} onClose={() => setStatsOpen(false)} />
-          <AuthModal open={authOpen} onClose={() => setAuthOpen(false)} />
-          <ProfileAccountModal open={profileAccountOpen} initialTab={profileAccountTab} onClose={() => setProfileAccountOpen(false)} />
-          <DeveloperPanelModal open={devOpen} onClose={() => setDevOpen(false)} onOpenWrapped={(year) => { setWrappedYear(year); setWrappedOpen(true) }} />
-          <WrappedModal open={wrappedOpen} year={wrappedYear} onClose={() => setWrappedOpen(false)} />
+          <Suspense fallback={null}>
+            {downloadModalOpen && <DownloadApkModal open onClose={() => setDownloadModalOpen(false)} />}
+            {settingsModalOpen && (
+              <SettingsModal
+                open
+                initialTab={settingsTab}
+                onClose={() => setSettingsModalOpen(false)}
+                onOpenAuth={() => setAuthOpen(true)}
+                onOpenDeveloper={() => setDevOpen(true)}
+              />
+            )}
+            {quickSearchOpen && <QuickSearchModal open onClose={() => setQuickSearchOpen(false)} />}
+            {shortcutGuideOpen && <ShortcutGuideModal open onClose={() => setShortcutGuideOpen(false)} />}
+            {statsOpen && <StatsModal open onClose={() => setStatsOpen(false)} />}
+            {authOpen && <AuthModal open onClose={() => setAuthOpen(false)} />}
+            {profileAccountOpen && (
+              <ProfileAccountModal open initialTab={profileAccountTab} onClose={() => setProfileAccountOpen(false)} />
+            )}
+            {devOpen && (
+              <DeveloperPanelModal
+                open
+                onClose={() => setDevOpen(false)}
+                onOpenWrapped={(year) => { setWrappedYear(year); setWrappedOpen(true) }}
+              />
+            )}
+            {wrappedOpen && <WrappedModal open year={wrappedYear} onClose={() => setWrappedOpen(false)} />}
+          </Suspense>
         </div>
       </MotionConfig>
     </ErrorBoundary>

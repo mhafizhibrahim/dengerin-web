@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import type { ApiTrack, OfflineEntry, OfflineState } from '../../../shared/types'
 import { deleteOfflineEntry, fetchOfflineState, isDesktopApp } from '../lib/api'
-import { formatSize, formatTime } from '../lib/format'
+import { formatSize } from '../lib/format'
 import { usePlayerStore } from '../store/playerStore'
 import { TrackTable } from '../components/Media'
-import { DownloadIcon, PlayIcon, SpinnerIcon, TrashIcon } from '../components/AppIcons'
+import { DownloadIcon, PlayIcon, SpinnerIcon } from '../components/AppIcons'
 
 function entryToTrack(entry: OfflineEntry): ApiTrack {
   return {
@@ -150,27 +150,13 @@ export default function DownloadsPage() {
         )}
 
         {tracks.length > 0 && (
-          <>
-            <div className="mb-3 flex flex-wrap gap-2">
-              {(state?.entries ?? []).map((entry) => (
-                <span key={entry.id} className="flex items-center gap-2 rounded-full bg-elevated px-3 py-1.5 text-[10px] text-secondary">
-                  <span className="font-bold text-ink">{entry.format}</span>
-                  <span>{formatSize(entry.size)}</span>
-                  <span>{formatTime(entry.duration)}</span>
-                  <button
-                    type="button"
-                    aria-label={`Hapus unduhan ${entry.title}`}
-                    disabled={busy === entry.id}
-                    onClick={() => void remove(entry.id)}
-                    className="transition-colors duration-200 hover:text-ink disabled:opacity-50"
-                  >
-                    <TrashIcon className="h-3.5 w-3.5" />
-                  </button>
-                </span>
-              ))}
-            </div>
-            <TrackTable tracks={tracks} context={tracks} emptyLabel="Belum ada unduhan." />
-          </>
+          <TrackTable
+            tracks={tracks}
+            context={tracks}
+            removable
+            onRemove={(track) => void remove(track.id)}
+            emptyLabel="Belum ada unduhan."
+          />
         )}
       </div>
     </div>

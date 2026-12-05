@@ -1,5 +1,6 @@
-import { useEffect, useId, type ReactNode } from 'react'
+import { useId, useRef, type ReactNode } from 'react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
+import { useFocusTrap } from '../hooks/useFocusTrap'
 import { EASE_SOFT, SPRING_PANEL } from '../lib/motion'
 import { CloseIcon } from './AppIcons'
 
@@ -42,18 +43,8 @@ export default function DiscordModal<T extends string>({
 }: DiscordModalProps<T>) {
   const titleId = useId()
   const reduceMotion = useReducedMotion()
-
-  useEffect(() => {
-    if (!open) return
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !event.defaultPrevented) {
-        event.preventDefault()
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [open, onClose])
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useFocusTrap(dialogRef, open, onClose)
 
   const activeLabel = tabs.find((tab) => tab.id === activeTab)?.label ?? title
 
@@ -70,6 +61,7 @@ export default function DiscordModal<T extends string>({
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm"
         >
           <motion.div
+            ref={dialogRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby={titleId}

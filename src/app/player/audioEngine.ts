@@ -26,7 +26,7 @@ interface Crossfade {
 
 const SLEEP_FADE_MS = 2000
 /** Store Zustand dipersistenkan; progres ditulis hanya pada laju rendah. */
-const STORE_TIME_INTERVAL_MS = 250
+const STORE_TIME_INTERVAL_MS = 12_000
 /**
  * Ambang aman sebelum UI menawarkan Coba Lagi / Lewati. Timer ini hanya
  * memberi status ramah dan tidak pernah menghentikan stream yang sehat.

@@ -7,7 +7,7 @@ import {
 } from '../../config/desktopRelease'
 import { isDesktopApp } from '../lib/api'
 
-export type DesktopUpdateStatus = 'idle' | 'checking' | 'available' | 'current' | 'error'
+export type DesktopUpdateStatus = 'idle' | 'checking' | 'available' | 'current' | 'unpublished' | 'error'
 
 export type DesktopUpdateState = {
   status: DesktopUpdateStatus
@@ -52,6 +52,33 @@ function isNewer(latest: string, current: string): boolean {
   return false
 }
 
+/**
+ * Menerjemahkan respons GitHub menjadi status UI. `404` berarti repo belum
+ * memublikasikan rilis dan bukan kegagalan; `null` berarti error sungguhan.
+ */
+export function resolveDesktopUpdate(
+  status: number,
+  data: { tag_name?: string; html_url?: string } | null,
+  currentVersion: string,
+): DesktopUpdateState | null {
+  if (status === 404) {
+    return {
+      status: 'unpublished',
+      currentVersion,
+      latestVersion: '',
+      url: DESKTOP_RELEASES_PAGE_URL,
+    }
+  }
+  if (status < 200 || status >= 300) return null
+  const latestVersion = (data?.tag_name ?? '').replace(/^v/i, '')
+  return {
+    status: latestVersion && isNewer(latestVersion, currentVersion) ? 'available' : 'current',
+    currentVersion,
+    latestVersion,
+    url: data?.html_url || DESKTOP_RELEASES_PAGE_URL,
+  }
+}
+
 async function readCurrentVersion(): Promise<string> {
   try {
     const { getVersion } = await import('@tauri-apps/api/app')
@@ -77,15 +104,17 @@ function runCheck(): void {
       headers: { Accept: 'application/vnd.github+json' },
       signal: controller.signal,
     })
+    if (response.status === 404) {
+      // Repo belum punya rilis: ini keadaan normal, bukan kegagalan jaringan.
+      const next = resolveDesktopUpdate(response.status, null, currentVersion)
+      if (next) publish(next)
+      return
+    }
     if (!response.ok) throw new Error(`GitHub ${response.status}`)
     const data = (await response.json()) as { tag_name?: string; html_url?: string }
-    const latestVersion = (data.tag_name ?? '').replace(/^v/i, '')
-    publish({
-      status: latestVersion && isNewer(latestVersion, currentVersion) ? 'available' : 'current',
-      currentVersion,
-      latestVersion,
-      url: data.html_url || DESKTOP_RELEASES_PAGE_URL,
-    })
+    const next = resolveDesktopUpdate(response.status, data, currentVersion)
+    if (!next) throw new Error(`GitHub ${response.status}`)
+    publish(next)
   })()
     .catch(() => {
       publish({ ...snapshot, status: 'error' })

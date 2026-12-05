@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MAX_PLAYLIST_TRACKS, type ApiTrack } from '../../../shared/types'
 import { getPersistenceHealth, resetPersistenceHealth } from '../lib/persistenceHealth'
-import { usePlayerStore } from './playerStore'
+import { flushPlayerPersistence, usePlayerStore } from './playerStore'
 
 function track(index: number): ApiTrack {
   return {
@@ -129,6 +129,7 @@ describe('playerStore persistence', () => {
     })
 
     usePlayerStore.setState((state) => ({ ...state, volume: 0.33 }))
+    flushPlayerPersistence()
 
     const health = getPersistenceHealth()
     expect(health.persistenceDegraded).toBe(true)

@@ -2,7 +2,7 @@
 
 Tanggal: 3 Desember 2026
 
-Versi: **Revisi 54** — Batch D: kartu media tanpa luberan, ikon Home Duotone Glass, thumbnail HD dengan fallback berantai, skoring Audio Studio, dan lirik tersinkron presisi rAF. Revisi 46 mencatat Lirik tanpa Aurora Sweep, Floating Lyrics dengan enam template dan kustomisasi penuh, serta kartu lirik dan kartu artis terpisah dengan scroll berantai.
+Versi: **Revisi 55** — persistensi pemutar anti-spam, bundel awal 116,4 KB gzip, aset landing WebP + font lokal, focus trap dialog, dan kontras light/frosted. Revisi 54 mencatat Batch D: kartu media tanpa luberan, ikon Home Duotone Glass, thumbnail HD dengan fallback berantai, skoring Audio Studio, dan lirik tersinkron presisi rAF. Revisi 46 mencatat Lirik tanpa Aurora Sweep, Floating Lyrics dengan enam template dan kustomisasi penuh, serta kartu lirik dan kartu artis terpisah dengan scroll berantai.
 
 Lingkup: modul `/app/*`, rute `/connect`, API impor/resolve/stream/connect-session/img, backend lokal Node + Tauri v2, aset merek, dokumentasi open-source, dan artefak rilis Windows.
 
@@ -5148,3 +5148,118 @@ Kasus "Terbelah Jadi Dua" sebelumnya jatuh ke `"Tanpa penanda waktu"`; sekarang 
 
 - Audio Batch A/B (`streamLocal`, background tail probe, tail watchdog, circuit breaker maksimal 3, `resolveTrack` tidak ter-poison, Shuffle asli, Visualizer hardening) tidak berubah.
 - `SortPopover`, posisi Play Top Result, Local Lossless, Offline Cache, Crossfade/Automix, Floating Lyrics, Discord RPC, Firebase Auth + Firestore Sync, `ProfileAccountModal`, `TrackOptionsMenu` Portal, dan Wrapped khusus developer tetap utuh.
+
+## 52. Persistensi Anti-Spam, Bundel Awal Ringan, Aset Landing, dan Focus Trap (Revisi 55, 5 Desember 2026)
+
+### 52.1 Ringkasan eksekutif
+
+Revisi ini menutup empat kelompok masalah yang memengaruhi rasa aplikasi sehari-hari: penyimpanan pemutar yang menulis `localStorage` terlalu sering, bundel awal yang membawa SDK Firebase dan seluruh halaman, aset landing yang terlalu berat, serta dialog yang belum menjebak fokus keyboard. Semua perubahan mempertahankan baseline audio Batch A/B, zero-copy `streamLocal()`, Local Lossless, Offline Cache, Crossfade/Automix, Floating Lyrics, Discord RPC, Firebase Google Login (`ShellExecuteW`) + Firestore Sync, `ProfileAccountModal`, `TrackOptionsMenu` Portal, `SortPopover`, thumbnail HD, dan Wrapped khusus developer. `src/config/release.ts` dan `src/hooks/useRelease.ts` tidak diubah; perbedaan label Desktop dan Android hanya ada di komponen Landing.
+
+### 52.2 Persistensi pemutar: satu tulisan per ±4 detik
+
+Sebelumnya setiap `set()` Zustand memanggil `localStorage.setItem`, termasuk `setCurrentTime` yang berjalan beberapa kali per detik saat lagu diputar. Sekarang:
+
+- `createSafeStorage()` memakai debounce `PERSIST_DEBOUNCE_MS = 4000`; perubahan terakhir disimpan sebagai `pending` dan hanya satu timer yang aktif.
+- `flushPlayerPersistence()` menulis perubahan tertunda segera. Flush dipanggil dari `pagehide`, `beforeunload`, `visibilitychange` saat `hidden`, pause, seek, ganti lagu, dan `saveResumePosition()`.
+- `removeItem` membatalkan `pending` untuk kunci yang sama agar data lama tidak hidup kembali.
+- `QuotaExceededError` dan kegagalan tulis lain ditangkap, lalu ditandai lewat `markPersistenceDegraded()`; aplikasi tidak crash dan Developer Panel tetap bisa membaca alasan kegagalan.
+- `resumeTime` hanya diperbarui saat pause/seek/ganti track dan interval 12 detik. `STORE_TIME_INTERVAL_MS` turun dari 250 ms menjadi `12_000`; `SAVE_MS` di `AudioBridge` juga `12_000`.
+- Partisi persist tetap memakai `PERSIST_KEY = 'dengerin-web-player-v1'`, sehingga data pengguna lama tetap terbaca.
+
+`src/app/store/playerStore.persistence.test.ts` menambahkan 3 test: 20 tick waktu + antrean 1.000 lagu menjadi satu tulisan, flush segera tanpa tulisan ganda, dan `QuotaExceededError` yang ditandai sebagai penyimpanan menurun.
+
+### 52.3 Bundel awal: Firebase dan rute dimuat malas
+
+- `src/app/lib/firebaseConfig.ts` baru memisahkan pembacaan env dari SDK. `main.tsx` hanya mengimpor config, sehingga `firebase/app`, `firebase/auth`, dan `firebase/firestore` tidak lagi masuk grafik modul awal.
+- `src/app/lib/firebase.ts` menjadi batas lazy: SDK tetap dimuat saat login/sync benar-benar dipakai.
+- `src/App.tsx` dan `src/app/AppPlayer.tsx` memuat halaman dan modal lewat `lazy()` + `Suspense`; modal hanya dirender saat terbuka.
+- `vite.config.ts` memecah vendor menjadi `react`, `router`, `motion`, `firebase`, `state`, dan `icons`.
+
+| Potongan | Sebelum (gzip) | Sesudah (gzip) | Perubahan |
+| --- | --- | --- | --- |
+| Entry awal + dependensi statis | 301,1 KB (`index-*.js`) | 96,0 KB (`index` 12,6 + `react` 69,0 + `router` 14,3) | **-68,1%** |
+| CSS | 16,7 KB | 20,5 KB | +3,8 KB (font-face lokal) |
+| **Total muat awal** | **317,8 KB** | **116,4 KB** | **-63,4%** |
+| Firebase | ikut entry awal | 164,4 KB, lazy | tidak dimuat saat boot |
+| `AppPlayer` | 101,7 KB | 54,0 KB, lazy | -46,9% |
+| `motion` | 51,7 KB | 50,0 KB, lazy | hanya saat halaman beranimasi |
+
+`dist/index.html` kini hanya memuat empat aset awal: entry, `react`, `router`, dan CSS. Angka gzip mengikuti keluaran Vite (level 9). Target 120–180 KB gzip terlampaui ke sisi bawah (116,4 KB) tanpa memotong fitur.
+
+### 52.4 Aset landing: WebP 640 px dan font lokal
+
+- Lima screenshot dikonversi dari PNG ke WebP dengan lebar 640 px dan tetap mempertahankan rasio ponsel.
+- `PhoneMockup` hanya merender slide aktif dan dua tetangganya, memakai `loading="eager"` untuk slide aktif dan `loading="lazy"` untuk tetangga, plus `decoding="async"`, `width`, dan `height` untuk mencegah layout shift.
+- Lightbox memakai `width`/`height` yang sama dan `decoding="async"`.
+
+| Screenshot | PNG (byte) | WebP (byte) | Hemat |
+| --- | ---: | ---: | ---: |
+| Beranda | 385.975 | 68.654 | 82,2% |
+| Koleksi | 245.636 | 39.124 | 84,1% |
+| Lirik | 239.905 | 42.086 | 82,5% |
+| Pemutar | 387.021 | 27.460 | 92,9% |
+| Cari | 670.199 | 55.136 | 91,8% |
+| **Total** | **1.928.736** | **232.460** | **87,9%** |
+
+Google Fonts dihapus dari `index.html`. `@fontsource-variable/inter` dan `@fontsource-variable/plus-jakarta-sans` sekarang dibundel lokal; `--font-sans` memakai `'Plus Jakarta Sans Variable', 'Inter Variable', system-ui, sans-serif`. Berkas font memakai `unicode-range`, jadi browser hanya mengunduh subset yang dibutuhkan (Latin untuk UI Indonesia), tanpa request ke `fonts.googleapis.com`/`fonts.gstatic.com`.
+
+### 52.5 Focus trap, fokus terlihat, dan kontras light/frosted
+
+- Hook baru `src/app/hooks/useFocusTrap.ts` menyediakan `getFocusableElements()`, `trapTabKey()`, dan `useFocusTrap()`. Perilakunya: fokus awal masuk ke elemen pertama, Tab/Shift+Tab berputar di dalam dialog, Escape menutup, dan fokus kembali ke pemicu semula.
+- Hook dipasang di `DiscordModal` (dipakai `SettingsModal` dan `ProfileAccountModal`) dan `QuickSearchModal`.
+- `src/app/hooks/useFocusTrap.test.ts` menambahkan 5 test logika trap tanpa memerlukan jsdom.
+- Aturan global `:focus-visible` memakai `outline: 2px solid var(--soniv-focus)` + `outline-offset: 2px`, bukan `border`, sehingga tata letak tidak bergeser. Light memakai `#0f7a3d`, gelap/frosted memakai `#25f16b`.
+- Token `--color-muted` light dan frosted dinaikkan kontrasnya tanpa mengubah token gelap bawaan `DESIGN_RULES.md`: light `#666666`, frosted `#9aa19d`.
+
+| Kombinasi | Rasio | Status |
+| --- | ---: | --- |
+| Light: ink / canvas | 16,70:1 | AAA |
+| Light: secondary / panel | 6,69:1 | AA |
+| Light: muted / panel | 5,74:1 | AA |
+| Light: focus / canvas | 4,84:1 | lolos ambang non-teks 3:1 |
+| Frosted: ink / panel efektif | 17,54:1 | AAA |
+| Frosted: secondary / panel efektif | 9,16:1 | AAA |
+| Frosted: muted / panel efektif | 6,65:1 | AA |
+
+### 52.6 Status rilis desktop 404 dan label Landing
+
+- `resolveDesktopUpdate()` memisahkan terjemahan respons GitHub dari efek samping: `404` menjadi `status: 'unpublished'`, `2xx` yang valid menjadi `available`/`current`, dan status lain tetap `error`.
+- Settings menampilkan pesan ramah: **"Belum ada rilis desktop yang dipublikasikan. Versi terpasang tetap dapat dipakai."** Halaman rilis tetap bisa dibuka untuk pemeriksaan manual.
+- `src/app/hooks/useDesktopUpdate.test.ts` menambahkan 4 test (404, 500, tag lebih baru, tag sama).
+- Hero menampilkan chip `Desktop v1.0.0 • Android v1.3.0 • ukuran`, dan `DownloadTeaser` menampilkan dua kartu versi Desktop/Android. Nilai Desktop memakai `DESKTOP_FALLBACK_VERSION`; APK Android tetap membaca `useRelease()`.
+
+### 52.7 Daftar unduhan dan animasi saat tersembunyi
+
+- `DownloadsPage` tidak lagi merender satu chip per unduhan. Daftar sepenuhnya memakai `TrackTable` yang sudah tervirtualisasi (`useVirtualRows`) dengan `removable` dan `onRemove`, sehingga 1.000 unduhan pun hanya merender baris yang terlihat.
+- `installVisibilityPause()` menandai `<html data-app-hidden="true">` saat tab tersembunyi. CSS menjeda `soniv-mesh`, marquee, equalizer, float, dan soft-pulse lewat `animation-play-state: paused`.
+- `prefers-reduced-motion: reduce` tetap mematikan animasi mesh dan dekoratif lain (`animation: none`), bukan hanya mempercepatnya.
+
+### 52.8 Hasil verifikasi
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run typecheck` | 0 error |
+| `npm test` | 25 file, **170 test lulus** |
+| `npx vitest run --sequence.shuffle` | 25 file, **170 test lulus** |
+| `npm run build` | lulus, 2.830 modul, 0 error/0 warning |
+| `npm run backend:build` | lulus |
+| `npm run tauri:build` | lulus, `release/soniv.exe` dan `release/soniv-setup.exe` diperbarui |
+
+### 52.9 Audit aturan mutlak dan non-regresi
+
+| Pemeriksaan | Cakupan | Hasil |
+| --- | --- | --- |
+| Properti `border` | `src/` | **0 properti** (hanya satu komentar penjelas) |
+| Mojibake/control char | `src/`, `public/`, `index.html` | **0 kecocokan** |
+| Terma terlarang | repo | 0 hasil nyata |
+| Diff `src/config/release.ts` dan `src/hooks/useRelease.ts` | keduanya | kosong |
+| `.env.local` | status git | ter-ignore, tidak ter-stage |
+
+Non-regresi yang diverifikasi tetap utuh: audio Batch A/B dan `streamLocal()` zero-copy, Local Lossless, Offline Cache, Crossfade/Automix, Floating Lyrics, Discord RPC, Firebase Google Login + Firestore Sync, `ProfileAccountModal`, `TrackOptionsMenu` Portal, `SortPopover`, thumbnail HD, serta Wrapped khusus developer.
+
+### 52.10 Artefak rilis
+
+| Berkas | Ukuran | SHA-256 |
+| --- | ---: | --- |
+| `release/soniv.exe` | 11.510.272 byte | `6D4A6276D96FB7ABA81E66524C0E913D6111082FA8B661D2176D47BC9A49E0D3` |
+| `release/soniv-setup.exe` | 30.638.757 byte | `FE47E5F3771D2926DBB0340AA02C026DD770DFD36CCA46BCE8B2B6C213BC8A15` |

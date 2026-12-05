@@ -1,5 +1,10 @@
 import { create } from 'zustand'
-import { createJSONStorage, persist, type PersistStorage } from 'zustand/middleware'
+import {
+  createJSONStorage,
+  persist,
+  type PersistStorage,
+  type StorageValue,
+} from 'zustand/middleware'
 import type {
   ApiTrack as Track,
   AudioQuality,
@@ -357,9 +362,71 @@ function normalizeConnectSettings(state: Partial<PlayerState>): Partial<PlayerSt
   }
 }
 
-/** Koleksi sangat besar tetap bisa dipakai walau penyimpanan browser penuh. */
+/** Penulisan localStorage digabung agar `timeupdate` tidak memicu ribuan tulis. */
+const PERSIST_DEBOUNCE_MS = 4000
+const PERSIST_KEY = 'dengerin-web-player-v1'
+
+let pendingWriter: (() => void) | null = null
+
+/**
+ * Tulis perubahan pemutar yang tertunda sekarang juga. Dipakai saat pause,
+ * pindah lagu, sembunyikan tab, dan sebelum jendela ditutup.
+ */
+export function flushPlayerPersistence(): void {
+  pendingWriter?.()
+}
+
+/**
+ * Koleksi sangat besar tetap bisa dipakai walau penyimpanan browser penuh.
+ * Tulis dibatasi satu kali per ±4 detik; event siklus hidup memaksa flush.
+ */
 function createSafeStorage<T>(): PersistStorage<T> {
   const storage = createJSONStorage<T>(() => localStorage)
+  let timer: number | null = null
+  let pending: { name: string; value: StorageValue<T> } | null = null
+
+  const write = (name: string, value: StorageValue<T>) => {
+    try {
+      storage?.setItem(name, value)
+    } catch (error) {
+      // Jangan telan diam-diam: UI/Developer Panel perlu tahu penyimpanan menurun.
+      const failure = describePersistenceError(error)
+      markPersistenceDegraded(failure.reason, failure.detail)
+    }
+  }
+
+  const flush = () => {
+    if (timer !== null) {
+      window.clearTimeout(timer)
+      timer = null
+    }
+    const next = pending
+    pending = null
+    if (next) write(next.name, next.value)
+  }
+
+  const schedule = (name: string, value: StorageValue<T>) => {
+    pending = { name, value }
+    if (timer !== null) return
+    timer = window.setTimeout(() => {
+      timer = null
+      const next = pending
+      pending = null
+      if (next) write(next.name, next.value)
+    }, PERSIST_DEBOUNCE_MS)
+  }
+
+  pendingWriter = flush
+  if (typeof window !== 'undefined') {
+    window.addEventListener('pagehide', flush)
+    window.addEventListener('beforeunload', flush)
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flush()
+    })
+  }
+
   return {
     getItem: (name) => {
       try {
@@ -368,16 +435,9 @@ function createSafeStorage<T>(): PersistStorage<T> {
         return null
       }
     },
-    setItem: (name, value) => {
-      try {
-        storage?.setItem(name, value)
-      } catch (error) {
-        // Jangan telan diam-diam: UI/Developer Panel perlu tahu penyimpanan menurun.
-        const failure = describePersistenceError(error)
-        markPersistenceDegraded(failure.reason, failure.detail)
-      }
-    },
+    setItem: schedule,
     removeItem: (name) => {
+      if (pending?.name === name) pending = null
       try {
         storage?.removeItem(name)
       } catch {
@@ -1064,7 +1124,7 @@ export const usePlayerStore = create<PlayerState>()(
       }),
     }),
     {
-      name: 'dengerin-web-player-v1',
+      name: PERSIST_KEY,
       version: 8,
       storage: createSafeStorage(),
       partialize: (state) => ({

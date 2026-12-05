@@ -5,12 +5,12 @@ import { clearDiscordPresence, updateDiscordPresence } from '../lib/discord'
 import { trackNeedsResolve } from '../lib/spotify'
 import { recordListeningEvent } from '../store/activityStore'
 import { shouldRecordListening } from '../lib/activityEvents'
-import { selectCurrentTrack, usePlayerStore } from '../store/playerStore'
+import { flushPlayerPersistence, selectCurrentTrack, usePlayerStore } from '../store/playerStore'
 import { audioEngine } from './audioEngine'
 import { connectPollDelayMs, resetConnectPollingStatus, setConnectPollingStatus } from './connectPolling'
 import { resetResolveFailures, tryResolve } from './resolveTrack'
 
-const SAVE_MS = 4000
+const SAVE_MS = 12_000
 const DISCORD_SEEK_DEBOUNCE_MS = 800
 const DISCORD_IDLE_MS = 120_000
 const CHANNEL_NAME = 'soniv-playback-sync'
@@ -21,7 +21,10 @@ function saveResumePosition(): void {
   if (!track) return
   const audio = audioEngine.getCurrentTime()
   const next = Number.isFinite(audio) ? audio : state.currentTime
-  if (next >= 0) state.setResumeTime(next)
+  if (next >= 0) {
+    state.setResumeTime(next)
+    flushPlayerPersistence()
+  }
 }
 
 function sendDiscordPresence(artworkUrl: string | undefined): void {
@@ -403,10 +406,12 @@ export default function AudioBridge() {
     }
     window.addEventListener('soniv:save-resume', onPause)
     window.addEventListener('pagehide', onPageHide)
+    window.addEventListener('beforeunload', onPageHide)
     document.addEventListener('visibilitychange', onVisibility)
     return () => {
       window.removeEventListener('soniv:save-resume', onPause)
       window.removeEventListener('pagehide', onPageHide)
+      window.removeEventListener('beforeunload', onPageHide)
       document.removeEventListener('visibilitychange', onVisibility)
     }
   }, [])

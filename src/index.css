@@ -1,3 +1,5 @@
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/plus-jakarta-sans';
 @import 'tailwindcss';
 @import './styles/kinetic.css';
 
@@ -13,7 +15,7 @@
   --color-accent: #25f16b;
   --color-accent-dim: rgba(37, 241, 107, 0.14);
 
-  --font-sans: 'Plus Jakarta Sans', 'Inter', system-ui, sans-serif;
+  --font-sans: 'Plus Jakarta Sans Variable', 'Inter Variable', system-ui, sans-serif;
 
   --soniv-size-eyebrow: 11px;
   --soniv-size-caption: 13px;
@@ -30,6 +32,7 @@
   --soniv-accent: #25f16b;
   --soniv-glow-1: rgba(37, 241, 107, 0.55);
   --soniv-glow-2: rgba(56, 189, 248, 0.38);
+  --soniv-focus: #25f16b;
 }
 
 [data-theme='light'] {
@@ -41,8 +44,9 @@
   --color-hover: #dededa;
   --color-ink: #121212;
   --color-secondary: #5c5c5c;
-  --color-muted: #8a8a8a;
+  --color-muted: #666666;
   --color-accent-dim: rgba(37, 241, 107, 0.2);
+  --soniv-focus: #0f7a3d;
 }
 
 [data-theme='frosted'] {
@@ -52,6 +56,7 @@
   --color-elevated-2: rgba(58, 64, 61, 0.7);
   --color-hover: rgba(70, 77, 73, 0.72);
   --color-secondary: #b6bdb9;
+  --color-muted: #9aa19d;
 }
 
 @keyframes mesh-drift {
@@ -425,4 +430,19 @@
   .marquee-duplicate {
     display: none;
   }
+}
+
+/* Fokus keyboard memakai outline, bukan border, agar tata letak tidak bergeser. */
+:is(a, button, input, select, textarea, summary, [role='button'], [tabindex]):focus-visible {
+  outline: 2px solid var(--soniv-focus) !important;
+  outline-offset: 2px;
+}
+
+/* Animasi dekoratif berhenti saat tab/jendela tidak terlihat. */
+[data-app-hidden='true'] .soniv-mesh,
+[data-app-hidden='true'] .marquee-track,
+[data-app-hidden='true'] .animate-eq-bounce,
+[data-app-hidden='true'] .animate-float-soft,
+[data-app-hidden='true'] .animate-soft-pulse {
+  animation-play-state: paused !important;
 }

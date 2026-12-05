@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import type { ApiTrack as Track } from '../../../shared/types'
+import { useFocusTrap } from '../hooks/useFocusTrap'
 import { isDesktopApp, searchMusic } from '../lib/api'
 import { openSettingsModal } from '../lib/modalEvents'
 import { toggleLyricsOverlay } from '../lib/lyricsOverlay'
@@ -38,6 +39,8 @@ const MAX_ONLINE = 6
 export default function QuickSearchModal({ open, onClose }: { open: boolean; onClose: () => void }) {
   const navigate = useNavigate()
   const inputRef = useRef<HTMLInputElement>(null)
+  const dialogRef = useRef<HTMLDivElement>(null)
+  useFocusTrap(dialogRef, open, onClose)
   const [query, setQuery] = useState('')
   const [online, setOnline] = useState<Track[]>([])
   const [onlineLoading, setOnlineLoading] = useState(false)
@@ -230,6 +233,7 @@ export default function QuickSearchModal({ open, onClose }: { open: boolean; onC
       className="animate-pop-in fixed inset-0 z-[70] flex items-start justify-center bg-black/55 px-4 pt-[12vh] backdrop-blur-md"
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="Pencarian cepat"

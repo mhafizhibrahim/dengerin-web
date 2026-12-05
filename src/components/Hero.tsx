@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { resolveApkUrl } from '../config/release'
+import { DESKTOP_FALLBACK_VERSION } from '../config/desktopRelease'
 import { useRelease } from '../hooks/useRelease'
 import AmbientGlow from './AmbientGlow'
 import ExternalLink from './ExternalLink'
@@ -26,7 +27,7 @@ export default function Hero() {
             <span
               className={`h-1.5 w-1.5 rounded-full bg-accent ${loading ? 'animate-soft-pulse' : ''}`}
             />
-            {release.version} • {release.sizeLabel} • {release.androidLabel}
+            Desktop v{DESKTOP_FALLBACK_VERSION} • Android {release.version} • {release.sizeLabel}
           </span>
 
           <h1 className="mt-8 text-[clamp(2.35rem,5.2vw,4.25rem)] font-extrabold leading-[1.05] tracking-[-0.045em] text-ink">

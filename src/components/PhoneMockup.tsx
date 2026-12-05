@@ -28,6 +28,12 @@ export default function PhoneMockup({ onTabChange }: PhoneMockupProps) {
   const touchStartX = useRef<number | null>(null)
   const swiped = useRef(false)
   const swipeTimer = useRef<number | undefined>(undefined)
+  const activeIndex = shots.findIndex((shot) => shot.id === tab)
+  // Hanya slide aktif dan tetangganya yang dirender agar lima gambar tidak dimuat sekaligus.
+  const visibleShots = shots.filter((_, index) => {
+    const distance = Math.abs(index - activeIndex)
+    return Math.min(distance, shots.length - distance) <= 1
+  })
 
   useEffect(() => () => window.clearTimeout(swipeTimer.current), [])
 
@@ -88,7 +94,7 @@ export default function PhoneMockup({ onTabChange }: PhoneMockupProps) {
         >
           <div className="absolute left-1/2 top-2 z-30 h-5 w-24 -translate-x-1/2 rounded-full bg-[#050505]" />
 
-          {shots.map((shot) => {
+          {visibleShots.map((shot) => {
             const isActive = tab === shot.id
             return (
               <div
@@ -121,6 +127,10 @@ export default function PhoneMockup({ onTabChange }: PhoneMockupProps) {
                     <img
                       src={shot.src}
                       alt={`Tampilan ${shot.label} aplikasi soniv`}
+                      width={shot.width}
+                      height={shot.height}
+                      loading={isActive ? 'eager' : 'lazy'}
+                      decoding="async"
                       onLoad={() => setLoaded((prev) => ({ ...prev, [shot.id]: true }))}
                       onError={() => setFailed((prev) => ({ ...prev, [shot.id]: true }))}
                       className={`h-full w-full object-cover object-top transition-opacity duration-300 ease-soft ${

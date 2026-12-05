@@ -5,6 +5,8 @@ export type ScreenshotInfo = {
   label: string
   src: string
   filename: string
+  width: number
+  height: number
 }
 
 type ScreenshotLightboxProps = {
@@ -62,6 +64,9 @@ export default function ScreenshotLightbox({
         <img
           src={shot.src}
           alt={`Tampilan ${shot.label} aplikasi soniv, ukuran penuh`}
+          width={shot.width}
+          height={shot.height}
+          decoding="async"
           className="max-h-[74vh] w-auto max-w-full object-contain"
         />
         <p className="text-center text-xs text-secondary">

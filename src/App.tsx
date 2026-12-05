@@ -1,15 +1,25 @@
+import { lazy, Suspense } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import ErrorBoundary from './components/ErrorBoundary'
-import DesktopOnlyGuard from './app/DesktopOnlyGuard'
 import { isLyricsOverlayWindow } from './app/lib/lyricsOverlay'
-import LyricsOverlayPage from './app/pages/LyricsOverlayPage'
-import WebComingSoonPage from './app/pages/WebComingSoonPage'
 import Layout from './components/Layout'
-import ConnectReceiverPage from './app/pages/ConnectReceiverPage'
-import ChangelogPage from './pages/ChangelogPage'
-import InstallGuidePage from './pages/InstallGuidePage'
-import LandingPage from './pages/LandingPage'
-import NotFoundPage from './pages/NotFoundPage'
+
+const DesktopOnlyGuard = lazy(() => import('./app/DesktopOnlyGuard'))
+const LyricsOverlayPage = lazy(() => import('./app/pages/LyricsOverlayPage'))
+const WebComingSoonPage = lazy(() => import('./app/pages/WebComingSoonPage'))
+const ConnectReceiverPage = lazy(() => import('./app/pages/ConnectReceiverPage'))
+const ChangelogPage = lazy(() => import('./pages/ChangelogPage'))
+const InstallGuidePage = lazy(() => import('./pages/InstallGuidePage'))
+const LandingPage = lazy(() => import('./pages/LandingPage'))
+const NotFoundPage = lazy(() => import('./pages/NotFoundPage'))
+
+function RouteFallback() {
+  return (
+    <div className="flex min-h-screen items-center justify-center bg-canvas">
+      <span className="animate-soft-pulse h-8 w-8 rounded-full bg-accent/40" aria-hidden="true" />
+    </div>
+  )
+}
 
 export default function App() {
   const isDesktopApp = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
@@ -24,29 +34,33 @@ export default function App() {
   if (isLyricsOverlay) {
     return (
       <ErrorBoundary label="lyrics-overlay">
-        <LyricsOverlayPage />
+        <Suspense fallback={null}>
+          <LyricsOverlayPage />
+        </Suspense>
       </ErrorBoundary>
     )
   }
 
   return (
     <ErrorBoundary label="app">
-      <Routes>
-        <Route path="/lyrics-overlay" element={<LyricsOverlayPage />} />
-        <Route element={<Layout />}>
-          <Route path="/" element={isDesktopApp ? redirectToPlayer : <LandingPage />} />
-          <Route path="/pembaruan" element={isDesktopApp ? redirectToPlayer : <ChangelogPage />} />
-          <Route path="/cara-pasang" element={isDesktopApp ? redirectToPlayer : <InstallGuidePage />} />
-          <Route path="*" element={isDesktopApp ? redirectToPlayer : <NotFoundPage />} />
-        </Route>
-        <Route path="/connect" element={isDesktopApp ? redirectToPlayer : <ConnectReceiverPage />} />
-        <Route
-          path="/app/*"
-          element={
-            isDesktopApp || isWebPlayerEnabled ? <DesktopOnlyGuard /> : <WebComingSoonPage />
-          }
-        />
-      </Routes>
+      <Suspense fallback={<RouteFallback />}>
+        <Routes>
+          <Route path="/lyrics-overlay" element={<LyricsOverlayPage />} />
+          <Route element={<Layout />}>
+            <Route path="/" element={isDesktopApp ? redirectToPlayer : <LandingPage />} />
+            <Route path="/pembaruan" element={isDesktopApp ? redirectToPlayer : <ChangelogPage />} />
+            <Route path="/cara-pasang" element={isDesktopApp ? redirectToPlayer : <InstallGuidePage />} />
+            <Route path="*" element={isDesktopApp ? redirectToPlayer : <NotFoundPage />} />
+          </Route>
+          <Route path="/connect" element={isDesktopApp ? redirectToPlayer : <ConnectReceiverPage />} />
+          <Route
+            path="/app/*"
+            element={
+              isDesktopApp || isWebPlayerEnabled ? <DesktopOnlyGuard /> : <WebComingSoonPage />
+            }
+          />
+        </Routes>
+      </Suspense>
     </ErrorBoundary>
   )
 }
