@@ -543,7 +543,7 @@ export default function SearchPage() {
           {!loading && !error && result && filter === 'all' && (
             <>
               <div className="grid grid-cols-2 gap-3 max-xl:grid-cols-1">
-                <article className="group relative min-h-[248px] overflow-hidden rounded-2xl bg-panel p-5">
+                <article className="group relative flex min-h-[248px] flex-col overflow-hidden rounded-2xl bg-panel p-5">
                   <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">Hasil Teratas</p>
                   {top ? (
                     <>
@@ -553,29 +553,31 @@ export default function SearchPage() {
                         className={`mt-5 h-32 w-32 rounded-lg ${isArtist(top) ? '!rounded-full' : ''}`}
                         logoClassName="h-12 w-12"
                       />
-                      <div className="pr-20">
-                        <p className="mt-4 truncate text-xl font-extrabold tracking-[-0.04em]">
-                          {isArtist(top) ? top.name : top.title}
-                        </p>
-                        <p className="mt-1 truncate text-sm text-secondary">{isArtist(top) ? 'Artis' : top.artist}</p>
-                        <button
-                          type="button"
-                          onClick={() => isArtist(top)
-                            ? navigate(`/app/artist/${top.id}?name=${encodeURIComponent(top.name)}`)
-                            : playTrack(top, result.songs)}
-                          className="mt-4 max-w-full truncate text-xs font-bold text-secondary hover:text-ink hover:underline"
-                        >
-                          {isArtist(top) ? 'Lihat profil artis' : 'Putar sekarang'}
-                        </button>
+                      <div className="mt-4 flex items-end justify-between gap-4">
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-xl font-extrabold tracking-[-0.04em]">
+                            {isArtist(top) ? top.name : top.title}
+                          </p>
+                          <p className="mt-1 truncate text-sm text-secondary">{isArtist(top) ? 'Artis' : top.artist}</p>
+                          <button
+                            type="button"
+                            onClick={() => isArtist(top)
+                              ? navigate(`/app/artist/${top.id}?name=${encodeURIComponent(top.name)}`)
+                              : playTrack(top, result.songs)}
+                            className="mt-4 max-w-full truncate text-xs font-bold text-secondary hover:text-ink hover:underline"
+                          >
+                            {isArtist(top) ? 'Lihat profil artis' : 'Putar sekarang'}
+                          </button>
+                        </div>
+                        {!isArtist(top) && (
+                          <PlayCircle
+                            label={`Putar ${top.title}`}
+                            playing={topActive && isPlaying}
+                            onClick={() => playTrack(top, result.songs)}
+                            className="shrink-0"
+                          />
+                        )}
                       </div>
-                      {!isArtist(top) && (
-                        <PlayCircle
-                          label={`Putar ${top.title}`}
-                          playing={topActive && isPlaying}
-                          onClick={() => playTrack(top, result.songs)}
-                          className="absolute right-5 bottom-5 translate-y-2 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100"
-                        />
-                      )}
                     </>
                   ) : (
                     <p className="mt-8 text-sm text-secondary">Tidak ada hasil teratas untuk pencarian ini.</p>

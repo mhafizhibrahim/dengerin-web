@@ -626,6 +626,46 @@ function parseClock(value: string): number {
   return parts.reduce((total, part) => total * 60 + part, 0)
 }
 
+/**
+ * Durasi item pencarian YTM. Locale `id` tidak mengisi `duration`, jadi angka
+ * juga dibaca dari kolom teks: "3:57" atau bentuk lokal "4.11".
+ */
+export function durationFromSearchItem(item: LooseItem): number {
+  const direct = Number(item?.duration?.seconds)
+  if (Number.isFinite(direct) && direct > 0) return Math.round(direct)
+  const fromText = parseClock(asText(item?.duration?.text))
+  if (fromText > 0) return fromText
+
+  const columns = [
+    ...(Array.isArray(item?.fixed_columns) ? item.fixed_columns : []),
+    ...(Array.isArray(item?.flex_columns) ? item.flex_columns : []),
+  ]
+  for (const column of columns) {
+    const text = asText(column?.title?.text) || asText(column?.text)
+    if (!text) continue
+    const clock = /(?:^|\s)(\d{1,3}):([0-5]\d)(?:\s|$)/.exec(text)
+    if (clock) return Number(clock[1]) * 60 + Number(clock[2])
+    // Locale `id` menulis durasi sebagai "4.11" setelah pemisah butir.
+    const dotted = /\u2022\s*(\d{1,3})\.([0-5]\d)\s*$/.exec(text)
+    if (dotted) return Number(dotted[1]) * 60 + Number(dotted[2])
+  }
+  return 0
+}
+
+/** Nama artis cadangan dari kolom "Artis • Lagu • 3.57" saat `artists` kosong. */
+function artistFromSearchColumns(item: LooseItem): string {
+  const columns = Array.isArray(item?.flex_columns) ? item.flex_columns : []
+  for (const column of columns) {
+    const text = asText(column?.title?.text) || asText(column?.text)
+    if (!text.includes('\u2022')) continue
+    const first = text.split('\u2022')[0]?.trim() ?? ''
+    if (!first || /^\d/.test(first)) continue
+    if (/\b(pemutaran|plays?|ditonton|views?)\b/i.test(first)) continue
+    return first
+  }
+  return ''
+}
+
 function coverFor(id: string): string {
   return `https://i.ytimg.com/vi/${id}/hqdefault.jpg`
 }
@@ -883,8 +923,8 @@ function trackFromItem(item: LooseItem): ApiTrack | null {
     : Array.isArray(item.authors) ? item.authors : [])
     .map((entry: LooseItem) => asText(entry?.name))
     .filter(Boolean)
-  const artist = names[0] || artistFromTitle(title)
-  const duration = item.duration?.seconds || parseClock(asText(item.duration?.text))
+  const artist = names[0] || artistFromSearchColumns(item) || artistFromTitle(title)
+  const duration = durationFromSearchItem(item)
   const channelId = item.artists?.[0]?.channel_id ?? item.authors?.[0]?.channel_id
   return {
     id,
@@ -904,7 +944,7 @@ function trackFromVideo(video: LooseItem): ApiTrack | null {
   const title = asText(video?.title)
   if (!title) return null
   const artist = artistFromTitle(title)
-  const duration = video.duration?.seconds || parseClock(asText(video.duration?.text))
+  const duration = durationFromSearchItem(video)
   return {
     id,
     title,
@@ -1520,7 +1560,7 @@ function coverCandidatesFrom(result: SearchResponse): CoverCandidate[] {
 
 /** Sampul dari lagu teratas snapshot yang sudah lolos filter dan upgrade HD. */
 function coverFromSnapshot(def: BrowseCategoryDefinition): CoverEntry | null {
-  const snapshot = categoryCache.get(def.id)?.value
+  const snapshot = categoryCache.get(categorySnapshotCacheKey(def))?.value
   if (!snapshot?.tracks.length) return null
   for (const track of snapshot.tracks) {
     const raw = track.thumbnail || track.coverUrl || ''
@@ -1663,7 +1703,7 @@ function fallbackCategorySnapshot(def: BrowseCategoryDefinition): CategorySnapsh
     id: def.id,
     title: def.title,
     color: def.color,
-    tracks: FALLBACK_TRACKS,
+    tracks: dedupeCategoryTracks(FALLBACK_TRACKS),
     expiresAt: Date.now() + 5 * 60 * 1000,
   }
 }
@@ -1715,9 +1755,83 @@ function isNonSongTrack(track: ApiTrack, def: BrowseCategoryDefinition): boolean
   return /(^|\s)#shorts\b|\bfull\s*album\b|\(\s*现场\s*\)/i.test(`${track.title} ${track.artist}`)
 }
 
-/** Kunci dedupe memakai videoId agar lagu berbeda tetap bisa tampil. */
+const CATEGORY_MAX_PER_ARTIST = 2
+
+/** Huruf kecil, tanpa diakritik, hanya alfanumerik dan spasi. */
+function categoryNormalize(value: string): string {
+  return value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim()
+}
+
+const TITLE_NOISE_TAG = /\b(official|audio|video|lyric|lyrics|visuali[sz]er|hd|4k|8k|live|remaster(?:ed)?|version|explicit|clean|mv|m\/v|performance|session|sped up|slowed|reverb|nightcore)\b/i
+
+/** Buang tag versi di kurung dan suffix " - Official Audio" agar versi sama menyatu. */
+function stripTitleNoise(title: string): string {
+  return title
+    .replace(/[\(\[\{][^\)\]\}]*[\)\]\}]/g, (tag) => (TITLE_NOISE_TAG.test(tag) ? ' ' : tag))
+    .replace(/\s*[-–—]\s*(?:official|audio|video|lyrics?|visuali[sz]er|hd|4k|live|remaster(?:ed)?)\b.*$/i, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/** Buang awalan "Artis - " dari judul sebelum dinormalisasi. */
+function stripArtistPrefix(title: string, artist: string): string {
+  const wanted = categoryNormalize(artist)
+  if (!wanted) return title
+  const parts = title.split(/\s*[-–—:|]\s*/)
+  if (parts.length > 1 && categoryNormalize(parts[0]) === wanted) {
+    return parts.slice(1).join(' - ')
+  }
+  return title
+}
+
+function categoryTrackVideoKey(track: ApiTrack): string {
+  return track.videoId || track.id || ''
+}
+
+/** Kunci judul+artis yang stabil untuk mendeteksi versi dengan durasi berbeda. */
+function categoryTrackPairKey(track: ApiTrack): string {
+  const rawArtist = track.artist || track.artists[0] || ''
+  const title = categoryNormalize(stripTitleNoise(stripArtistPrefix(track.title, rawArtist)))
+  if (!title) return ''
+  return `${categoryNormalize(rawArtist)}::${title}`
+}
+
+/** Artis utama; nama fitur tidak ikut membatasi kuota artis. */
+function categoryArtistKey(track: ApiTrack): string {
+  const raw = track.artists[0] || track.artist || ''
+  const primary = raw.split(/\s*(?:,|&|\bfeat\.?\b|\bft\.?\b|\bx\b)\s*/i)[0] ?? raw
+  return categoryNormalize(primary)
+}
+
+/** Kunci pengumpulan awal; dedupe final memakai videoId DAN pasangan judul+artis. */
 function categoryTrackKey(track: ApiTrack): string {
-  return track.id || `${normalizeText(track.title)}|${normalizeText(track.artist)}`
+  return categoryTrackVideoKey(track) || categoryTrackPairKey(track)
+}
+
+/** Buang judul yang sama meski videoId atau durasinya berbeda. */
+export function dedupeCategoryTracks(tracks: ApiTrack[]): ApiTrack[] {
+  const seenVideo = new Set<string>()
+  const seenPair = new Set<string>()
+  const result: ApiTrack[] = []
+  for (const track of tracks) {
+    const videoKey = categoryTrackVideoKey(track)
+    const pairKey = categoryTrackPairKey(track)
+    if ((videoKey && seenVideo.has(videoKey)) || (pairKey && seenPair.has(pairKey))) continue
+    if (videoKey) seenVideo.add(videoKey)
+    if (pairKey) seenPair.add(pairKey)
+    result.push(track)
+  }
+  return result
+}
+
+/** Key cache eksplisit per kategori agar snapshot tidak pernah tercampur. */
+export function categorySnapshotCacheKey(def: BrowseCategoryDefinition): string {
+  return def.id
 }
 
 /** Kanal resmi, bobot sumber, dan kecocokan kata kunci genre menaikkan skor. */
@@ -1748,31 +1862,28 @@ function hasGenreOverlap(track: ApiTrack, tokens: Set<string>): boolean {
   return text.split(' ').some((token) => tokens.has(token))
 }
 
-interface CategoryCandidate {
+export interface CategoryCandidate {
   track: ApiTrack
   weight: number
 }
 
 /**
  * Susun snapshot: lagu relevan lebih dulu, lalu hasil lain dari kueri
- * resmi/kurasi genre yang sama sebagai pengisi. Dengan begitu filter tidak
- * pernah menyisakan kategori kosong padahal upstream mengembalikan lagu.
+ * resmi/kurasi genre yang sama sebagai pengisi. Durasi yang tidak tersedia
+ * dianggap valid, dan dedupe judul+artis serta batas dua lagu per artis
+ * menjaga daftar tetap beragam.
  */
-function finalizeCategoryTracks(candidates: CategoryCandidate[], def: BrowseCategoryDefinition): ApiTrack[] {
+export function finalizeCategoryTracks(candidates: CategoryCandidate[], def: BrowseCategoryDefinition): ApiTrack[] {
   const tokens = genreTokenSet(def)
   const anchors = new Set(genreArtistsFor(def.id).map((artist) => normalizeText(artist)).filter(Boolean))
-  const seen = new Set<string>()
   const strong: CategoryCandidate[] = []
   const soft: CategoryCandidate[] = []
 
   for (const candidate of candidates) {
     const { track } = candidate
-    const key = categoryTrackKey(track)
-    if (seen.has(key)) continue
-    if (isNonSongTrack(track, def)
-      || track.duration < def.durationRange.min
-      || track.duration > def.durationRange.max) continue
-    seen.add(key)
+    if (isNonSongTrack(track, def)) continue
+    if (track.duration > 0
+      && (track.duration < def.durationRange.min || track.duration > def.durationRange.max)) continue
     const text = normalizeText(`${track.title} ${track.artist} ${track.artists.join(' ')}`)
     const anchored = [...anchors].some((artist) => artist && text.includes(artist))
     if (hasGenreOverlap(track, tokens) || anchored) strong.push(candidate)
@@ -1784,22 +1895,42 @@ function finalizeCategoryTracks(candidates: CategoryCandidate[], def: BrowseCate
   strong.sort(byScore)
   soft.sort(byScore)
 
-  const tracks = strong.map((candidate) => candidate.track).slice(0, CATEGORY_MAX_TRACKS)
+  const seenVideo = new Set<string>()
+  const seenPair = new Set<string>()
+  const perArtist = new Map<string, number>()
+  const tracks: ApiTrack[] = []
+
+  const push = (candidate: CategoryCandidate) => {
+    if (tracks.length >= CATEGORY_MAX_TRACKS) return
+    const { track } = candidate
+    const videoKey = categoryTrackVideoKey(track)
+    const pairKey = categoryTrackPairKey(track)
+    if ((videoKey && seenVideo.has(videoKey)) || (pairKey && seenPair.has(pairKey))) return
+    const artistKey = categoryArtistKey(track)
+    if (artistKey && (perArtist.get(artistKey) ?? 0) >= CATEGORY_MAX_PER_ARTIST) return
+    if (videoKey) seenVideo.add(videoKey)
+    if (pairKey) seenPair.add(pairKey)
+    if (artistKey) perArtist.set(artistKey, (perArtist.get(artistKey) ?? 0) + 1)
+    tracks.push(track)
+  }
+
+  for (const candidate of strong) push(candidate)
   // Isi hingga dua halaman penuh bila hasil relevan belum cukup.
   const target = Math.min(CATEGORY_MAX_TRACKS, Math.max(CATEGORY_PAGE_SIZE * 2, tracks.length))
   for (const candidate of soft) {
     if (tracks.length >= target) break
-    tracks.push(candidate.track)
+    push(candidate)
   }
   return tracks
 }
 
 async function searchCategorySource(source: CategorySource): Promise<CategoryCandidate[]> {
-  return withUpstreamLimit(async () => {
-    const result = await withTimeout(search(source.query, 'songs'), CATEGORY_QUERY_TIMEOUT_MS)
-    if (!result) return []
-    return result.songs.map((track) => ({ track, weight: source.weight }))
-  })
+  // `search()` sudah memakai withUpstreamLimit. Membungkusnya lagi di sini
+  // membuat semafor yang sama saling menunggu (nested acquire) hingga seluruh
+  // gelombang timeout dan kategori jatuh ke fallback.
+  const result = await withTimeout(search(source.query, 'songs'), CATEGORY_QUERY_TIMEOUT_MS)
+  if (!result) return []
+  return result.songs.map((track) => ({ track, weight: source.weight }))
 }
 
 /**
@@ -1827,21 +1958,22 @@ async function buildCategoryTracks(def: BrowseCategoryDefinition): Promise<Categ
   }
 
   let tracks = finalizeCategoryTracks([...collected.values()], def)
-  if (!tracks.length) tracks = FALLBACK_TRACKS
+  if (!tracks.length) tracks = dedupeCategoryTracks(FALLBACK_TRACKS)
 
   const expiresAt = Date.now() + CATEGORY_TTL
   const value: CategorySnapshot = { id: def.id, title: def.title, color: def.color, tracks, expiresAt }
-  categoryCache.set(def.id, { expiresAt, value })
+  categoryCache.set(categorySnapshotCacheKey(def), { expiresAt, value })
   return value
 }
 
 function categoryTracks(def: BrowseCategoryDefinition): Promise<CategorySnapshot> {
-  const cached = categoryCache.get(def.id)
+  const key = categorySnapshotCacheKey(def)
+  const cached = categoryCache.get(key)
   if (cached && cached.expiresAt > Date.now()) return Promise.resolve(cached.value)
-  const pending = categoryPending.get(def.id)
+  const pending = categoryPending.get(key)
   if (pending) return pending
-  const task = buildCategoryTracks(def).finally(() => categoryPending.delete(def.id))
-  categoryPending.set(def.id, task)
+  const task = buildCategoryTracks(def).finally(() => categoryPending.delete(key))
+  categoryPending.set(key, task)
   return task
 }
 

@@ -4930,3 +4930,95 @@ Batch C memperbaiki tiga keluhan UI yang saling terpisah tanpa menyentuh jalur a
 - Kategori menampilkan lebih dari 30 lagu melalui halaman stabil, tidak ada duplikat saat **Muat Lebih Banyak**, dan **Putar Semua** memutar seluruh lagu yang sudah dimuat.
 - Sampul kategori berasal dari lagu/playlist nyata, beresolusi lebih tinggi, dan selalu punya fallback SVG per kategori saat gambar gagal.
 - Batch A/B (shuffle, crossfade, Automix, pre-resolve, visualizer, stream lokal zero-copy), Local Lossless, Offline Cache, Floating Lyrics, Discord RPC, Firebase Auth + Firestore Sync, `ProfileAccountModal`, `TrackOptionsMenu` Portal, dan Wrapped khusus developer tidak berubah.
+
+---
+
+## 50. Batch C Lanjutan - Top Result Tanpa Tumpang Tindih, Kategori Terisolasi, dan Dedupe Judul-Artis (5 Desember 2026)
+
+### 50.1 Tombol putar Top Result di kanan bawah
+
+- **Penyebab:** `PlayCircle` selalu membawa kelas `relative` untuk pendaran di dalamnya, sedangkan pemanggil menambahkan `absolute right-5 bottom-5`. Pada CSS hasil build, `.relative` ditulis setelah `.absolute`, sehingga `position: relative` menang. Tombol tidak pernah keluar dari alur dan tetap berada di dalam pembungkus `inline-flex` milik `Tooltip`, lalu `right-5`/`bottom-5` menggesernya ke kiri dan menimpa teks `"Putar sekarang"`.
+- **Perbaikan:** kartu `SearchPage` kini memakai kolom fleksibel; blok teks kiri memakai `min-w-0 flex-1`, tombol berada di kanan bawah sebagai saudara flex dengan `shrink-0` dan tanpa `absolute`/`pr-20`. Karena keduanya flex item bersaudara, tumpang tindih tidak mungkin terjadi.
+- **Gerak:** skala elastis dan pendaran hijau tetap berasal dari `primaryControl` yang hanya menganimasikan `transform`/`opacity`; tidak ada `translate` yang menggeser tata letak.
+
+### 50.2 Kategori yang selalu menampilkan tiga lagu Hindia
+
+Ada dua penyebab yang bertumpuk:
+
+1. **Durasi tidak terbaca.** Pencarian YouTube Music dengan locale `id` tidak mengisi `item.duration`; durasi hanya ada di teks kolom seperti `"Bilal Indrajaya • Sah! • 4.11"`. Mapper mengisi `duration: 0`, lalu filter lama membuang semua lagu karena `duration < 90`. Hasil kosong itu jatuh ke `FALLBACK_TRACKS` yang berisi tiga versi `everything u are`.
+2. **Semafor upstream bersarang.** `searchCategorySource()` membungkus `search()` dengan `withUpstreamLimit`, padahal `search()` sudah memakainya. Gelombang empat kueri saling menunggu slot yang sama sampai timeout 3,5 detik habis, sehingga semua sumber kategori gagal dan fallback selalu dipakai.
+
+**Perbaikan backend:**
+
+- `durationFromSearchItem()` membaca `duration.seconds`, `duration.text`, serta kolom tetap/fleks format `3:57` dan lokal `4.11`.
+- Lagu dengan durasi `0` dianggap metadata belum diketahui dan tetap diterima; batas genre hanya berlaku bila durasi positif.
+- Nama artis cadangan diambil dari kolom `"Artis • Lagu • 4.11"` bila `artists` kosong, sehingga lagu tidak lagi dibuang sebagai `soniv`.
+- Semafor bersarang dihapus; `search()` tetap menjadi satu-satunya pembatas upstream.
+- `categorySnapshotCacheKey(def)` dipakai eksplisit oleh cache, pending map, dan pemilihan sampul, sehingga tidak ada kemungkinan snapshot tercampur.
+- `FALLBACK_TRACKS` kini melewati dedupe sebelum dipakai sebagai jaring darurat.
+
+### 50.3 Dedupe judul-artis dan batas dua lagu per artis
+
+- Judul dinormalisasi: awalan artis (`"Hindia - "` / `"Hindia – "`) dibuang, tag versi dalam kurung dan akhiran seperti `Official Audio`, `Lyric Video`, `[HD]`, `(Live)`, `Remaster` dihapus, lalu dihuruf-kecilkan tanpa diakritik dan tanda baca.
+- Lagu dibuang bila `videoId` sama **atau** pasangan `artis + judul` ternormalisasi sama. Tiga fixture `everything u are` (237 dtk, 233 dtk, dan versi berawalan `Hindia –`, 247 dtk) menyusut menjadi tepat satu.
+- Maksimal dua lagu per artis utama per snapshot kategori; nama fitur tidak ikut membatasi kuota artis.
+
+### 50.4 Pengujian deterministik baru
+
+`api/_lib/categoryPagination.test.ts` bertambah 7 test tanpa jaringan:
+
+- tiga versi `everything u are` menjadi satu;
+- `videoId` sama dengan judul berbeda tetap dibuang;
+- lima lagu satu artis dibatasi dua;
+- lagu berdurasi `0` tetap diterima;
+- seluruh 36 kategori menghasilkan key cache unik dan dua kategori menghasilkan daftar berbeda;
+- pembacaan durasi dari kolom lokal `"Artis • Lagu • 4.11"` menghasilkan 251 detik;
+- pembacaan durasi `"3:57"` dan `seconds: 246`.
+
+### 50.5 Uji backend nyata
+
+Backend hasil `npm run backend:build` dijalankan di `127.0.0.1:3001`, lalu tiga kategori dipanggil berurutan:
+
+| Kategori | Total snapshot | Halaman 1 | `hasMore` | Duplikat pasangan | Artis terbanyak | `everything u are` |
+| --- | --- | --- | --- | --- | --- | --- |
+| `charts` | 48 | 24 | ya | 0 | 2 | 0 |
+| `akustik` | 48 | 24 | ya | 0 | 2 | 0 |
+| `phonk-gaming` | 47 | 24 | ya | 0 | 2 | 0 |
+
+- Irisan `videoId` antara `charts`/`akustik` dan `akustik`/`phonk-gaming`: 0.
+- Halaman 2 `charts`: 24 lagu, tidak ada irisan dengan halaman 1, `hasMore` menjadi tidak setelah snapshot habis.
+- Waktu bangun per kategori 1,7-1,9 detik setelah perbaikan semafor.
+- Server uji dihentikan dan port `3001` bersih sebelum `tauri:build`.
+
+### 50.6 Verifikasi akhir
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run typecheck` | 0 error |
+| `npm test` | 19 file, 121 test lulus |
+| `npm run build` | lulus, 2.827 modul, 0 error/0 peringatan |
+| `npm run backend:build` | lulus |
+| Properti `border` di `src/` | 0 kecocokan |
+| Mojibake/control char di `src/` dan `reports/` | 0 kecocokan |
+| Istilah terlarang pada kode aplikasi | 0 temuan baru |
+| Diff `src/config/release.ts` dan `src/hooks/useRelease.ts` | kosong |
+| `.env.local` | utuh, ter-ignore, tidak ter-stage |
+| Proses proyek sebelum `tauri:build` | dihentikan; port 3001 bersih |
+
+### 50.7 Artefak rilis
+
+`npm run tauri:build` lulus dan `copy-release.mjs` menyalin artefak tanpa `EBUSY`. `build-info.json` mencatat `version 1.0.0`, `buildId 2876aa7`, `generatedAt 2026-12-05T11:05:16.473Z`.
+
+| Berkas | Ukuran | SHA-256 |
+| --- | --- | --- |
+| `release/soniv.exe` | 12.771.328 byte | `E96CDFB6FF193B8F3D045FFF6B47180AC8A6FBC5AEB34B7FAABC60A73DC28C90` |
+| `release/soniv-setup.exe` | 33.476.204 byte | `F291AAC4E5CFA43F3596B1473365723E844D904397572F8B01CFA62400012003` |
+| `release/node.exe` | 100.097.864 byte | `14319838B3F355E0398C13569A90270BCE4FC68F25189F58C59B03DADAE0E6D5` |
+| `release/resources/backend/standalone.mjs` | 2.035.444 byte | `55A978365781049D8CFA031DA6E8F0E0AE83416A7C780C9AE5F29439B53D6E8B` |
+
+### 50.8 Dampak & jaminan non-regresi
+
+- Tombol putar Top Result selalu berada di kanan bawah kartu, tidak menimpa judul, artis, maupun teks `"Putar sekarang"`, dan tetap beranimasi saat hover/fokus.
+- Setiap genre memakai kueri, cache, dan snapshot sendiri; tidak ada lagi kategori yang menampilkan tiga lagu Hindia yang sama.
+- **Muat Lebih Banyak** memakai snapshot yang sama dengan cursor stabil; halaman berikutnya tidak mengulang lagu dan tidak menambah duplikat.
+- Batch A/B (shuffle, crossfade, Automix, pre-resolve, visualizer, stream lokal zero-copy), Local Lossless, Offline Cache, Floating Lyrics, Discord RPC, Firebase Auth + Firestore Sync, `ProfileAccountModal`, `TrackOptionsMenu` Portal, `SortPopover` tanpa panah, dan Wrapped khusus developer tidak berubah.
