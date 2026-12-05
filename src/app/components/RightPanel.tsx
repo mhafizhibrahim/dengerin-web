@@ -154,7 +154,7 @@ function ConnectView() {
 
   return (
     <div className="min-w-0 max-w-full overflow-x-hidden px-4 pb-10">
-      <section className="mt-2 box-border w-full max-w-full overflow-hidden rounded-2xl bg-panel p-4 shadow-[0_12px_34px_rgba(0,0,0,0.28)] @[320px]:p-5">
+      <section className="mt-2 w-full max-w-full overflow-hidden rounded-2xl bg-panel p-4 shadow-[0_12px_34px_rgba(0,0,0,0.28)] @[320px]:p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
             <p className="soniv-text-eyebrow text-muted">Perangkat aktif</p>
@@ -182,7 +182,7 @@ function ConnectView() {
         )}
       </section>
 
-      <section className="mt-4 box-border w-full max-w-full min-w-0">
+      <section className="mt-4 w-full max-w-full min-w-0">
         <p className="soniv-text-eyebrow text-muted">Output suara</p>
         <div className="mt-2 grid gap-2">
           <button
@@ -216,7 +216,7 @@ function ConnectView() {
         </div>
       </section>
 
-      <section className="mt-4 box-border w-full max-w-full overflow-hidden rounded-2xl bg-panel p-4 @[320px]:p-5">
+      <section className="mt-4 w-full max-w-full overflow-hidden rounded-2xl bg-panel p-4 @[320px]:p-5">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 flex-1">
             <p className="soniv-text-eyebrow text-muted">Pilih speaker</p>
@@ -270,7 +270,7 @@ function ConnectView() {
         {error && <p className="mt-3 text-[11px] leading-relaxed text-secondary">{error}</p>}
       </section>
 
-      <section className="mt-4 box-border w-full max-w-full overflow-hidden rounded-2xl bg-panel p-4 @[320px]:p-5">
+      <section className="mt-4 w-full max-w-full overflow-hidden rounded-2xl bg-panel p-4 @[320px]:p-5">
         <p className="soniv-text-eyebrow text-muted">Sambung ponsel</p>
         <h4 className="mt-1 text-sm font-bold text-ink">Jadikan ponsel sebagai speaker</h4>
         <div className="mt-4 flex min-w-0 flex-col items-stretch gap-4 @[320px]:flex-row @[320px]:items-start">
@@ -321,7 +321,7 @@ function ConnectView() {
         </div>
       </section>
 
-      <section className="mt-4 box-border w-full max-w-full overflow-hidden rounded-2xl bg-panel p-4 @[320px]:p-5">
+      <section className="mt-4 w-full max-w-full overflow-hidden rounded-2xl bg-panel p-4 @[320px]:p-5">
         <p className="soniv-text-eyebrow text-muted">Cara pakai</p>
         <ol className="mt-3 space-y-3">
           {[
@@ -438,7 +438,7 @@ function ArtistCard({ track }: { track: Track }) {
   const image = artist?.thumbnail || track.thumbnail
 
   return (
-    <section className="box-border w-full max-w-full min-w-0 shrink-0 overflow-hidden rounded-2xl bg-panel shadow-[0_14px_36px_rgba(0,0,0,0.3)]">
+    <section className="w-full max-w-full min-w-0 shrink-0 overflow-hidden rounded-2xl bg-panel shadow-[0_14px_36px_rgba(0,0,0,0.3)]">
       <div className="relative h-44 overflow-hidden bg-elevated">
         <img
           src={safeArtworkUrl(artist?.banner || image)}
@@ -481,7 +481,7 @@ function LyricsCard({ track }: { track: Track }) {
   if (!track) return null
 
   return (
-    <section className="relative box-border flex h-[320px] max-h-[44vh] w-full max-w-full min-w-0 shrink-0 flex-col overflow-hidden rounded-2xl bg-panel shadow-[0_14px_36px_rgba(0,0,0,0.3)]">
+    <section className="relative flex h-[320px] max-h-[44vh] w-full max-w-full min-w-0 shrink-0 flex-col overflow-hidden rounded-2xl bg-panel shadow-[0_14px_36px_rgba(0,0,0,0.3)]">
       <div className="flex min-w-0 shrink-0 flex-col gap-2 px-4 pb-2 pt-4">
         <div className="flex min-w-0 items-center justify-between gap-2">
           <div className="min-w-0 flex-1">
@@ -563,7 +563,7 @@ function CreditsCard({ track }: { track: Track }) {
   const active = following.includes(id)
 
   return (
-    <section className="box-border w-full max-w-full min-w-0 shrink-0 overflow-hidden rounded-2xl bg-panel p-4 shadow-[0_14px_36px_rgba(0,0,0,0.3)] @[320px]:p-5">
+    <section className="w-full max-w-full min-w-0 shrink-0 overflow-hidden rounded-2xl bg-panel p-4 shadow-[0_14px_36px_rgba(0,0,0,0.3)] @[320px]:p-5">
       <div className="flex items-center justify-between gap-2">
         <h4 className="min-w-0 truncate text-sm font-bold text-ink">Credits</h4>
         <button
@@ -618,7 +618,7 @@ function NextQueueCard() {
   const next = queue[index + 1] ?? null
 
   return (
-    <section className="box-border w-full max-w-full min-w-0 shrink-0 overflow-hidden rounded-2xl bg-panel p-4 shadow-[0_14px_36px_rgba(0,0,0,0.3)] @[320px]:p-5">
+    <section className="w-full max-w-full min-w-0 shrink-0 overflow-hidden rounded-2xl bg-panel p-4 shadow-[0_14px_36px_rgba(0,0,0,0.3)] @[320px]:p-5">
       <div className="flex items-center justify-between gap-2">
         <h4 className="min-w-0 truncate text-sm font-bold text-ink">Next in queue</h4>
         <button
@@ -666,7 +666,7 @@ function NowPlayingView({ track }: { track: Track | null }) {
 
   return (
     <div className="soniv-scroll flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden px-4 pb-6 pt-2">
-      <section className="box-border w-full max-w-full shrink-0 overflow-hidden rounded-2xl bg-panel p-4 shadow-[0_14px_36px_rgba(0,0,0,0.3)]">
+      <section className="w-full max-w-full shrink-0 overflow-hidden rounded-2xl bg-panel p-4 shadow-[0_14px_36px_rgba(0,0,0,0.3)]">
         <div className="flex min-w-0 flex-col items-center">
           <div className="relative mx-auto w-full max-w-[280px] min-w-0">
             <div
@@ -823,7 +823,7 @@ function QueueView() {
                 commitDrop(dropHint ?? { position, after: false })
               }}
               onDragEnd={() => { setDragged(null); setDropHint(null) }}
-              className={`absolute left-0 right-0 box-border flex w-full min-w-0 cursor-grab items-center gap-2 rounded-lg p-2 transition-[background-color,opacity] duration-200 hover:bg-white/[0.07] active:cursor-grabbing ${
+              className={`absolute left-0 right-0 flex w-full min-w-0 cursor-grab items-center gap-2 rounded-lg p-2 transition-[background-color,opacity] duration-200 hover:bg-white/[0.07] active:cursor-grabbing ${
                 dragged === position ? 'opacity-50' : ''
               }`}
               style={{ height: QUEUE_ROW_HEIGHT, transform: `translateY(${(range.start + offset) * QUEUE_ROW_HEIGHT}px)` }}

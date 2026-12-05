@@ -1,5 +1,5 @@
 ﻿import { useEffect, useRef, useState } from 'react'
-import { clearConnectCommand, fetchConnectSession, isDesktopApp, isOffline, isOfflineLikeError, updateConnectSession } from '../lib/api'
+import { clearConnectCommand, fetchConnectSession, isDesktopApp, isOffline, isOfflineLikeError, updateConnectSession, warmStreamMetadata } from '../lib/api'
 import { discordArtworkFor } from '../lib/artwork'
 import { clearDiscordPresence, updateDiscordPresence } from '../lib/discord'
 import { trackNeedsResolve } from '../lib/spotify'
@@ -70,6 +70,7 @@ function deviceName(): string {
 
 export default function AudioBridge() {
   const trackId = usePlayerStore((state) => state.queue[state.index]?.id)
+  const trackVideoId = usePlayerStore((state) => state.queue[state.index]?.videoId ?? '')
   const quality = usePlayerStore((state) => state.quality)
   const discordRpcEnabled = usePlayerStore((state) => state.discordRpcEnabled)
   const isPlaying = usePlayerStore((state) => state.isPlaying)
@@ -109,7 +110,9 @@ export default function AudioBridge() {
     let cancelled = false
     const state = usePlayerStore.getState()
     const track = state.queue[state.index] ?? null
-    listenRef.current = { sessionId: `${track?.id ?? 'none'}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`, trackId: track?.id ?? '', listenedSec: 0, lastAt: 0, recorded: false, startedAt: new Date().toISOString() }
+    if (listenRef.current.trackId !== (track?.id ?? '')) {
+      listenRef.current = { sessionId: `${track?.id ?? 'none'}:${Date.now()}:${Math.random().toString(36).slice(2, 8)}`, trackId: track?.id ?? '', listenedSec: 0, lastAt: 0, recorded: false, startedAt: new Date().toISOString() }
+    }
     if (!track) {
       audioEngine.loadCurrent()
       return () => { cancelled = true }
@@ -118,6 +121,11 @@ export default function AudioBridge() {
     if (isOffline() && !track.localId && !track.offlineReady) {
       audioEngine.holdForOffline()
       return () => { cancelled = true }
+    }
+    const warm = (candidate: typeof track) => {
+      const id = candidate.localId ? '' : (candidate.videoId || candidate.id)
+      if (!id || candidate.localId || candidate.offlineReady) return
+      void warmStreamMetadata(id, quality, { title: candidate.title, artist: candidate.artist, duration: candidate.duration })
     }
     void tryResolve(track).then((outcome) => {
       if (cancelled) return
@@ -129,7 +137,12 @@ export default function AudioBridge() {
         audioEngine.notifyUnplayable(track.id)
         return
       }
+      // Deterministik: begitu sumber siap (termasuk cache hit), pasang & mainkan.
+      const latest = usePlayerStore.getState()
+      const active = latest.queue[latest.index] ?? null
+      if (!active || active.id !== track.id) return
       audioEngine.loadCurrent()
+      warm(outcome.track)
     }).catch((error) => {
       if (cancelled) return
       if (isOfflineLikeError(error)) {
@@ -139,7 +152,7 @@ export default function AudioBridge() {
       audioEngine.notifyUnplayable(track.id)
     })
     return () => { cancelled = true }
-  }, [trackId, quality, networkToken])
+  }, [trackId, trackVideoId, quality, networkToken])
 
   useEffect(() => {
     audioEngine.setPlaying(isPlaying)

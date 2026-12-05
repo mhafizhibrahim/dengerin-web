@@ -64,6 +64,44 @@ export function streamPath(
   return `${base}/api/stream?${params.toString()}`
 }
 
+const warmInFlight = new Map<string, Promise<void>>()
+const warmDoneAt = new Map<string, number>()
+const WARM_COOLDOWN_MS = 90_000
+
+/** Hangatkan metadata stream (bukan byte audio) agar TTFA rendah. Dedupe in-flight + cooldown. */
+export async function warmStreamMetadata(
+  id: string,
+  quality: AudioQuality,
+  hint?: { title?: string; artist?: string; duration?: number },
+): Promise<void> {
+  if (!id || isOffline()) return
+  const key = `${id}:${quality}`
+  const now = Date.now()
+  const doneAt = warmDoneAt.get(key) ?? 0
+  if (now - doneAt < WARM_COOLDOWN_MS) return
+  const pending = warmInFlight.get(key)
+  if (pending) return pending
+  const task = (async () => {
+    try {
+      const params = new URLSearchParams({ id, quality, warm: '1' })
+      if (hint?.title) params.set('title', hint.title)
+      if (hint?.artist) params.set('artist', hint.artist)
+      if (hint?.duration && hint.duration > 0) params.set('duration', String(Math.round(hint.duration)))
+      await fetch(apiPath(`/api/stream?${params.toString()}`), {
+        headers: lanHeaders(),
+        signal: AbortSignal.timeout(12_000),
+      })
+      warmDoneAt.set(key, Date.now())
+    } catch {
+      // Warmup adalah best-effort; jangan ganggu pemutaran.
+    } finally {
+      warmInFlight.delete(key)
+    }
+  })()
+  warmInFlight.set(key, task)
+  return task
+}
+
 /** Audio perpustakaan lokal, selalu dari backend loopback. */
 export function localStreamPath(localId: string): string {
   const base = isDesktopApp ? 'http://127.0.0.1:3001' : ''

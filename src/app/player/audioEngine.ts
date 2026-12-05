@@ -3,7 +3,7 @@ import {
   EQ_PRESETS,
   type AudioQuality,
 } from '../../../shared/types'
-import { isDesktopApp, isOffline, localStreamPath, offlineStreamPath, streamPath } from '../lib/api'
+import { isDesktopApp, isOffline, localStreamPath, offlineStreamPath, streamPath, warmStreamMetadata } from '../lib/api'
 import { openQuickSearch, openShortcutGuide } from '../lib/modalEvents'
 import { isPlayableId, trackNeedsResolve } from '../lib/spotify'
 import { selectCurrentTrack, usePlayerStore } from '../store/playerStore'
@@ -126,9 +126,7 @@ export class AudioEngine {
 
   private finishLoading(): void {
     this.clearLoadGuard()
-    const state = usePlayerStore.getState()
-    state.setLoading(false)
-    state.setLoadingStalled(false)
+    usePlayerStore.getState().setLoading(false)
   }
 
   private ctx: AudioContext | null = null
@@ -160,8 +158,8 @@ export class AudioEngine {
       this.recoveryTimer = null
     }
     const state = usePlayerStore.getState()
-    state.setLoadingStalled(false)
-    if (state.isPlaying || state.resumePending || state.isLoading) state.setLoading(true)
+    if (state.isPlaying || state.resumePending || state.isLoading) state.setLoadingPhase('loading')
+    else state.setLoading(false)
     syncMediaState(this.audio)
   }
 
@@ -194,7 +192,7 @@ export class AudioEngine {
       this.releaseOfflineHold()
       const state = usePlayerStore.getState()
       if (state.isPlaying || state.resumePending) {
-        state.setLoading(true)
+        state.setLoadingPhase('loading')
         this.armLoadGuard()
       }
     }
@@ -218,8 +216,7 @@ export class AudioEngine {
     const state = usePlayerStore.getState()
     if (this.isHoldingOffline() && (state.isPlaying || state.resumePending)) {
       this.clearLoadGuard()
-      state.setLoadingStalled(false)
-      state.setLoading(true)
+      state.setLoadingPhase('loading')
       syncMediaMetadata(selectCurrentTrack(state))
       return
     }
@@ -297,9 +294,9 @@ export class AudioEngine {
     this.failCurrentTrack(trackId)
   }
 
-  /** Jalur resolve eksternal (AudioBridge): tampilkan loading sekaligus pasang timer lambat. */
+  /** Jalur resolve eksternal (AudioBridge): tampilkan status resolving tanpa memblokir UI. */
   markLoadingPending(): void {
-    usePlayerStore.getState().setLoading(true)
+    usePlayerStore.getState().setLoadingPhase('resolving')
     this.armLoadGuard()
   }
 
@@ -314,6 +311,9 @@ export class AudioEngine {
       window.clearTimeout(this.recoveryTimer)
       this.recoveryTimer = null
     }
+    // Batalkan token lama agar safePlay() pending tidak balapan dengan retry.
+    this.token += 1
+    this.playPending = null
     this.load(track, state.quality, state.isPlaying, true)
     syncMediaMetadata(track)
   }
@@ -434,13 +434,13 @@ export class AudioEngine {
     const onWaiting = () => {
       // Buffer sementara bukan kegagalan; elemen native yang memulihkan sendiri.
       if (element !== this.audio) return
-      usePlayerStore.getState().setLoading(true)
+      usePlayerStore.getState().setLoadingPhase('loading')
       this.armLoadGuard()
       this.logTransition('waiting')
     }
     const onStalled = () => {
       if (element !== this.audio) return
-      usePlayerStore.getState().setLoading(true)
+      usePlayerStore.getState().setLoadingPhase('loading')
       this.armLoadGuard()
       this.logTransition('stalled', 'element')
     }
@@ -847,22 +847,30 @@ export class AudioEngine {
     this.lastStoredTimeAt = 0
     resetPlaybackProgress()
     this.clearLoadGuard()
-    usePlayerStore.getState().setLoadingStalled(false)
     this.logTransition('load', retry ? 'retry' : '')
     if (!track || !id) {
-      // Lagu impor masih menunggu resolusi: indikator loading tetap menyala.
+      // Lagu impor masih menunggu resolusi: indikator tetap menyala sebagai resolving.
       const pending = Boolean(track && (autoplay || this.resumeAt > 0))
-      usePlayerStore.getState().setLoading(pending)
-      if (pending) this.armLoadGuard()
+      if (pending) {
+        usePlayerStore.getState().setLoadingPhase('resolving')
+        this.armLoadGuard()
+      } else {
+        usePlayerStore.getState().setLoading(false)
+      }
       return
     }
     this.pendingLoadKey = loadKey
     audio.src = this.sourceFor(track, quality, retry)
     audio.load()
     const pending = Boolean(autoplay || this.resumeAt > 0)
-    usePlayerStore.getState().setLoading(pending)
-    if (pending) this.armLoadGuard()
-    if (autoplay) void this.safePlay()
+    if (pending) {
+      usePlayerStore.getState().setLoadingPhase('loading')
+      this.armLoadGuard()
+      if (autoplay) void this.safePlay()
+    } else {
+      // Pra-muat next-track: jangan nyalakan loading global.
+      usePlayerStore.getState().setLoading(false)
+    }
   }
 
   /**
@@ -889,7 +897,7 @@ export class AudioEngine {
     if (!audio || !audio.src) return
     const attempt = this.token
     const play = (async () => {
-      usePlayerStore.getState().setLoading(true)
+      usePlayerStore.getState().setLoadingPhase('loading')
       this.armLoadGuard()
       try {
         await audio.play()
@@ -899,7 +907,7 @@ export class AudioEngine {
         if (attempt !== this.token) return
         // play() dibatalkan buffer atau perpindahan sumber. Pertahankan niat
         // bermain dan biarkan spinner sampai peristiwa playing benar-benar terjadi.
-        usePlayerStore.getState().setLoading(true)
+        usePlayerStore.getState().setLoadingPhase('loading')
         this.armLoadGuard()
       }
     })()
@@ -1128,9 +1136,32 @@ export class AudioEngine {
     if (!state.preResolve) return
     if (this.isHoldingOffline()) return
     const next = state.queue[state.index + 1]
-    if (!next || !trackNeedsResolve(next) || next.localId || this.resolvingNext.has(next.id)) return
-    this.resolvingNext.add(next.id)
-    void ensureResolved(next).finally(() => this.resolvingNext.delete(next.id))
+    if (!next || next.localId || this.resolvingNext.has(next.id)) return
+    const id = this.mediaId(next)
+    const key = next.id
+    // Sudah playable: hangatkan metadata stream agar TTFA next-track rendah.
+    if (!trackNeedsResolve(next) && isPlayableId(id) && !next.offlineReady) {
+      this.resolvingNext.add(key)
+      void warmStreamMetadata(id, state.quality, {
+        title: next.title,
+        artist: next.artist,
+        duration: next.duration,
+      }).finally(() => this.resolvingNext.delete(key))
+      return
+    }
+    if (!trackNeedsResolve(next)) return
+    this.resolvingNext.add(key)
+    void ensureResolved(next).then((resolved) => {
+      const latest = usePlayerStore.getState()
+      const resolvedId = this.mediaId(resolved)
+      if (isPlayableId(resolvedId) && !resolved.localId && !resolved.offlineReady) {
+        void warmStreamMetadata(resolvedId, latest.quality, {
+          title: resolved.title,
+          artist: resolved.artist,
+          duration: resolved.duration,
+        })
+      }
+    }).finally(() => this.resolvingNext.delete(key))
   }
 
   private installKeyboard(): Cleanup {

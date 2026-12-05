@@ -214,6 +214,7 @@ export default function PlayerBar() {
   const track = usePlayerStore(selectCurrentTrack)
   const isPlaying = usePlayerStore((state) => state.isPlaying)
   const isLoading = usePlayerStore((state) => state.isLoading)
+  const loadingPhase = usePlayerStore((state) => state.loadingPhase)
   const loadingStalled = usePlayerStore((state) => state.loadingStalled)
   const duration = usePlayerStore((state) => state.duration)
   const volume = usePlayerStore((state) => state.volume)
@@ -304,6 +305,14 @@ export default function PlayerBar() {
     <>
       {pipOpen && <PiPWindow onClose={() => setPipOpen(false)} />}
       <footer className="relative z-30 flex h-[84px] shrink-0 items-center justify-between gap-6 bg-canvas px-4">
+        {isLoading && !loadingStalled && (
+          <div
+            role="status"
+            className="absolute -top-10 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full bg-elevated px-3 py-1.5 text-[11px] font-semibold text-secondary shadow-[0_8px_24px_rgba(0,0,0,0.45)]"
+          >
+            <span>{loadingPhase === 'resolving' ? 'Menyiapkan sumber...' : 'Memuat audio...'}</span>
+          </div>
+        )}
         {isLoading && loadingStalled && (
           <div
             role="status"

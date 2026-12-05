@@ -91,6 +91,7 @@ function resetStore(
     index: 0,
     isPlaying: false,
     isLoading: false,
+    loadingPhase: 'idle',
     loadingStalled: false,
     currentTime: 0,
     resumePending: false,
@@ -135,11 +136,13 @@ describe('AudioEngine state transitions', () => {
     engine.attach()
 
     expect(usePlayerStore.getState().isLoading).toBe(true)
+    expect(usePlayerStore.getState().loadingPhase).toBe('loading')
     expect(activeAudio().src).toContain('/api/stream')
 
     activeAudio().dispatch('playing')
 
     expect(usePlayerStore.getState().isLoading).toBe(false)
+    expect(usePlayerStore.getState().loadingPhase).toBe('idle')
     expect(usePlayerStore.getState().loadingStalled).toBe(false)
   })
 
@@ -208,5 +211,44 @@ describe('AudioEngine state transitions', () => {
 
     expect(vi.getTimerCount()).toBe(0)
     expect(usePlayerStore.getState().isLoading).toBe(true)
+  })
+
+
+  it('pause tidak menghapus src sehingga play bisa lanjut cepat', () => {
+    resetStore([track()], { isPlaying: true })
+    const engine = new AudioEngine()
+    engine.attach()
+    const audio = activeAudio()
+    audio.dispatch('playing')
+    expect(audio.src).toContain('/api/stream')
+    const srcBefore = audio.src
+
+    engine.setPlaying(false)
+    expect(audio.src).toBe(srcBefore)
+    expect(usePlayerStore.getState().isLoading).toBe(false)
+
+    engine.setPlaying(true)
+    expect(audio.src).toBe(srcBefore)
+  })
+
+  it('track dengan id playable langsung dimuat tanpa menunggu resolve', () => {
+    resetStore([track({ id: 'dQw4w9WgXcQ', videoId: undefined })], { isPlaying: true })
+    const engine = new AudioEngine()
+    engine.attach()
+    expect(activeAudio().src).toContain('/api/stream?id=dQw4w9WgXcQ')
+  })
+
+  it('tidak reload saat source identik (matchesCurrent guard)', () => {
+    resetStore([track()], { isPlaying: true })
+    const engine = new AudioEngine()
+    engine.attach()
+    const audio = activeAudio()
+    audio.dispatch('playing')
+    const srcBefore = audio.src
+    const loadSpy = vi.spyOn(audio, 'load')
+
+    engine.loadCurrent()
+    expect(audio.src).toBe(srcBefore)
+    expect(loadSpy).not.toHaveBeenCalled()
   })
 })

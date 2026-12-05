@@ -194,34 +194,40 @@ const AUDIO_RELAY_HOSTS = (process.env.SONIV_AUDIO_RELAY?.split(',') ?? ['yt.cho
   .map((host) => host.trim().replace(/^https?:\/\//, '').replace(/\/.*$/, ''))
   .filter(Boolean)
 const AUDIO_RELAY_HEADERS: Record<string, string> = { 'User-Agent': 'Mozilla/5.0' }
-const AUDIO_PROBE_TIMEOUT = 15_000
+const AUDIO_RELAY_TIMEOUT = 8_000
 
-async function probeStreamUrl(url: string, total: number, headers?: Record<string, string>): Promise<boolean> {
-  if (!Number.isFinite(total) || total <= 0) return true
-  try {
-    const response = await fetch(url, {
-      headers: { ...(headers ?? {}), Range: `bytes=${total - 1}-${total - 1}` },
-      signal: AbortSignal.timeout(AUDIO_PROBE_TIMEOUT),
+const VISIONOS_CONFIG: InnertubeConfig = {
+  client_type: ClientType.VISIONOS,
+  generate_session_locally: true,
+  retrieve_player: true,
+  fail_fast: false,
+  enable_session_cache: false,
+  lang: 'id',
+  location: 'ID',
+}
+
+let visionosClientPromise: Promise<Innertube> | null = null
+
+/** Singleton VisionOS dengan in-flight promise agar request paralel tidak init ganda. */
+export async function getVisionosClient(factory: (config: InnertubeConfig) => Promise<Innertube> = (config) => Innertube.create(config)): Promise<Innertube> {
+  if (!visionosClientPromise) {
+    visionosClientPromise = factory(VISIONOS_CONFIG).catch((error) => {
+      visionosClientPromise = null
+      throw error
     })
-    await response.body?.cancel()
-    return response.status === 200 || response.status === 206
-  } catch {
-    return false
   }
+  return visionosClientPromise
+}
+
+/** @internal pengujian: reset singleton VisionOS. */
+export function _resetVisionosClientForTests(): void {
+  visionosClientPromise = null
 }
 
 /** VISIONOS menghasilkan URL googlevideo tanpa batas ~60 detik untuk sebagian video. */
 async function resolveVisionStream(id: string, quality: AudioQuality): Promise<ResolvedStream | null> {
   try {
-    const client = await Innertube.create({
-      client_type: ClientType.VISIONOS,
-      generate_session_locally: true,
-      retrieve_player: true,
-      fail_fast: false,
-      enable_session_cache: false,
-      lang: 'id',
-      location: 'ID',
-    })
+    const client = await getVisionosClient()
     const format = await client.getStreamingData(id, {
       type: 'audio',
       itag: quality === 'saver' ? 139 : 140,
@@ -231,7 +237,6 @@ async function resolveVisionStream(id: string, quality: AudioQuality): Promise<R
     const bitrate = Number(format.bitrate || 0)
     const estimatedBytes = Number(format.content_length || 0)
       || Math.round((bitrate / 8) * (Number(format.approx_duration_ms || 0) / 1000))
-    if (!(await probeStreamUrl(url, estimatedBytes))) return null
     const mimeType = String(format.mime_type || 'audio/mp4').split(';')[0]
     return {
       url,
@@ -255,7 +260,7 @@ async function resolveRelayStream(id: string, quality: AudioQuality): Promise<Re
     try {
       const response = await fetch(`https://${host}/api/v1/videos/${id}?local=true`, {
         headers: AUDIO_RELAY_HEADERS,
-        signal: AbortSignal.timeout(AUDIO_PROBE_TIMEOUT),
+        signal: AbortSignal.timeout(AUDIO_RELAY_TIMEOUT),
       })
       if (!response.ok) continue
       const payload = await response.json() as LooseItem
@@ -268,7 +273,6 @@ async function resolveRelayStream(id: string, quality: AudioQuality): Promise<Re
       const url = asText(format.url)
       if (!url || new URL(url).host !== host) continue
       const total = Number(format.clen ?? format.contentLength ?? new URL(url).searchParams.get('clen') ?? 0)
-      if (!(await probeStreamUrl(url, total, AUDIO_RELAY_HEADERS))) continue
       const mimeType = String(format.type ?? format.mimeType ?? format.mime_type ?? 'audio/mp4').split(';')[0]
       return {
         url,
@@ -287,6 +291,13 @@ async function resolveRelayStream(id: string, quality: AudioQuality): Promise<Re
     }
   }
   return null
+}
+
+export function invalidateResolvedStream(id: string, quality: AudioQuality): void {
+  resolvedStreamCache.delete(`${id}:${quality}`)
+  for (const key of [`${id}:${quality}:AAC`, `${id}:${quality}:Opus`]) {
+    streamCache.delete(key)
+  }
 }
 
 interface CoverEntry {
@@ -1832,12 +1843,6 @@ async function resolveStream(id: string, quality: AudioQuality, force = false): 
       const durationMs = Number(format.approx_duration_ms || 0)
       const estimatedBytes = Number(format.content_length || 0)
         || Math.round((bitrate / 8) * (durationMs / 1000))
-      // Sesi anonim yang kena throttle tidak pernah melayani ekor file. Buang
-      // URL tersebut lebih awal supaya browser tidak menemui 502 di menit ke-1.
-      if (!(await probeStreamUrl(url, estimatedBytes))) {
-        lastError = new Error('URL googlevideo hanya melayani bagian awal audio')
-        continue
-      }
       const metadata: ResolvedStream = {
         url,
         quality,
@@ -1849,6 +1854,8 @@ async function resolveStream(id: string, quality: AudioQuality, force = false): 
         expiresAt: Date.now() + DIRECT_URL_TTL,
         source: 'googlevideo',
       }
+      // Cache dulu agar first-byte cepat; validasi throttle dilakukan reaktif
+      // saat streamLocal mendeteksi upstream gagal lalu invalidate + refresh.
       resolvedStreamCache.set(key, metadata)
       return metadata
     } catch (error) {
@@ -1880,10 +1887,6 @@ async function resolveStream(id: string, quality: AudioQuality, force = false): 
         const durationMs = Number(format.approx_duration_ms || 0)
         const estimatedBytes = Number(format.content_length || 0)
           || Math.round((bitrate / 8) * (durationMs / 1000))
-        if (!(await probeStreamUrl(url, estimatedBytes))) {
-          lastError = new Error('URL googlevideo hanya melayani bagian awal audio')
-          continue
-        }
         const metadata: ResolvedStream = {
           url,
           quality,
@@ -2206,7 +2209,7 @@ function normalizeExplicitRange(header: string | undefined, total: number): { he
   return { header: `bytes=${start}-${end}`, start, end }
 }
 
-function toStreamMetadata(
+export function toStreamMetadata(
   id: string,
   quality: AudioQuality,
   resolved: ResolvedStream,
@@ -2469,22 +2472,36 @@ async function streamLocal(req: IncomingMessage, res: ServerResponse, url: URL):
   try {
     upstream = await requestUpstream(metadata.url, normalized.header)
     if (!isUpstreamOk(upstream)) {
+      const status = upstream.status
       await upstream.body?.cancel()
-      // Total metadata bisa basi; Content-Range 416 membawa ukuran sebenarnya.
-      const reported = /^bytes\s+\*\/(\d+)$/i.exec((upstream.headers.get('content-range') ?? '').trim())?.[1]
-      const actual = Number(reported ?? 0)
-      if (Number.isFinite(actual) && actual > 0) {
-        metadata = { ...metadata, totalSize: actual }
-        streamCache.set(streamKey(id, quality, metadata.codec), metadata)
-      } else {
-        metadata = await getStreamMetadata(id, quality, true)
-      }
+      // URL bertanda tangan bisa basi/throttle: invalidate dan minta metadata segar sekali.
+      invalidateResolvedStream(id, quality)
+      metadata = await getStreamMetadata(id, quality, true)
       normalized = normalizeExplicitRange(req.headers.range, metadata.totalSize)
       upstream = await requestUpstream(metadata.url, normalized.header)
+      if (!isUpstreamOk(upstream)) {
+        const retryStatus = upstream.status
+        await upstream.body?.cancel()
+        // Coba sekali lagi dengan pemilihan ulang URL penuh.
+        invalidateResolvedStream(id, quality)
+        metadata = await getStreamMetadata(id, quality, true)
+        normalized = normalizeExplicitRange(req.headers.range, metadata.totalSize)
+        upstream = await requestUpstream(metadata.url, normalized.header)
+        if (!isUpstreamOk(upstream)) {
+          const finalStatus = upstream.status
+          await upstream.body?.cancel()
+          res.off('close', onEarlyClose)
+          console.error(`[soniv-api] streamLocal 502 id=${id} range=${normalized.header} status=${finalStatus} prev=${status}/${retryStatus}`)
+          sendJson(res, 502, { error: `Sumber audio merespons ${finalStatus}`, code: 'STREAM_UPSTREAM_STATUS' })
+          return
+        }
+      }
     }
   } catch (error) {
     res.off('close', onEarlyClose)
     if (!res.destroyed) {
+      // Kesalahan jaringan juga memicu refresh metadata pada percobaan berikutnya.
+      invalidateResolvedStream(id, quality)
       console.error(`[soniv-api] streamLocal 502 id=${id} range=${normalized.header} error=${error instanceof Error ? error.message : String(error)}`)
       sendApiError(res, 502, error, 'Sumber audio tidak dapat dijangkau', 'STREAM_UPSTREAM_FAILED')
     }
