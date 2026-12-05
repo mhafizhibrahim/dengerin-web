@@ -47,15 +47,17 @@ export default function Hero() {
               Unduh APK Android
             </ExternalLink>
             <Link
-              to="/app"
+              to="/connect"
               className="inline-flex items-center justify-center rounded-full bg-elevated px-6 py-3.5 text-sm font-bold text-ink transition-[transform,opacity] duration-200 ease-soft hover:bg-hover active:scale-[0.98]"
             >
-              Buka Web Player
+              Sambungkan Ponsel
             </Link>
             <QrDownload url={apkHref} />
           </div>
 
-          <p className="mt-3 text-xs text-muted">Web Player untuk desktop 1024px ke atas.</p>
+          <p className="mt-3 text-xs text-muted">
+            soniv Connect: kendalikan desktop dari ponsel lewat kode 6 angka atau QR.
+          </p>
           <p className="mt-2 text-xs text-muted">Android 8.0+ • langsung pakai</p>
         </div>
 

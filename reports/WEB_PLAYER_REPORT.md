@@ -5362,7 +5362,7 @@ Tidak ada tag Git maupun rilis publik yang dibuat pada revisi ini; pengujian man
 
 Revisi 57 membuka web player secara bawaan. Revisi ini mengembalikannya ke mode tertutup: `VITE_ENABLE_WEB_PLAYER` kini harus bernilai `true` agar `/app/*` tampil penuh di browser. Tanpa variabel tersebut, pengunjung web melihat halaman Coming Soon; aplikasi desktop (`__TAURI_INTERNALS__`) selalu mendapat pemutar penuh. `.env.example` diperbarui agar tidak lagi menyesatkan.
 
-Rute `/connect` tetap publik dan tidak memerlukan akun. Halaman ini menampilkan ajakan mengunduh aplikasi desktop lebih dulu, input kode enam angka, pemindai QR, dan panduan membuka alamat LAN komputer.
+Rute `/connect` tetap publik dan tidak memerlukan akun. Halaman ini menampilkan ajakan mengunduh aplikasi desktop lebih dulu, input kode enam angka, pemindai QR, dan panduan membuka alamat LAN komputer. Landing page kini punya pintu masuk Connect yang jelas: tautan **Connect** di navbar, tombol **Sambungkan Ponsel** di hero, bagian khusus **soniv Connect** di antara fitur dan unduhan, serta tautan di footer.
 
 ### 55.2 Pairing kode dan QR
 

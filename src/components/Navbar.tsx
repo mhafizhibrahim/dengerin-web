@@ -4,6 +4,7 @@ import SonivLogo from './SonivLogo'
 
 const links = [
   { to: '/', label: 'Beranda' },
+  { to: '/connect', label: 'Connect' },
   { to: '/pembaruan', label: 'Pembaruan' },
   { to: '/cara-pasang', label: 'Cara Pasang' },
 ]

@@ -1,3 +1,4 @@
+import { Link } from 'react-router-dom'
 import { ISSUES_URL, RELEASES_PAGE_URL } from '../config/release'
 import ExternalLink from './ExternalLink'
 import SonivLogo from './SonivLogo'
@@ -17,6 +18,13 @@ export default function Footer() {
         </p>
 
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
+          <Link
+            to="/connect"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-ink"
+          >
+            soniv Connect
+            <ArrowRightIcon className="h-3.5 w-3.5" />
+          </Link>
           <ExternalLink
             href={RELEASES_PAGE_URL}
             className="inline-flex items-center gap-1.5 text-xs font-semibold text-secondary hover:text-ink"

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import ConnectTeaser from '../components/ConnectTeaser'
 import DownloadTeaser from '../components/DownloadTeaser'
 import ExternalLink from '../components/ExternalLink'
 import FeatureBento from '../components/FeatureBento'
@@ -28,6 +29,9 @@ export default function LandingPage() {
       <SpecMarquee />
       <Reveal>
         <FeatureBento />
+      </Reveal>
+      <Reveal>
+        <ConnectTeaser />
       </Reveal>
       <Reveal>
         <DownloadTeaser />
