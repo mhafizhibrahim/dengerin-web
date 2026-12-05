@@ -283,8 +283,200 @@ export const GENRE_ARTISTS: Record<string, string[]> = {
   'fresh-finds': ['Billie Eilish', 'Clairo', 'Beabadoobee', 'Olivia Rodrigo', 'SZA', 'Doja Cat', 'Remi Wolf'],
 }
 
+export type CategorySourceKind = 'chart' | 'official' | 'curated' | 'mood' | 'artist'
+
+/** Satu kueri sumber dengan bobot agar hasil resmi/kurasi naik lebih dulu. */
+export interface CategorySource {
+  query: string
+  kind: CategorySourceKind
+  weight: number
+}
+
+const SOURCE_WEIGHT: Record<CategorySourceKind, number> = {
+  chart: 5,
+  official: 4,
+  curated: 4,
+  mood: 3,
+  artist: 2,
+}
+
+/**
+ * Pool tambahan per kategori: chart resmi, playlist kurasi, dan suasana.
+ * Tiga `seedQueries` bawaan ditambah dua pool ini memberi lima kueri inti
+ * sebelum artis jangkar genre ikut menambah kedalaman snapshot.
+ */
+const CATEGORY_SOURCE_POOLS: Record<string, Array<{ query: string; kind: CategorySourceKind }>> = {
+  charts: [
+    { query: 'Top 50 Global chart official audio', kind: 'chart' },
+    { query: 'Billboard Hot 100 this week official audio', kind: 'curated' },
+  ],
+  'new-releases': [
+    { query: 'New Music Friday playlist official audio', kind: 'curated' },
+    { query: 'latest songs this week official audio', kind: 'official' },
+  ],
+  'made-for-you': [
+    { query: 'daily mix recommended songs official audio', kind: 'curated' },
+    { query: 'my supermix favorite songs official audio', kind: 'mood' },
+  ],
+  'pop-indonesia': [
+    { query: 'Top 50 Indonesia pop official audio', kind: 'chart' },
+    { query: 'playlist pop Indonesia terbaru official audio', kind: 'curated' },
+  ],
+  'pop-global': [
+    { query: 'Top 50 global pop official audio', kind: 'chart' },
+    { query: 'pop hits playlist official audio', kind: 'curated' },
+  ],
+  'indie-folk': [
+    { query: 'indie folk essentials playlist official audio', kind: 'curated' },
+    { query: 'folk acoustic playlist official audio', kind: 'mood' },
+  ],
+  'galau-sedih': [
+    { query: 'sad songs Indonesia playlist official audio', kind: 'curated' },
+    { query: 'lagu galau terpopuler official audio', kind: 'mood' },
+  ],
+  kpop: [
+    { query: 'Top 50 K-pop official audio', kind: 'chart' },
+    { query: 'K-pop hits playlist official audio', kind: 'curated' },
+  ],
+  'jpop-anime': [
+    { query: 'anime songs playlist official audio', kind: 'curated' },
+    { query: 'J-pop hits playlist official audio', kind: 'chart' },
+  ],
+  'hiphop-rap': [
+    { query: 'RapCaviar playlist official audio', kind: 'curated' },
+    { query: 'hip hop hits playlist official audio', kind: 'chart' },
+  ],
+  'rnb-soul': [
+    { query: 'R&B soul playlist official audio', kind: 'curated' },
+    { query: 'neo soul essentials official audio', kind: 'mood' },
+  ],
+  rock: [
+    { query: 'rock classics playlist official audio', kind: 'curated' },
+    { query: 'alternative rock hits official audio', kind: 'official' },
+  ],
+  metal: [
+    { query: 'metal essentials playlist official audio', kind: 'curated' },
+    { query: 'heavy metal hits official audio', kind: 'official' },
+  ],
+  'edm-dance': [
+    { query: 'dance party playlist official audio', kind: 'curated' },
+    { query: 'EDM festival hits official audio', kind: 'chart' },
+  ],
+  'dangdut-koplo': [
+    { query: 'dangdut koplo playlist official audio', kind: 'curated' },
+    { query: 'Top dangdut Indonesia official audio', kind: 'chart' },
+  ],
+  'lofi-belajar': [
+    { query: 'lofi study playlist official audio', kind: 'curated' },
+    { query: 'chill beats playlist official audio', kind: 'mood' },
+  ],
+  'fokus-kerja': [
+    { query: 'focus music playlist official audio', kind: 'curated' },
+    { query: 'deep work instrumental official audio', kind: 'mood' },
+  ],
+  'santai-chill': [
+    { query: 'chill playlist official audio', kind: 'curated' },
+    { query: 'acoustic chill essentials official audio', kind: 'mood' },
+  ],
+  'tidur-sleep': [
+    { query: 'sleep playlist official audio', kind: 'curated' },
+    { query: 'calm piano sleep official audio', kind: 'mood' },
+  ],
+  'olahraga-workout': [
+    { query: 'workout playlist official audio', kind: 'curated' },
+    { query: 'gym motivation hits official audio', kind: 'chart' },
+  ],
+  'pesta-party': [
+    { query: 'party playlist official audio', kind: 'curated' },
+    { query: 'dance hits playlist official audio', kind: 'chart' },
+  ],
+  'di-perjalanan': [
+    { query: 'road trip playlist official audio', kind: 'curated' },
+    { query: 'travel songs playlist official audio', kind: 'mood' },
+  ],
+  'phonk-gaming': [
+    { query: 'phonk playlist official audio', kind: 'curated' },
+    { query: 'gaming music playlist official audio', kind: 'mood' },
+  ],
+  akustik: [
+    { query: 'acoustic playlist official audio', kind: 'curated' },
+    { query: 'acoustic session official audio', kind: 'official' },
+  ],
+  romantis: [
+    { query: 'romantic playlist official audio', kind: 'curated' },
+    { query: 'love songs playlist official audio', kind: 'mood' },
+  ],
+  'mood-booster': [
+    { query: 'feel good playlist official audio', kind: 'curated' },
+    { query: 'happy hits playlist official audio', kind: 'mood' },
+  ],
+  'era-2000an': [
+    { query: '2000s hits playlist official audio', kind: 'curated' },
+    { query: '2000s pop playlist official audio', kind: 'chart' },
+  ],
+  'era-90an': [
+    { query: '90s hits playlist official audio', kind: 'curated' },
+    { query: '90s pop playlist official audio', kind: 'chart' },
+  ],
+  'era-80an': [
+    { query: '80s hits playlist official audio', kind: 'curated' },
+    { query: '80s pop playlist official audio', kind: 'chart' },
+  ],
+  jazz: [
+    { query: 'jazz classics playlist official audio', kind: 'curated' },
+    { query: 'jazz essentials official audio', kind: 'mood' },
+  ],
+  klasik: [
+    { query: 'classical essentials playlist official audio', kind: 'curated' },
+    { query: 'classical piano playlist official audio', kind: 'mood' },
+  ],
+  'reggae-ska': [
+    { query: 'reggae classics playlist official audio', kind: 'curated' },
+    { query: 'ska hits playlist official audio', kind: 'official' },
+  ],
+  'soundtrack-film': [
+    { query: 'film score playlist official audio', kind: 'curated' },
+    { query: 'movie soundtrack essentials official audio', kind: 'official' },
+  ],
+  'religi-tenang': [
+    { query: 'nasheed playlist official audio', kind: 'curated' },
+    { query: 'religious calming music official audio', kind: 'mood' },
+  ],
+  instrumental: [
+    { query: 'instrumental playlist official audio', kind: 'curated' },
+    { query: 'piano instrumental essentials official audio', kind: 'mood' },
+  ],
+  'fresh-finds': [
+    { query: 'fresh finds playlist official audio', kind: 'curated' },
+    { query: 'new indie discoveries official audio', kind: 'mood' },
+  ],
+}
+
 export function genreArtistsFor(id: string): string[] {
   return GENRE_ARTISTS[id] ?? []
+}
+
+/**
+ * Urutan sumber untuk satu kategori: artis jangkar, tiga seed, dua pool
+ * resmi/kurasi, lalu sisa artis jangkar. Duplikat kueri dibuang agar tidak
+ * membuang kuota upstream.
+ */
+export function categorySourcesFor(def: BrowseCategoryDefinition): CategorySource[] {
+  const seen = new Set<string>()
+  const sources: CategorySource[] = []
+  const push = (query: string, kind: CategorySourceKind) => {
+    const clean = query.trim()
+    const key = clean.toLowerCase()
+    if (!clean || seen.has(key)) return
+    seen.add(key)
+    sources.push({ query: clean, kind, weight: SOURCE_WEIGHT[kind] })
+  }
+
+  push(def.coverQuery, 'artist')
+  for (const query of def.seedQueries) push(query, 'official')
+  for (const pool of CATEGORY_SOURCE_POOLS[def.id] ?? []) push(pool.query, pool.kind)
+  for (const artist of genreArtistsFor(def.id).slice(0, 4)) push(`${artist} official audio`, 'artist')
+  return sources
 }
 
 export const BROWSE_CATEGORY_IDS: string[] = BROWSE_CATEGORIES.map((category) => category.id)

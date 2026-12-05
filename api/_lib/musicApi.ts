@@ -28,7 +28,14 @@ import type {
   YtmPlaylistTrack,
 } from './types.js'
 import type { Types } from 'youtubei.js'
-import { BROWSE_CATEGORIES, findBrowseCategory, genreArtistsFor, type BrowseCategoryDefinition } from './browseCategories.js'
+import {
+  BROWSE_CATEGORIES,
+  categorySourcesFor,
+  findBrowseCategory,
+  genreArtistsFor,
+  type BrowseCategoryDefinition,
+  type CategorySource,
+} from './browseCategories.js'
 import { MAX_PLAYLIST_TRACKS } from './types.js'
 import { TtlCache } from './ttlCache.js'
 
@@ -42,6 +49,14 @@ const SPOTIFY_TTL = 30 * 60 * 1000
 const RESOLVE_TTL = 30 * 60 * 1000
 const BROWSE_TTL = 24 * 60 * 60 * 1000
 const CATEGORY_TTL = 60 * 60 * 1000
+/** Satu halaman kategori yang cukup untuk dua layar desktop. */
+const CATEGORY_PAGE_SIZE = 24
+const CATEGORY_MAX_PAGE_SIZE = 50
+/** Batas snapshot agar memori cache tetap wajar untuk 64 kategori. */
+const CATEGORY_MAX_TRACKS = 80
+const CATEGORY_QUERY_TIMEOUT_MS = 3_500
+const CATEGORY_BUILD_BUDGET_MS = 7_000
+const COVER_CONCURRENCY = 3
 const YTM_PLAYLIST_TTL = 30 * 60 * 1000
 const YTM_PLAYLIST_MAX_PAGES = 100
 /** Anggaran waktu total untuk kontinuitas playlist besar (ms). */
@@ -469,10 +484,19 @@ interface CoverEntry {
   expiresAt: number
 }
 
+/** Snapshot penuh satu kategori; pagination hanya memotong snapshot ini. */
+export interface CategorySnapshot {
+  id: string
+  title: string
+  color: string
+  tracks: ApiTrack[]
+  expiresAt: number
+}
+
 const coverCache = new TtlCache<CoverEntry>(COVER_CACHE_MAX, BROWSE_TTL)
 const coverPending = new Map<string, Promise<CoverEntry>>()
-const categoryCache = new TtlCache<{ expiresAt: number; value: CategoryTracksResponse }>(CATEGORY_CACHE_MAX, CATEGORY_TTL)
-const categoryPending = new Map<string, Promise<CategoryTracksResponse>>()
+const categoryCache = new TtlCache<{ expiresAt: number; value: CategorySnapshot }>(CATEGORY_CACHE_MAX, CATEGORY_TTL)
+const categoryPending = new Map<string, Promise<CategorySnapshot>>()
 
 interface CachedImage {
   body: Buffer
@@ -497,6 +521,23 @@ async function withUpstreamLimit<T>(work: () => Promise<T>): Promise<T> {
   } finally {
     activeUpstream -= 1
     upstreamWaiters.shift()?.()
+  }
+}
+
+let activeCovers = 0
+const coverWaiters: Array<() => void> = []
+
+/** Antrean terpisah untuk pencarian sampul agar tidak membanjiri upstream. */
+async function withCoverLimit<T>(work: () => Promise<T>): Promise<T> {
+  if (activeCovers >= COVER_CONCURRENCY) {
+    await new Promise<void>((resolve) => coverWaiters.push(resolve))
+  }
+  activeCovers += 1
+  try {
+    return await work()
+  } finally {
+    activeCovers -= 1
+    coverWaiters.shift()?.()
   }
 }
 
@@ -623,25 +664,63 @@ function artworkEntries(value: unknown): ArtworkEntry[] {
     .filter((entry) => Boolean(entry.url))
 }
 
+const GOOGLE_ARTWORK_HOSTS = new Set([
+  'lh3.googleusercontent.com',
+  'yt3.ggpht.com',
+  'yt3.googleusercontent.com',
+])
+
 /**
- * Pertahankan URL Google apa adanya. Mengubah parameter ukuran memicu resize
- * dinamis di Google dan menghasilkan HTTP 429. Proxy `/api/img` yang menangani
- * cache serta header permintaan.
+ * Naikkan resolusi sampul yang masih kecil. Google/YouTube Music memakai
+ * parameter `=w60-h60` atau `=s120`; thumbnail statis memakai varian
+ * `default/mqdefault`. Semua hasil tetap punya rantai `onError` di frontend.
  */
-function crispArtwork(url: string): string {
-  return imageUrl(url)
+export function upgradeHdArtwork(raw: string): string {
+  const url = imageUrl(raw) || raw.trim()
+  if (!url) return ''
+  try {
+    const parsed = new URL(url)
+    const host = parsed.hostname.toLowerCase()
+    if (host === 'i.ytimg.com') {
+      const match = /^\/vi\/([A-Za-z0-9_-]{11})\/(default|mqdefault|hqdefault|sddefault)\.jpg$/i.exec(parsed.pathname)
+      if (!match) return url
+      const variant = match[2].toLowerCase()
+      const upgraded = variant === 'default' ? 'sddefault' : variant === 'mqdefault' ? 'hqdefault' : variant
+      return `https://i.ytimg.com/vi/${match[1]}/${upgraded}.jpg`
+    }
+    if (GOOGLE_ARTWORK_HOSTS.has(host)) {
+      const cut = url.indexOf('=')
+      const base = cut >= 0 ? url.slice(0, cut) : url
+      return `${base}=w544-h544-l90-rj`
+    }
+    return url
+  } catch {
+    return url
+  }
 }
 
-function isGenericArtwork(url: string): boolean {
-  return /artist_avatar|default_avatar|no_image|blank/i.test(url)
-    || /gstatic\.com\/youtube\/media\/ytm\/images\//i.test(url)
+function crispArtwork(url: string): string {
+  return upgradeHdArtwork(url)
+}
+
+/** Avatar kanal, monogram huruf, dan placeholder bukan sampul musik. */
+export function isGenericArtworkUrl(url: string): boolean {
+  if (!url) return true
+  if (/artist_avatar|default_avatar|no_image|blank|placeholder|monogram|letter_avatar/i.test(url)) return true
+  if (/gstatic\.com\/youtube\/media\/ytm\/images\//i.test(url)) return true
+  try {
+    const host = new URL(url).hostname.toLowerCase()
+    return host === 'yt3.ggpht.com' || host === 'yt3.googleusercontent.com'
+  } catch {
+    return false
+  }
 }
 
 /** Sampul lagu selalu memakai CDN statis bila videoId tersedia. */
 function squareArtwork(value: unknown, videoId = ''): string {
   if (VIDEO_ID.test(videoId)) return coverFor(videoId)
   const ranked = artworkEntries(value)
-    .filter((entry) => !isGenericArtwork(entry.url))
+    .filter((entry) => !isGenericArtworkUrl(entry.url))
     .map((entry) => {
       const width = entry.width || 1
       const height = entry.height || 1
@@ -1420,26 +1499,48 @@ interface CoverCandidate {
   videoId: string
 }
 
-/** Kumpulkan kandidat foto: artis persegi lebih diutamakan, lalu sampul lagu. */
+/**
+ * Hanya sampul lagu/playlist yang dipakai. Avatar artis tidak pernah menjadi
+ * sampul kategori karena sering berupa monogram huruf atau logo kanal.
+ */
 function coverCandidatesFrom(result: SearchResponse): CoverCandidate[] {
   const found: CoverCandidate[] = []
   const push = (url: string, videoId: string) => {
     const clean = crispArtwork(url)
-    if (!clean || isGenericArtwork(clean) || found.some((item) => item.url === clean)) return
+    if (!clean || isGenericArtworkUrl(clean) || found.some((item) => item.url === clean)) return
     found.push({ url: clean, videoId: VIDEO_ID.test(videoId) ? videoId : '' })
   }
-  const top = result.topResult
-  if (top && 'name' in top) push(top.thumbnail, '')
-  for (const artist of result.artists.slice(0, 2)) push(artist.thumbnail, '')
-  for (const song of result.songs.slice(0, 4)) push(song.thumbnail, song.id)
+  for (const song of result.songs.slice(0, 6)) {
+    push(song.thumbnail, song.id)
+    if (VIDEO_ID.test(song.id)) push(coverFor(song.id), song.id)
+  }
+  for (const collection of result.collections.slice(0, 3)) push(collection.coverUrl, '')
   return found
+}
+
+/** Sampul dari lagu teratas snapshot yang sudah lolos filter dan upgrade HD. */
+function coverFromSnapshot(def: BrowseCategoryDefinition): CoverEntry | null {
+  const snapshot = categoryCache.get(def.id)?.value
+  if (!snapshot?.tracks.length) return null
+  for (const track of snapshot.tracks) {
+    const raw = track.thumbnail || track.coverUrl || ''
+    const url = crispArtwork(raw) || (VIDEO_ID.test(track.id) ? coverFor(track.id) : '')
+    if (!url || isGenericArtworkUrl(url)) continue
+    return {
+      coverUrl: url,
+      coverFallbackUrl: youtubeFallbackUrl(track.videoId || track.id),
+      expiresAt: Date.now() + BROWSE_TTL,
+    }
+  }
+  return null
 }
 
 const LAST_RESORT_IDS = ['lB8ASupNtlw', 'Zq1Jg0H5fzc', 'pNNnrE_RSdE']
 
 /**
- * Resolver gambar tiga lapis + kueri tambahan sebagai pengaman duplikat:
- * coverQuery → coverFallbackQuery → seedQueries[0] → sisa seedQueries.
+ * Resolver sampul: snapshot kategori → kueri lagu resmi/kurasi. Avatar artis
+ * tidak pernah dipakai. Pencarian dibatasi antrean `withCoverLimit` agar
+ * pembukaan Jelajahi Semua tidak memicu ledakan permintaan.
  */
 async function resolveCover(def: BrowseCategoryDefinition, taken: Set<string>, refresh: boolean): Promise<CoverEntry> {
   const now = Date.now()
@@ -1454,20 +1555,39 @@ async function resolveCover(def: BrowseCategoryDefinition, taken: Set<string>, r
   if (pending) return pending
 
   const task = (async () => {
-    const queries = refresh
-      ? [def.coverFallbackQuery, def.coverQuery, ...def.seedQueries, `${def.title} official audio`]
-      : [def.coverQuery, def.coverFallbackQuery, ...def.seedQueries, `${def.title} official audio`]
+    if (!refresh) {
+      const snapshotEntry = coverFromSnapshot(def)
+      if (snapshotEntry && !taken.has(snapshotEntry.coverUrl)) {
+        taken.add(snapshotEntry.coverUrl)
+        coverCache.set(def.id, snapshotEntry)
+        return snapshotEntry
+      }
+    }
+
+    const sourceQueries = categorySourcesFor(def).map((source) => source.query)
+    const queries = Array.from(new Set(
+      (refresh
+        ? [def.coverFallbackQuery, ...sourceQueries]
+        : [def.coverQuery, ...def.seedQueries, def.coverFallbackQuery])
+        .map((query) => query.trim())
+        .filter(Boolean),
+    ))
     const candidates: CoverCandidate[] = []
     for (const query of queries) {
-      if (candidates.length >= 6) break
+      if (candidates.length >= 2) break
       try {
-        const result = await search(query, 'all')
+        const result = await withCoverLimit(() => search(query, 'songs'))
         for (const candidate of coverCandidatesFrom(result)) {
           if (!candidates.some((item) => item.url === candidate.url)) candidates.push(candidate)
         }
       } catch {
         // Kueri berikutnya tetap dicoba bila satu kueri gagal.
       }
+    }
+
+    if (!candidates.length) {
+      // Warm snapshot di latar agar kunjungan berikutnya memakai sampul lagu asli.
+      void categoryTracks(def).catch(() => undefined)
     }
 
     const chosen = candidates.find((candidate) => !taken.has(candidate.url)) ?? candidates[0]
@@ -1537,12 +1657,13 @@ function fallbackSearch(query: string): SearchResponse {
   return { query, topResult: null, songs: [], artists: [], collections: [] }
 }
 
-function fallbackCategoryTracks(def: BrowseCategoryDefinition): CategoryTracksResponse {
+/** Snapshot darurat agar kategori tidak pernah tampil kosong saat upstream putus. */
+function fallbackCategorySnapshot(def: BrowseCategoryDefinition): CategorySnapshot {
   return {
     id: def.id,
     title: def.title,
     color: def.color,
-    tracks: [],
+    tracks: FALLBACK_TRACKS,
     expiresAt: Date.now() + 5 * 60 * 1000,
   }
 }
@@ -1594,14 +1715,16 @@ function isNonSongTrack(track: ApiTrack, def: BrowseCategoryDefinition): boolean
   return /(^|\s)#shorts\b|\bfull\s*album\b|\(\s*现场\s*\)/i.test(`${track.title} ${track.artist}`)
 }
 
+/** Kunci dedupe memakai videoId agar lagu berbeda tetap bisa tampil. */
 function categoryTrackKey(track: ApiTrack): string {
-  return `${normalizeText(track.title)}|${normalizeText(track.artist)}`
+  return track.id || `${normalizeText(track.title)}|${normalizeText(track.artist)}`
 }
 
-/** Kanal resmi dan kecocokan kata kunci genre naik ke urutan teratas. */
-function categoryTrackScore(track: ApiTrack, def: BrowseCategoryDefinition): number {
+/** Kanal resmi, bobot sumber, dan kecocokan kata kunci genre menaikkan skor. */
+function categoryTrackScore(track: ApiTrack, def: BrowseCategoryDefinition, weight = 0): number {
   const channel = normalizeText(`${track.artist} ${track.artists.join(' ')}`)
-  let score = /topic|vevo|official|records|label|music|channel/.test(channel) ? 14 : 0
+  let score = weight * 3
+  if (/topic|vevo|official|records|label|music|channel/.test(channel)) score += 14
   const genre = normalizeText(`${def.title} ${def.coverQuery} ${def.seedQueries.join(' ')}`)
   score += Math.round(tokenOverlap(genre, normalizeText(`${track.artist} ${track.title}`)) * 30)
   return score
@@ -1625,70 +1748,94 @@ function hasGenreOverlap(track: ApiTrack, tokens: Set<string>): boolean {
   return text.split(' ').some((token) => tokens.has(token))
 }
 
-function finalizeCategoryTracks(collected: ApiTrack[], def: BrowseCategoryDefinition): ApiTrack[] {
-  const seen = new Set<string>()
-  const tokens = genreTokenSet(def)
-  return collected
-    .filter((track) => !isNonSongTrack(track, def)
-      && track.duration >= def.durationRange.min
-      && track.duration <= def.durationRange.max
-      && hasGenreOverlap(track, tokens))
-    .filter((track) => {
-      const key = categoryTrackKey(track)
-      if (seen.has(key)) return false
-      seen.add(key)
-      return true
-    })
-    .sort((left, right) => categoryTrackScore(right, def) - categoryTrackScore(left, def))
-    .slice(0, 30)
+interface CategoryCandidate {
+  track: ApiTrack
+  weight: number
 }
 
-async function buildCategoryTracks(def: BrowseCategoryDefinition): Promise<CategoryTracksResponse> {
-  const collected: ApiTrack[] = []
-  for (const query of def.seedQueries) {
-    try {
-      const result = await search(query, 'songs')
-      collected.push(...result.songs)
-    } catch {
-      // Kueri genre berikutnya tetap dicoba.
-    }
-  }
-  let tracks = finalizeCategoryTracks(collected, def)
+/**
+ * Susun snapshot: lagu relevan lebih dulu, lalu hasil lain dari kueri
+ * resmi/kurasi genre yang sama sebagai pengisi. Dengan begitu filter tidak
+ * pernah menyisakan kategori kosong padahal upstream mengembalikan lagu.
+ */
+function finalizeCategoryTracks(candidates: CategoryCandidate[], def: BrowseCategoryDefinition): ApiTrack[] {
+  const tokens = genreTokenSet(def)
+  const anchors = new Set(genreArtistsFor(def.id).map((artist) => normalizeText(artist)).filter(Boolean))
+  const seen = new Set<string>()
+  const strong: CategoryCandidate[] = []
+  const soft: CategoryCandidate[] = []
 
-  // Bila filter genre menyisakan terlalu sedikit lagu, ambil hasil video musik
-  // dari kueri yang sama lalu ulangi filter yang identik.
-  if (tracks.length < 20) {
-    for (const query of def.seedQueries) {
-      try {
-        const result = await search(query, 'all')
-        collected.push(...result.songs)
-      } catch {
-        // Kueri berikutnya tetap dicoba.
-      }
-    }
-    tracks = finalizeCategoryTracks(collected, def)
+  for (const candidate of candidates) {
+    const { track } = candidate
+    const key = categoryTrackKey(track)
+    if (seen.has(key)) continue
+    if (isNonSongTrack(track, def)
+      || track.duration < def.durationRange.min
+      || track.duration > def.durationRange.max) continue
+    seen.add(key)
+    const text = normalizeText(`${track.title} ${track.artist} ${track.artists.join(' ')}`)
+    const anchored = [...anchors].some((artist) => artist && text.includes(artist))
+    if (hasGenreOverlap(track, tokens) || anchored) strong.push(candidate)
+    else soft.push(candidate)
   }
 
-  // Pengaman terakhir: bila kurang dari 15 lagu, cari langsung artis jangkar genre.
-  if (tracks.length < 15) {
-    for (const artist of genreArtistsFor(def.id).slice(0, 8)) {
-      try {
-        const result = await search(`${artist} official audio`, 'songs')
-        collected.push(...result.songs)
-      } catch {
-        // Artis jangkar berikutnya tetap dicoba.
-      }
-    }
-    tracks = finalizeCategoryTracks(collected, def)
+  const byScore = (left: CategoryCandidate, right: CategoryCandidate) => categoryTrackScore(right.track, def, right.weight)
+    - categoryTrackScore(left.track, def, left.weight)
+  strong.sort(byScore)
+  soft.sort(byScore)
+
+  const tracks = strong.map((candidate) => candidate.track).slice(0, CATEGORY_MAX_TRACKS)
+  // Isi hingga dua halaman penuh bila hasil relevan belum cukup.
+  const target = Math.min(CATEGORY_MAX_TRACKS, Math.max(CATEGORY_PAGE_SIZE * 2, tracks.length))
+  for (const candidate of soft) {
+    if (tracks.length >= target) break
+    tracks.push(candidate.track)
   }
+  return tracks
+}
+
+async function searchCategorySource(source: CategorySource): Promise<CategoryCandidate[]> {
+  return withUpstreamLimit(async () => {
+    const result = await withTimeout(search(source.query, 'songs'), CATEGORY_QUERY_TIMEOUT_MS)
+    if (!result) return []
+    return result.songs.map((track) => ({ track, weight: source.weight }))
+  })
+}
+
+/**
+ * Bangun snapshot satu kategori secara lazy: sumber dijalankan per gelombang
+ * dengan batas konkurensi dan anggaran waktu, lalu hasilnya di-cache penuh.
+ */
+async function buildCategoryTracks(def: BrowseCategoryDefinition): Promise<CategorySnapshot> {
+  const sources = categorySourcesFor(def)
+  const collected = new Map<string, CategoryCandidate>()
+  const add = (candidate: CategoryCandidate) => {
+    const key = categoryTrackKey(candidate.track)
+    const existing = collected.get(key)
+    if (!existing || existing.weight < candidate.weight) collected.set(key, candidate)
+  }
+
+  const startedAt = Date.now()
+  for (let index = 0; index < sources.length; index += UPSTREAM_CONCURRENCY) {
+    if (Date.now() - startedAt > CATEGORY_BUILD_BUDGET_MS) break
+    const wave = sources.slice(index, index + UPSTREAM_CONCURRENCY)
+    const results = await Promise.allSettled(wave.map((source) => searchCategorySource(source)))
+    for (const result of results) {
+      if (result.status === 'fulfilled') result.value.forEach(add)
+    }
+    if (collected.size >= CATEGORY_MAX_TRACKS * 2) break
+  }
+
+  let tracks = finalizeCategoryTracks([...collected.values()], def)
+  if (!tracks.length) tracks = FALLBACK_TRACKS
 
   const expiresAt = Date.now() + CATEGORY_TTL
-  const value: CategoryTracksResponse = { id: def.id, title: def.title, color: def.color, tracks, expiresAt }
+  const value: CategorySnapshot = { id: def.id, title: def.title, color: def.color, tracks, expiresAt }
   categoryCache.set(def.id, { expiresAt, value })
   return value
 }
 
-function categoryTracks(def: BrowseCategoryDefinition): Promise<CategoryTracksResponse> {
+function categoryTracks(def: BrowseCategoryDefinition): Promise<CategorySnapshot> {
   const cached = categoryCache.get(def.id)
   if (cached && cached.expiresAt > Date.now()) return Promise.resolve(cached.value)
   const pending = categoryPending.get(def.id)
@@ -1696,6 +1843,38 @@ function categoryTracks(def: BrowseCategoryDefinition): Promise<CategoryTracksRe
   const task = buildCategoryTracks(def).finally(() => categoryPending.delete(def.id))
   categoryPending.set(def.id, task)
   return task
+}
+
+function clampCategoryPageSize(limit: number): number {
+  if (!Number.isFinite(limit) || limit <= 0) return CATEGORY_PAGE_SIZE
+  return Math.min(CATEGORY_MAX_PAGE_SIZE, Math.max(1, Math.floor(limit)))
+}
+
+/** Hanya memotong snapshot yang sudah jadi agar cursor antarhalaman stabil. */
+export function paginateCategorySnapshot(
+  snapshot: CategorySnapshot,
+  page: number,
+  limit: number,
+): CategoryTracksResponse {
+  const size = clampCategoryPageSize(limit)
+  const safePage = Number.isFinite(page) ? Math.max(1, Math.floor(page)) : 1
+  const start = (safePage - 1) * size
+  const tracks = snapshot.tracks.slice(start, start + size)
+  const totalLoaded = Math.min(snapshot.tracks.length, start + tracks.length)
+  const hasMore = totalLoaded < snapshot.tracks.length
+  return {
+    id: snapshot.id,
+    title: snapshot.title,
+    color: snapshot.color,
+    tracks,
+    expiresAt: snapshot.expiresAt,
+    totalTracks: snapshot.tracks.length,
+    totalLoaded,
+    hasMore,
+    nextCursor: hasMore ? String(safePage + 1) : null,
+    page: safePage,
+    limit: size,
+  }
 }
 
 const HOME_PRESETS: Array<Omit<HomeSection, 'tracks'> & { query: string }> = [
@@ -3180,13 +3359,23 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         return
       }
       try {
-        const value = await categoryTracks(def)
+        const snapshot = await categoryTracks(def)
+        const rawPage = Number(url.searchParams.get('page') ?? url.searchParams.get('cursor') ?? '1')
+        const rawLimit = Number(url.searchParams.get('limit') ?? '')
+        const value = paginateCategorySnapshot(
+          snapshot,
+          Number.isFinite(rawPage) ? rawPage : 1,
+          Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : CATEGORY_PAGE_SIZE,
+        )
         res.setHeader('Cache-Control', 'public, max-age=3600')
         sendJson(res, 200, value)
       } catch (error) {
         console.error('[soniv-api] category fallback', error)
         res.setHeader('Cache-Control', 'public, max-age=300')
-        sendJson(res, 200, { ...fallbackCategoryTracks(def), code: 'UPSTREAM_FALLBACK' })
+        sendJson(res, 200, {
+          ...paginateCategorySnapshot(fallbackCategorySnapshot(def), 1, CATEGORY_PAGE_SIZE),
+          code: 'UPSTREAM_FALLBACK',
+        })
       }
       return
     }

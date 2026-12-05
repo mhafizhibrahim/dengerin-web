@@ -10,8 +10,11 @@ export {
   BROWSE_CATEGORIES,
   BROWSE_CATEGORY_IDS,
   GENRE_ARTISTS,
+  categorySourcesFor,
   findBrowseCategory,
   genreArtistsFor,
   type BrowseCategoryDefinition,
+  type CategorySource,
+  type CategorySourceKind,
   type DurationRange,
 } from '../api/_lib/browseCategories'

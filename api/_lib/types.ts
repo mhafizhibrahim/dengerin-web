@@ -146,13 +146,21 @@ export interface BrowseCategoriesResponse {
   count: number
 }
 
-/** Daftar lagu kategori yang sudah difilter ketat sesuai genre. */
+/** Satu halaman lagu kategori dari snapshot yang sudah difilter sesuai genre. */
 export interface CategoryTracksResponse {
   id: string
   title: string
   color: string
   tracks: ApiTrack[]
   expiresAt: number
+  /** Jumlah lagu di snapshot penuh; tidak berubah selama TTL cache. */
+  totalTracks: number
+  /** Jumlah lagu yang sudah terkirim sampai halaman ini. */
+  totalLoaded: number
+  hasMore: boolean
+  nextCursor: string | null
+  page: number
+  limit: number
 }
 
 export interface StreamInfo {

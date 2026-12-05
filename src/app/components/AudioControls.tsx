@@ -1,4 +1,5 @@
 import { useEffect, useState, type CSSProperties } from 'react'
+import { AudioWaveform, Drum, Guitar, MicVocal, Moon, Music2, SlidersHorizontal } from 'lucide-react'
 import {
   EQ_BAND_FREQUENCIES,
   EQ_PRESET_LABELS,
@@ -7,8 +8,26 @@ import {
 } from '../../../shared/types'
 import { formatTime } from '../lib/format'
 import { usePlayerStore } from '../store/playerStore'
+import SortPopover, { type SortPopoverOption } from './SortPopover'
 
 const BAND_LABELS = ['60 Hz', '230 Hz', '910 Hz', '3,6 kHz', '14 kHz']
+
+const EQ_PRESET_ICONS = {
+  flat: AudioWaveform,
+  bass_boost: Drum,
+  vocal: MicVocal,
+  pop: Music2,
+  rock: Guitar,
+  lofi: Moon,
+  custom: SlidersHorizontal,
+} as const
+
+const EQ_PRESET_OPTIONS: readonly SortPopoverOption<EqPreset>[] = (Object.keys(EQ_PRESET_LABELS) as EqPreset[])
+  .map((value) => ({
+    value,
+    label: EQ_PRESET_LABELS[value],
+    icon: EQ_PRESET_ICONS[value],
+  }))
 
 const SLEEP_OPTIONS: Array<{ id: SleepTimerMode; label: string }> = [
   { id: 'off', label: 'Matikan' },
@@ -135,21 +154,17 @@ export function EqualizerControl() {
         <Switch checked={enabled} label="Aktifkan equalizer" onChange={setEnabled} />
       </div>
 
-      <label className="mt-3 block">
-        <span className="sr-only">Preset equalizer</span>
-        <select
-          value={preset}
-          disabled={!enabled}
-          onChange={(event) => setPreset(event.target.value as EqPreset)}
-          className="h-9 w-full cursor-pointer rounded-lg bg-elevated px-3 text-xs font-semibold text-secondary transition-colors duration-200 hover:bg-hover hover:text-ink focus:outline-none disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          {(Object.keys(EQ_PRESET_LABELS) as EqPreset[]).map((value) => (
-            <option key={value} value={value} className="bg-elevated text-ink">
-              {EQ_PRESET_LABELS[value]}
-            </option>
-          ))}
-        </select>
-      </label>
+      <SortPopover
+        value={preset}
+        options={EQ_PRESET_OPTIONS}
+        onChange={setPreset}
+        defaultValue="flat"
+        label="Preset equalizer"
+        width={264}
+        fullWidth
+        disabled={!enabled}
+        className="mt-3"
+      />
 
       <div className="mt-3 flex items-end justify-between gap-1.5">
         {EQ_BAND_FREQUENCIES.map((frequency, index) => {

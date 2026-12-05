@@ -373,8 +373,19 @@ export function fetchBrowseCategories(params = '', signal?: AbortSignal) {
   return getJson<BrowseCategoriesResponse>(`/api/browse-categories${suffix}`, signal)
 }
 
-export function fetchCategoryTracks(id: string, signal?: AbortSignal) {
-  return getJson<CategoryTracksResponse>(`/api/category?id=${encodeURIComponent(id)}`, signal)
+/**
+ * Satu halaman lagu kategori. Snapshot backend stabil selama TTL, jadi
+ * `cursor`/`page` cukup memotong snapshot yang sama tanpa duplikat.
+ */
+export function fetchCategoryTracks(
+  id: string,
+  options: { page?: number; cursor?: string; limit?: number; signal?: AbortSignal } = {},
+) {
+  const params = new URLSearchParams({ id })
+  const token = options.cursor ?? (options.page ? String(options.page) : '')
+  if (token) params.set('page', token)
+  if (options.limit) params.set('limit', String(options.limit))
+  return getJson<CategoryTracksResponse>(`/api/category?${params.toString()}`, options.signal)
 }
 
 export function fetchArtist(id: string, name: string, signal?: AbortSignal) {

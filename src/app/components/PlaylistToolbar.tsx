@@ -1,7 +1,33 @@
+import { ArrowDownAZ, History, Timer, TimerOff, Users } from 'lucide-react'
 import type { PlaylistSort } from '../lib/playlistFilter'
 import { PLAYLIST_SORT_LABELS } from '../lib/playlistFilter'
 import { CloseIcon, SearchIcon } from './AppIcons'
+import SortPopover, { type SortPopoverOption } from './SortPopover'
 import Tooltip from './Tooltip'
+
+const SORT_ICONS = {
+  original: History,
+  title: ArrowDownAZ,
+  artist: Users,
+  'duration-asc': Timer,
+  'duration-desc': TimerOff,
+} as const
+
+const SORT_HINTS: Partial<Record<PlaylistSort, string>> = {
+  original: 'Ikuti urutan sumber playlist',
+  title: 'Nama lagu dari A ke Z',
+  artist: 'Nama artis dari A ke Z',
+  'duration-asc': 'Lagu pendek lebih dulu',
+  'duration-desc': 'Lagu panjang lebih dulu',
+}
+
+const SORT_OPTIONS: readonly SortPopoverOption<PlaylistSort>[] = (Object.keys(PLAYLIST_SORT_LABELS) as PlaylistSort[])
+  .map((value) => ({
+    value,
+    label: PLAYLIST_SORT_LABELS[value],
+    hint: SORT_HINTS[value],
+    icon: SORT_ICONS[value],
+  }))
 
 type PlaylistToolbarProps = {
   query: string
@@ -39,21 +65,15 @@ export default function PlaylistToolbar({ query, onQuery, sort, onSort, count, t
         )}
       </div>
 
-      <label className="flex items-center gap-2">
-        <span className="sr-only">Urutkan lagu</span>
-        <select
-          value={sort}
-          onChange={(event) => onSort(event.target.value as PlaylistSort)}
-          aria-label="Urutkan lagu"
-          className="h-10 cursor-pointer rounded-full bg-elevated px-3.5 text-xs font-semibold text-secondary transition-colors duration-200 hover:bg-hover hover:text-ink focus:outline-none"
-        >
-          {(Object.keys(PLAYLIST_SORT_LABELS) as PlaylistSort[]).map((value) => (
-            <option key={value} value={value} className="bg-elevated text-ink">
-              {PLAYLIST_SORT_LABELS[value]}
-            </option>
-          ))}
-        </select>
-      </label>
+      <SortPopover
+        value={sort}
+        options={SORT_OPTIONS}
+        onChange={onSort}
+        defaultValue="original"
+        label="Urutkan lagu"
+        triggerLabel="Urutkan"
+        width={248}
+      />
 
       {filtered && (
         <span className="text-[11px] font-semibold text-secondary">

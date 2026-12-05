@@ -3,7 +3,7 @@ import { apiUrl } from './api'
 
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/
 
-export type ThumbnailVariant = 'hqdefault' | 'mqdefault'
+export type ThumbnailVariant = 'hqdefault' | 'sddefault' | 'mqdefault'
 
 /** Sampul statis YouTube: tidak menjalani resize dinamis di Google. */
 export function youtubeArtwork(videoId?: string, variant: ThumbnailVariant = 'hqdefault'): string {
@@ -38,6 +38,35 @@ export function isYtimgArtwork(url: string): boolean {
   return hostnameOf(url) === 'i.ytimg.com'
 }
 
+/**
+ * Avatar kanal (monogram huruf, logo kanal, atau foto profil) bukan sampul
+ * musik. Deteksi lewat pola URL agar tidak perlu memeriksa gambar satu per satu.
+ */
+export function isLetterAvatarArtwork(url: string): boolean {
+  if (!url) return false
+  if (/artist_avatar|default_avatar|no_image|blank|placeholder|monogram|letter_avatar|no-rj/i.test(url)) {
+    return true
+  }
+  if (/gstatic\.com\/youtube\/media\/ytm\/images\//i.test(url)) return true
+  const host = hostnameOf(url)
+  if (host === 'yt3.ggpht.com' || host === 'yt3.googleusercontent.com') return true
+  // Foto profil Google biasanya memakai ukuran kecil `=s120-c-k-...`.
+  return host === 'lh3.googleusercontent.com' && /=s\d{2,3}(?:-|$)/.test(url) && /-c-k-/.test(url)
+}
+
+/**
+ * Naikkan resolusi sampul tanpa mengubah rasio: thumbnail YouTube statis
+ * dinaikkan ke varian `sddefault`/`hqdefault`, foto Google ke 544 px persegi.
+ */
+export function upgradeArtworkSize(url: string): string {
+  if (!url) return ''
+  if (isYtimgArtwork(url)) {
+    return url.replace(/\/(default|mqdefault)\.jpg$/i, (_match, variant: string) =>
+      variant.toLowerCase() === 'default' ? '/sddefault.jpg' : '/hqdefault.jpg')
+  }
+  return squareGoogleArtwork(url)
+}
+
 export function proxyImageUrl(url: string): string {
   return apiUrl(`/api/img?url=${encodeURIComponent(url)}`)
 }
@@ -47,11 +76,14 @@ export function proxyImageUrl(url: string): string {
  * foto Google diarahkan ke proxy ber-cache; sampul Spotify dan lokal apa adanya.
  */
 export function safeArtworkUrl(rawUrl = '', videoId?: string): string {
-  if (!rawUrl) return youtubeArtwork(videoId)
+  if (!rawUrl) return youtubeArtwork(videoId, 'sddefault')
   if (isSpotifyArtwork(rawUrl)) return rawUrl
-  if (videoId && VIDEO_ID.test(videoId)) return youtubeArtwork(videoId) || rawUrl
-  if (isGoogleArtwork(rawUrl)) return proxyImageUrl(rawUrl)
-  return rawUrl
+  if (isLetterAvatarArtwork(rawUrl)) {
+    return youtubeArtwork(videoId, 'sddefault')
+  }
+  if (videoId && VIDEO_ID.test(videoId)) return youtubeArtwork(videoId, 'sddefault') || rawUrl
+  if (isGoogleArtwork(rawUrl)) return proxyImageUrl(squareGoogleArtwork(rawUrl))
+  return upgradeArtworkSize(rawUrl)
 }
 
 const DISCORD_ARTWORK_MAX_LENGTH = 256
@@ -225,23 +257,47 @@ export function squareCropClass(url: string): string {
   return isYtimgArtwork(url) ? 'scale-[1.35]' : ''
 }
 
-/** Rantai gambar: Google langsung → proxy → hqdefault → mqdefault → fallback → kosong. */
+/** Rantai gambar: HD → proxy → sd/hq/mqdefault → fallback → kosong. */
 export function artworkFallbackChain(rawUrl = '', videoId?: string, fallbackSrc = ''): string[] {
   const chain: string[] = []
   const push = (url: string) => {
     if (url && !chain.includes(url)) chain.push(url)
   }
 
-  if (isGoogleArtwork(rawUrl)) {
-    push(rawUrl)
-    push(proxyImageUrl(rawUrl))
-  } else {
-    push(safeArtworkUrl(rawUrl, videoId))
+  if (rawUrl && !isLetterAvatarArtwork(rawUrl)) {
+    if (isGoogleArtwork(rawUrl)) {
+      const hd = squareGoogleArtwork(rawUrl)
+      push(hd)
+      push(proxyImageUrl(hd))
+    } else {
+      push(safeArtworkUrl(rawUrl, videoId))
+    }
   }
+  push(youtubeArtwork(videoId, 'sddefault'))
   push(youtubeArtwork(videoId, 'hqdefault'))
   push(youtubeArtwork(videoId, 'mqdefault'))
-  push(safeArtworkUrl(fallbackSrc))
+  if (fallbackSrc && !isLetterAvatarArtwork(fallbackSrc)) push(safeArtworkUrl(fallbackSrc))
   push(youtubeArtwork(videoIdFromArtwork(fallbackSrc), 'hqdefault'))
   push(youtubeArtwork(videoIdFromArtwork(fallbackSrc), 'mqdefault'))
   return chain
+}
+
+/**
+ * Sampul SVG per kategori: gradien warna kategori + piringan/waveform abstrak.
+ * Dipakai saat tidak ada sampul lagu asli, bukan avatar huruf.
+ */
+export function categoryArtworkFallback(color: string): string {
+  const base = /^#[0-9a-f]{6}$/i.test(color) ? color : '#1E3264'
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" aria-hidden="true">`
+    + `<defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">`
+    + `<stop offset="0" stop-color="${base}"/><stop offset="1" stop-color="#0b0b0f"/>`
+    + `</linearGradient></defs>`
+    + `<rect width="400" height="400" fill="url(#g)"/>`
+    + `<g fill="none" stroke="#ffffff" stroke-opacity="0.2" stroke-width="3">`
+    + `<circle cx="200" cy="200" r="118"/><circle cx="200" cy="200" r="88"/><circle cx="200" cy="200" r="58"/>`
+    + `</g>`
+    + `<circle cx="200" cy="200" r="24" fill="#ffffff" fill-opacity="0.85"/>`
+    + `<path d="M112 250c22-30 42-30 64 0s42 30 64 0 42-30 64 0" fill="none" stroke="#25F16B" stroke-opacity="0.9" stroke-width="7" stroke-linecap="round"/>`
+    + `</svg>`
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`
 }

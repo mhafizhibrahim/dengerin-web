@@ -1,5 +1,7 @@
 ﻿import { useEffect, useMemo, useState } from 'react'
+import { Disc3, Heart, Moon, Music2, Repeat, Sparkles, Timer } from 'lucide-react'
 import DiscordModal from './DiscordModal'
+import SortPopover, { type SortPopoverOption } from './SortPopover'
 import { useAuthStore } from '../store/authStore'
 import { useActivityStore } from '../store/activityStore'
 import { getAppNow, useDevStore, type WrappedPersonaId } from '../store/devStore'
@@ -38,6 +40,22 @@ const PERSONAS: Array<{ id: WrappedPersonaId | ''; label: string }> = [
   { id: 'lossless-collector', label: 'Kolektor Audio Jernih' },
   { id: 'mood-traveler', label: 'Penikmat Lintas Suasana' },
 ]
+
+const PERSONA_ICONS = {
+  '': Sparkles,
+  'night-explorer': Moon,
+  loyalist: Heart,
+  repeater: Repeat,
+  marathoner: Timer,
+  'lossless-collector': Disc3,
+  'mood-traveler': Music2,
+} as const
+
+const PERSONA_OPTIONS: readonly SortPopoverOption<WrappedPersonaId | ''>[] = PERSONAS.map((persona) => ({
+  value: persona.id,
+  label: persona.label,
+  icon: PERSONA_ICONS[persona.id],
+}))
 
 const TIME_PRESETS: Array<{ label: string; month: number; day: number }> = [
   { label: '15 Desember', month: 12, day: 15 },
@@ -184,11 +202,19 @@ export default function DeveloperPanelModal({ open, onClose, onOpenWrapped }: { 
           </div>
           <div className="rounded-2xl bg-panel p-4 space-y-3">
             <label className="flex items-center justify-between gap-3 text-sm text-ink"><span>Paksa Banner Wrapped</span><input type="checkbox" checked={dev.forceWrappedBanner} onChange={(e) => dev.setForceWrappedBanner(e.target.checked)} /></label>
-            <label className="block text-sm text-ink">Persona Override
-              <select value={dev.wrappedPersonaOverride} onChange={(e) => dev.setWrappedPersonaOverride(e.target.value as WrappedPersonaId | '')} className="mt-2 w-full rounded-xl bg-elevated px-3 py-2 text-xs text-ink">
-                {PERSONAS.map((p) => <option key={p.id || 'auto'} value={p.id}>{p.label}</option>)}
-              </select>
-            </label>
+            <div className="block text-sm text-ink">
+              <span>Persona Override</span>
+              <SortPopover
+                value={dev.wrappedPersonaOverride}
+                options={PERSONA_OPTIONS}
+                onChange={(next) => dev.setWrappedPersonaOverride(next)}
+                defaultValue=""
+                label="Persona Override"
+                width={280}
+                fullWidth
+                className="mt-2"
+              />
+            </div>
             <div className="flex flex-wrap gap-2">
               <button type="button" onClick={() => { onOpenWrapped(getWrappedYear(getAppNow())); onClose() }} className="rounded-full bg-accent px-4 py-2 text-xs font-bold text-canvas">Buka Wrapped</button>
               {[0,1,2,3,4,5,6,7].map((i) => <button key={i} type="button" onClick={() => { dev.setWrappedOpenSlide(i); onOpenWrapped(getWrappedYear(getAppNow())); onClose() }} className="rounded-full bg-elevated px-3 py-2 text-[11px] font-bold text-secondary hover:text-ink">Slide {i+1}</button>)}

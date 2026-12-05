@@ -4869,3 +4869,64 @@ Seluruh test tidak memakai jaringan nyata, tidak meninggalkan timer (`detach()` 
 - Dua deck audio selalu berada di graf yang sama, sehingga crossfade tidak pernah menghasilkan deck bisu atau master gain macet.
 - Stream lokal mempertahankan zero-copy, `Range`/`206`, `crossOrigin="anonymous"`, chunk adaptif, truncation recovery, dan tail probe; `HEAD` kini benar-benar menutup koneksi hulu.
 - Kontrak lama tetap: `/api/local/stream`, `/api/offline/stream`, Floating Lyrics, Discord RPC, Firebase Google Login + Firestore Sync, ProfileAccountModal, TrackOptionsMenu Portal, dan Wrapped khusus developer.
+
+---
+
+## 49. Batch C - Sort Popover Beranimasi, Top Result, dan Kategori Terpaginasikan (5 Desember 2026)
+
+Batch C memperbaiki tiga keluhan UI yang saling terpisah tanpa menyentuh jalur audio Batch A/B. Semua perubahan tetap bebas `border`, hanya menganimasikan `transform`/`opacity`, dan menghormati `prefers-reduced-motion`.
+
+### 49.1 Sort popover kustom tanpa garis
+
+- **Baru:** `src/app/components/SortPopover.tsx` - pemicu ringkas tanpa panah bawaan dan tanpa ikon kiri. Panel memakai `createPortal` ke `document.body`, `rounded-2xl`, `backdrop-blur-xl`, bayangan lembut, serta auto-flip/clamp ke viewport.
+- **Gerak:** masuk `opacity` + `scale 0.94→1` + `y -8→0` dengan `SPRING_PANEL`; label pemicu berganti lewat `AnimatePresence`; hover `bg-white/10` + `scale 1.03` + micro-rotate ikon; tekan `scale 0.96`; pil hover meluncur via `layoutId`; opsi aktif memakai pil hijau `#25F16B` dengan `Check` yang memantul dan stagger 18 ms.
+- **Aksesibilitas:** `aria-haspopup="listbox"`, `aria-expanded`, `aria-controls`, `role="listbox"`, `role="option"`, `aria-selected`; fokus awal ke opsi aktif; `Esc`, `ArrowUp`, `ArrowDown`, `Home`, `End`, `Enter`/spasi, dan fokus kembali ke pemicu saat ditutup. Saat `prefers-reduced-motion`, durasi dan stagger menjadi nol.
+- **Migrasi:** `PlaylistToolbar` (urutan lagu), `EqualizerControl` (preset EQ), dan `DeveloperPanelModal` (persona Wrapped) tidak lagi memakai `<select>` bawaan. Perilaku reset urutan ke `original` saat id/variant berubah tetap dipertahankan.
+
+### 49.2 Top Result play button
+
+- `SearchPage` kini menaruh `PlayCircle` di `absolute right-5 bottom-5` dan memberi blok teks `pr-20`, sehingga tombol tidak lagi menimpa judul/artis di kartu sempit. Tombol tetap muncul saat hover/fokus dengan `translateY` + skala elastis bawaan `primaryControl`.
+
+### 49.3 Snapshot pagination kategori
+
+- **Backend:** `categoryCache` menyimpan snapshot penuh (`CategorySnapshot`, maksimum 80 lagu) selama TTL 1 jam. Setiap permintaan hanya memotong snapshot yang sama, jadi cursor antarhalaman stabil dan tidak ada duplikat lintas halaman.
+- **Build lazy:** sumber kategori dijalankan per gelombang dengan `withUpstreamLimit` (4 konkuren), timeout per kueri 3,5 detik, dan anggaran total 7 detik. Kategori dibangun hanya saat diminta, bukan 36 kategori sekaligus.
+- **Sumber:** `categorySourcesFor()` menambah chart resmi dan playlist kurasi di atas tiga seed serta artis jangkar genre. Skor menggabungkan bobot sumber, kanal resmi, dan tumpang tindih kata kunci genre.
+- **Anti-kosong:** lagu relevan diurutkan lebih dulu; bila belum mencapai dua halaman, hasil lain dari kueri genre yang sama mengisi hingga 48 lagu. Snapshot darurat memakai daftar fallback bila seluruh upstream gagal.
+- **Kontrak API:** `CategoryTracksResponse` mendapat field aditif `totalTracks`, `totalLoaded`, `hasMore`, `nextCursor`, `page`, dan `limit`. Permintaan tanpa `page` tetap menerima halaman pertama, sehingga klien lama aman.
+- **Frontend:** `CategoryPage` menampilkan header alami (`25 lagu • Tangga Lagu`), tombol **Muat Lebih Banyak** bulat tanpa border dengan spinner, dedupe `videoId` saat menambahkan batch (mengantisipasi TTL snapshot kedaluwarsa di tengah penjelajahan), dan **Putar Semua** memutar seluruh lagu yang sudah dimuat.
+
+### 49.4 Sampul HD dan fallback per genre
+
+- **Backend:** `upgradeHdArtwork()` menaikkan thumbnail YouTube statis ke `sddefault`/`hqdefault` dan foto Google ke `=w544-h544-l90-rj`. `isGenericArtworkUrl()` menolak avatar kanal, monogram, dan placeholder.
+- **Jelajahi Semua:** kandidat sampul hanya berasal dari lagu/playlist nyata (bukan avatar artis). Bila snapshot sudah ada, sampul diambil dari lagu teratas snapshot; bila belum, kueri lagu resmi/kurasi dipakai dengan batas konkurensi `withCoverLimit` (3) agar pembukaan katalog tidak membanjiri upstream.
+- **Frontend:** `artwork.ts` menambah `isLetterAvatarArtwork()`, `upgradeArtworkSize()`, dan `categoryArtworkFallback()` (SVG gradien warna kategori + waveform). `CategoryCard` memakai rantai `coverUrl → coverFallbackUrl → retry refresh → SVG`, dan cache browse dinaikkan ke kunci `v3` agar sampul avatar lama tidak dipakai lagi. `Cover` tetap memakai rantai `onError` yang sudah ada, kini melewati avatar dan memprioritaskan `sddefault`.
+
+### 49.5 Pengujian deterministik baru
+
+- `api/_lib/categoryPagination.test.ts` (9 test): pemotongan snapshot 80 lagu, cursor halaman 2/4, halaman di luar rentang, clamp limit 1..50, upgrade art Google/YouTube, deteksi avatar, dan urutan sumber kategori tanpa duplikat.
+- `src/app/lib/artwork.hd.test.ts` (7 test): upgrade ukuran, heuristik avatar, penggantian avatar dengan thumbnail HD, dan SVG fallback yang aman dari nilai warna tidak valid.
+- Tidak ada test yang memakai jaringan nyata.
+
+### 49.6 Verifikasi
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run typecheck` | 0 error |
+| `npm test` | 19 file, 114 test lulus |
+| `npx vitest run --sequence.shuffle` | 19 file, 114 test lulus |
+| `npm run build` | lulus, 2.827 modul, 0 error/0 peringatan |
+| `npm run backend:build` | lulus |
+| Properti `border` di `src/` | 0 kecocokan |
+| Mojibake/control char di `src/` dan `reports/` | 0 kecocokan |
+| Istilah terlarang pada kode aplikasi | 0 kecocokan |
+| Diff `src/config/release.ts` dan `src/hooks/useRelease.ts` | kosong |
+| `.env.local` | utuh, ter-ignore (`.gitignore:9`), tidak ter-stage |
+
+### 49.7 Dampak & jaminan non-regresi
+
+- Urutan playlist kini memakai popover soniv yang konsisten di semua permukaan; tidak ada `<select>` bawaan yang tersisa di toolbar, EQ, dan Developer Panel.
+- Tombol putar Top Result tidak lagi menutupi teks di lebar sempit.
+- Kategori menampilkan lebih dari 30 lagu melalui halaman stabil, tidak ada duplikat saat **Muat Lebih Banyak**, dan **Putar Semua** memutar seluruh lagu yang sudah dimuat.
+- Sampul kategori berasal dari lagu/playlist nyata, beresolusi lebih tinggi, dan selalu punya fallback SVG per kategori saat gambar gagal.
+- Batch A/B (shuffle, crossfade, Automix, pre-resolve, visualizer, stream lokal zero-copy), Local Lossless, Offline Cache, Floating Lyrics, Discord RPC, Firebase Auth + Firestore Sync, `ProfileAccountModal`, `TrackOptionsMenu` Portal, dan Wrapped khusus developer tidak berubah.

@@ -12,16 +12,16 @@ import type {
 } from '../../../shared/types'
 import { BROWSE_CATEGORIES } from '../../../shared/browseCategories'
 import { fetchBrowseCategories, fetchYtmPlaylist, searchMusic, type SearchType } from '../lib/api'
-import { safeArtworkUrl, squareCropClass } from '../lib/artwork'
+import { categoryArtworkFallback, safeArtworkUrl, squareCropClass } from '../lib/artwork'
 import { formatTime } from '../lib/format'
 import { usePlayerStore } from '../store/playerStore'
 import { Cover, IconAction, PlayCircle } from '../components/Media'
-import { CloseIcon, HeartIcon, MusicNoteIcon } from '../components/AppIcons'
+import { CloseIcon, HeartIcon } from '../components/AppIcons'
 import TrackMenu from '../components/TrackMenu'
 import Tooltip from '../components/Tooltip'
 
 const RECENT_KEY = 'dengerin-recent-searches'
-const BROWSE_CACHE_KEY = 'dengerin-browse-categories-v2'
+const BROWSE_CACHE_KEY = 'dengerin-browse-categories-v3'
 const BATCH_SIZE = 12
 
 type Filter = 'all' | 'songs' | 'artists' | 'playlists'
@@ -148,6 +148,7 @@ function CategoryCard({
 
   const showShimmer = Boolean(src) && !loaded
   const showFallback = !src
+  const fallbackArt = categoryArtworkFallback(category.color)
 
   return (
     <motion.button
@@ -183,8 +184,13 @@ function CategoryCard({
       )}
 
       {showFallback && (
-        <span className="pointer-events-none absolute -bottom-1 -right-1 flex h-24 w-24 rotate-[25deg] items-center justify-center text-white/25" aria-hidden="true">
-          <MusicNoteIcon className="h-12 w-12" />
+        <span className="absolute -bottom-2 -right-4 h-[100px] w-[100px] rotate-[25deg] overflow-hidden rounded-md shadow-[0_6px_20px_rgba(0,0,0,0.45)] xl:h-[112px] xl:w-[112px]" aria-hidden="true">
+          <img
+            src={fallbackArt}
+            alt=""
+            decoding="async"
+            className="h-full w-full object-cover"
+          />
         </span>
       )}
 
@@ -547,25 +553,27 @@ export default function SearchPage() {
                         className={`mt-5 h-32 w-32 rounded-lg ${isArtist(top) ? '!rounded-full' : ''}`}
                         logoClassName="h-12 w-12"
                       />
-                      <p className="mt-4 truncate text-xl font-extrabold tracking-[-0.04em]">
-                        {isArtist(top) ? top.name : top.title}
-                      </p>
-                      <p className="mt-1 text-sm text-secondary">{isArtist(top) ? 'Artis' : top.artist}</p>
-                      <button
-                        type="button"
-                        onClick={() => isArtist(top)
-                          ? navigate(`/app/artist/${top.id}?name=${encodeURIComponent(top.name)}`)
-                          : playTrack(top, result.songs)}
-                        className="mt-4 text-xs font-bold text-secondary hover:text-ink hover:underline"
-                      >
-                        {isArtist(top) ? 'Lihat profil artis' : 'Putar sekarang'}
-                      </button>
+                      <div className="pr-20">
+                        <p className="mt-4 truncate text-xl font-extrabold tracking-[-0.04em]">
+                          {isArtist(top) ? top.name : top.title}
+                        </p>
+                        <p className="mt-1 truncate text-sm text-secondary">{isArtist(top) ? 'Artis' : top.artist}</p>
+                        <button
+                          type="button"
+                          onClick={() => isArtist(top)
+                            ? navigate(`/app/artist/${top.id}?name=${encodeURIComponent(top.name)}`)
+                            : playTrack(top, result.songs)}
+                          className="mt-4 max-w-full truncate text-xs font-bold text-secondary hover:text-ink hover:underline"
+                        >
+                          {isArtist(top) ? 'Lihat profil artis' : 'Putar sekarang'}
+                        </button>
+                      </div>
                       {!isArtist(top) && (
                         <PlayCircle
                           label={`Putar ${top.title}`}
                           playing={topActive && isPlaying}
                           onClick={() => playTrack(top, result.songs)}
-                          className="absolute bottom-5 right-5 translate-y-2 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100"
+                          className="absolute right-5 bottom-5 translate-y-2 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100"
                         />
                       )}
                     </>
