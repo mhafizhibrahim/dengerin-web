@@ -59,6 +59,7 @@ function ConnectView() {
   const sinkId = usePlayerStore((state) => state.connectSinkId)
   const sinkLabel = usePlayerStore((state) => state.connectSinkLabel)
   const setOutputTarget = usePlayerStore((state) => state.setConnectOutputTarget)
+  const setOutputHold = usePlayerStore((state) => state.setConnectOutputHold)
   const setSink = usePlayerStore((state) => state.setConnectSink)
   const track = usePlayerStore(selectCurrentTrack)
   const isPlaying = usePlayerStore((state) => state.isPlaying)
@@ -136,6 +137,17 @@ function ConnectView() {
   }
 
   const chooseOutput = (target: ConnectOutputTarget) => {
+    setError('')
+    if (target === 'host' && outputTarget === 'phone' && receiverName) {
+      // Suara desktop ditahan sampai ponsel melaporkan sudah berhenti, supaya
+      // tidak pernah ada dua sumber audio berbunyi bersamaan. AudioBridge
+      // memasang jaring aman bila ponsel terputus di tengah perpindahan.
+      setOutputHold(true)
+      setOutputTarget('host')
+      void updateConnectSession({ code, hostName, outputTarget: target }).catch(() => {})
+      return
+    }
+    setOutputHold(false)
     setOutputTarget(target)
     void updateConnectSession({ code, hostName, outputTarget: target }).catch(() => {})
   }
@@ -311,6 +323,9 @@ function ConnectView() {
             {connectLinkError && (
               <p className="mt-2 text-[11px] leading-relaxed text-accent" role="alert">{connectLinkError}</p>
             )}
+            <p className="mt-2 truncate text-center text-[10px] text-muted" title={url}>
+              {connectBase.replace(/^https?:\/\//, '')}/connect
+            </p>
           </div>
         </div>
         <div className="mt-4 min-w-0 rounded-xl bg-elevated p-3">
@@ -325,7 +340,8 @@ function ConnectView() {
         <p className="soniv-text-eyebrow text-muted">Cara pakai</p>
         <ol className="mt-3 space-y-3">
           {[
-            'Buka tautan atau ketik kode enam angka di ponsel.',
+            'Pindai QR atau buka alamat LAN di atas dari ponsel.',
+            'Masukkan kode enam angka bila halaman memintanya.',
             'Tekan Mulai dengar sekali agar audio ponsel siap diputar.',
             'Pilih Suara di ponsel, lalu kontrol putar dari mana saja.',
           ].map((step, index) => (

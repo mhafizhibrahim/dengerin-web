@@ -4,13 +4,14 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { networkInterfaces } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { apiRuntimeStats, createApiMiddleware, createLocalApiMiddleware, sweepApiCaches } from '../api/_lib/musicApi.js'
+import { apiRuntimeStats, createApiMiddleware, createLocalApiMiddleware, setLanAccessToken, sweepApiCaches } from '../api/_lib/musicApi.js'
 import {
   isDesktopAuthPath,
   isHealthPath,
   isLoopbackRequest,
   isLocalOnlyPath,
   isNetworkInfoPath,
+  isPairingPath,
 } from './accessGuard.js'
 import { createDesktopLocalRoutes } from './localRoutes.js'
 
@@ -31,6 +32,9 @@ const PORT = 3001
 const PRIVATE_IPV4 = /^(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3})$/
 /** Token LAN dibuat sekali per proses; desktop loopback tidak pernah memakainya. */
 const LAN_TOKEN = randomBytes(24).toString('hex')
+// Ponsel yang pairing lewat kode manual menerima token ini sekali dari endpoint
+// connect-session, lalu memakainya untuk stream, lirik, pencarian, dan impor.
+setLanAccessToken(LAN_TOKEN)
 
 const localApi = createLocalApiMiddleware()
 const desktopRoutes = createDesktopLocalRoutes()
@@ -564,7 +568,9 @@ const server = createServer((req, res) => {
 
   if (!loopback) {
     if (pathname.startsWith('/api/')) {
-      if (!isValidLanToken(readLanToken(req, url))) {
+      // Pairing memakai kode enam angka sebagai kuncinya; token LAN didapat
+      // dari responsnya agar input kode manual tetap berfungsi tanpa QR.
+      if (!isPairingPath(pathname) && !isValidLanToken(readLanToken(req, url))) {
         sendJson(res, 401, { error: 'Akses LAN tidak diizinkan', code: 'LAN_TOKEN_REQUIRED' })
         return
       }

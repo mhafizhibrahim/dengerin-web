@@ -8,6 +8,7 @@ import {
   isLoopbackOnlyRequest,
   isLoopbackRequest,
   isNetworkInfoPath,
+  isPairingPath,
 } from './accessGuard'
 
 describe('accessGuard', () => {
@@ -59,5 +60,13 @@ describe('accessGuard', () => {
     expect(isLoopbackOnlyRequest('/api/stream', 'GET')).toBe(false)
     expect(isLoopbackOnlyRequest('/api/browse', 'GET')).toBe(false)
     expect(isLoopbackOnlyRequest('/health', 'POST')).toBe(false)
+  })
+
+  it('hanya endpoint pairing yang boleh tanpa token LAN', () => {
+    expect(isPairingPath('/api/connect-session')).toBe(true)
+    expect(isPairingPath('/api/connect-session/')).toBe(false)
+    expect(isPairingPath('/api/search')).toBe(false)
+    expect(isPairingPath('/api/stream')).toBe(false)
+    expect(isPairingPath('/api/connect-token')).toBe(false)
   })
 })

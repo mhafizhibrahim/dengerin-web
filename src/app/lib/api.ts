@@ -6,9 +6,12 @@ import type {
   CategoryTracksResponse,
   ConnectCommandType,
   ConnectOutputTarget,
+  ConnectRepeatMode,
   ConnectSessionCommand,
+  ConnectSessionPlaylist,
   ConnectSessionResponse,
   ConnectSessionTrack,
+  ConnectSpotifyImport,
   HomeResponse,
   LocalLibrary,
   ResolvedTrack,
@@ -424,9 +427,15 @@ export type ConnectSessionUpdate = {
   hostName?: string
   receiverName?: string | null
   outputTarget?: ConnectOutputTarget
+  receiverOutput?: ConnectOutputTarget
   track?: ConnectSessionTrack | null
   isPlaying?: boolean
   positionSec?: number
+  queue?: ConnectSessionTrack[]
+  playlists?: ConnectSessionPlaylist[]
+  shuffle?: boolean
+  repeat?: ConnectRepeatMode
+  volume?: number
 }
 
 export function fetchConnectSession(code: string, signal?: AbortSignal) {
@@ -437,16 +446,27 @@ export function updateConnectSession(input: ConnectSessionUpdate, signal?: Abort
   return postJson<ConnectSessionResponse>('/api/connect-session', input, signal, CONNECT_REQUEST_TIMEOUT_MS)
 }
 
+export type ConnectCommandExtras = {
+  track?: ConnectSessionTrack | null
+  playlistId?: string
+  shuffle?: boolean
+  repeat?: ConnectRepeatMode
+  output?: ConnectOutputTarget
+  spotify?: ConnectSpotifyImport
+}
+
 export function sendConnectCommand(
   code: string,
   type: ConnectCommandType,
   value?: number,
   receiverName?: string,
+  extras?: ConnectCommandExtras,
 ) {
   const command: ConnectSessionCommand = {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     type,
     ...(typeof value === 'number' ? { value } : {}),
+    ...(extras ?? {}),
   }
   return postJson<ConnectSessionResponse>('/api/connect-session', {
     code,

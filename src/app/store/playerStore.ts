@@ -102,6 +102,8 @@ interface PlayerState {
   connectHostName: string
   connectReceiverName: string | null
   connectOutputTarget: ConnectOutputTarget
+  /** Menahan suara desktop sesaat saat output beralih dari ponsel agar tidak tumpang tindih. */
+  connectOutputHold: boolean
   connectSinkId: string
   connectSinkLabel: string
   panelMode: PanelMode
@@ -142,7 +144,9 @@ interface PlayerState {
   setVolume: (value: number) => void
   toggleMute: () => void
   cycleRepeat: () => void
+  setRepeat: (mode: RepeatMode) => void
   toggleShuffle: () => void
+  setShuffle: (value: boolean) => void
   setPanel: (mode: PanelMode, open?: boolean) => void
   closePanel: () => void
   togglePanel: () => void
@@ -191,6 +195,7 @@ interface PlayerState {
   clearSleepTimer: () => void
   setConnectReceiverName: (name: string | null) => void
   setConnectOutputTarget: (target: ConnectOutputTarget) => void
+  setConnectOutputHold: (value: boolean) => void
   setConnectSink: (deviceId: string, label: string) => void
 }
 
@@ -590,6 +595,7 @@ export const usePlayerStore = create<PlayerState>()(
       connectHostName: 'soniv Desktop',
       connectReceiverName: null,
       connectOutputTarget: 'host',
+      connectOutputHold: false,
       connectSinkId: '',
       connectSinkLabel: '',
       panelMode: 'info',
@@ -747,8 +753,20 @@ export const usePlayerStore = create<PlayerState>()(
       cycleRepeat: () => set((state) => ({
         repeat: state.repeat === 'off' ? 'all' : state.repeat === 'all' ? 'one' : 'off',
       })),
+      setRepeat: (mode) => set({
+        repeat: mode === 'all' || mode === 'one' ? mode : 'off',
+        endedTrackId: null,
+      }),
       toggleShuffle: () => set((state) => {
         const shuffle = !state.shuffle
+        return {
+          shuffle,
+          shuffleOrder: shuffle ? buildShuffleOrder(state.queue.length, state.index) : [],
+        }
+      }),
+      setShuffle: (value) => set((state) => {
+        const shuffle = Boolean(value)
+        if (shuffle === state.shuffle) return state
         return {
           shuffle,
           shuffleOrder: shuffle ? buildShuffleOrder(state.queue.length, state.index) : [],
@@ -1118,6 +1136,7 @@ export const usePlayerStore = create<PlayerState>()(
         connectReceiverName: name?.trim() ? name.trim().slice(0, 60) : null,
       }),
       setConnectOutputTarget: (target) => set({ connectOutputTarget: target === 'phone' ? 'phone' : 'host' }),
+      setConnectOutputHold: (value) => set({ connectOutputHold: Boolean(value) }),
       setConnectSink: (deviceId, label) => set({
         connectSinkId: deviceId,
         connectSinkLabel: label.slice(0, 80),

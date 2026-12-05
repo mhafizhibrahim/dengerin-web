@@ -288,13 +288,52 @@ export interface ResolvedTrack {
 /** Output suara sesi sambung perangkat: komputer atau ponsel. */
 export type ConnectOutputTarget = 'host' | 'phone'
 
-/** Perintah ringan yang dikirim ponsel ke komputer. */
-export type ConnectCommandType = 'play' | 'pause' | 'next' | 'prev' | 'seek'
+/** Mode ulang yang bisa dikendalikan dari ponsel maupun desktop. */
+export type ConnectRepeatMode = 'off' | 'all' | 'one'
+
+/** Perintah ringan yang dikirim ponsel ke komputer (dan sebaliknya lewat sesi). */
+export type ConnectCommandType =
+  | 'play'
+  | 'pause'
+  | 'next'
+  | 'prev'
+  | 'seek'
+  | 'shuffle'
+  | 'repeat'
+  | 'volume'
+  | 'playTrack'
+  | 'playPlaylist'
+  | 'importPlaylist'
+  | 'output'
+
+/**
+ * Playlist Spotify hasil impor dari ponsel. Cukup kirim tautannya agar desktop
+ * mengunduh detailnya sendiri; daftar lagu hanya dipakai untuk playlist kecil.
+ */
+export interface ConnectSpotifyImport {
+  id?: string
+  name?: string
+  coverUrl?: string
+  description?: string
+  url?: string
+  tracks?: Array<{
+    title: string
+    artist: string
+    durationMs: number
+    coverUrl: string
+  }>
+}
 
 export interface ConnectSessionCommand {
   id: string
   type: ConnectCommandType
   value?: number
+  track?: ConnectSessionTrack | null
+  playlistId?: string
+  shuffle?: boolean
+  repeat?: ConnectRepeatMode
+  output?: ConnectOutputTarget
+  spotify?: ConnectSpotifyImport
 }
 
 export interface ConnectSessionTrack {
@@ -306,20 +345,39 @@ export interface ConnectSessionTrack {
   duration: number
 }
 
+/** Ringkasan playlist desktop agar bisa dipilih dari ponsel. */
+export interface ConnectSessionPlaylist {
+  id: string
+  name: string
+  coverUrl: string
+  trackCount: number
+}
+
 /** State sinkronisasi ringan untuk satu ruang sambung perangkat. */
 export interface ConnectSession {
   code: string
   hostName: string
   receiverName: string | null
   outputTarget: ConnectOutputTarget
+  /** Output yang benar-benar aktif di ponsel; dipakai desktop sebelum membunyikan suara lagi. */
+  receiverOutput?: ConnectOutputTarget
   track: ConnectSessionTrack | null
   isPlaying: boolean
   positionSec: number
   updatedAt: number
+  /** Antrean ringkas untuk tampilan remote (dibatasi server). */
+  queue?: ConnectSessionTrack[]
+  /** Playlist desktop yang bisa dipilih dari ponsel. */
+  playlists?: ConnectSessionPlaylist[]
+  shuffle?: boolean
+  repeat?: ConnectRepeatMode
+  volume?: number
   command?: ConnectSessionCommand | null
 }
 
 export interface ConnectSessionResponse {
   session: ConnectSession | null
   url?: string
+  /** Token LAN untuk ponsel yang pairing lewat kode manual (bukan loopback). */
+  token?: string
 }

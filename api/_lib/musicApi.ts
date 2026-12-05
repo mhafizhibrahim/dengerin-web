@@ -11,8 +11,11 @@ import type {
   BrowseCategoriesResponse,
   ConnectCommandType,
   ConnectOutputTarget,
+  ConnectRepeatMode,
   ConnectSession,
+  ConnectSessionPlaylist,
   ConnectSessionTrack,
+  ConnectSpotifyImport,
   BrowseCategory,
   CategoryTracksResponse,
   HomeResponse,
@@ -105,7 +108,20 @@ const IMAGE_CACHE_CONTROL = 'public, max-age=604800, s-maxage=604800, immutable'
 /** Sesi sambung perangkat living di memori dan kedaluwarsa setelah dua jam. */
 const CONNECT_TTL = 2 * 60 * 60 * 1000
 const CONNECT_CODE = /^\d{6}$/
-const CONNECT_COMMANDS = new Set<ConnectCommandType>(['play', 'pause', 'next', 'prev', 'seek'])
+const CONNECT_COMMANDS = new Set<ConnectCommandType>([
+  'play',
+  'pause',
+  'next',
+  'prev',
+  'seek',
+  'shuffle',
+  'repeat',
+  'volume',
+  'playTrack',
+  'playPlaylist',
+  'importPlaylist',
+  'output',
+])
 
 /** Metadata stream disimpan, byte audio tidak pernah ditampung di memori. */
 export interface StreamMetadata {
@@ -2554,6 +2570,22 @@ function isLoopbackClient(req: IncomingMessage): boolean {
   return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1'
 }
 
+let lanAccessToken = ''
+
+/**
+ * Token LAN proses backend standalone. Ponsel yang masuk lewat kode manual
+ * belum punya token, jadi respons pairing memberikannya setelah kode cocok.
+ */
+export function setLanAccessToken(token: string): void {
+  const next = token.trim()
+  lanAccessToken = /^[a-f0-9]{32,128}$/i.test(next) ? next : ''
+}
+
+function pairingToken(req: IncomingMessage): string | undefined {
+  if (!lanAccessToken || isLoopbackClient(req)) return undefined
+  return lanAccessToken
+}
+
 function connectRateStatus(req: IncomingMessage): { limited: boolean; retryAfter: number } {
   const key = connectClientKey(req)
   const now = Date.now()
@@ -2622,6 +2654,79 @@ function connectTrack(value: unknown): ConnectSessionTrack | null {
     artist: textField(item.artist, 'Artis'),
     coverUrl: textField(item.coverUrl),
     duration: numberField(item.duration),
+  }
+}
+
+/** Antrean remote dibatasi agar payload sesi tetap ringan. */
+const CONNECT_QUEUE_LIMIT = 100
+
+function connectQueue(value: unknown): ConnectSessionTrack[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  return value
+    .map(connectTrack)
+    .filter((item): item is ConnectSessionTrack => Boolean(item))
+    .slice(0, CONNECT_QUEUE_LIMIT)
+}
+
+function connectPlaylist(value: unknown): ConnectSessionPlaylist | null {
+  if (!value || typeof value !== 'object') return null
+  const item = value as LooseItem
+  const id = textField(item.id)
+  if (!id) return null
+  return {
+    id,
+    name: textField(item.name, 'Playlist'),
+    coverUrl: textField(item.coverUrl),
+    trackCount: Math.max(0, Math.round(numberField(item.trackCount))),
+  }
+}
+
+function connectPlaylists(value: unknown): ConnectSessionPlaylist[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  return value
+    .map(connectPlaylist)
+    .filter((item): item is ConnectSessionPlaylist => Boolean(item))
+    .slice(0, 40)
+}
+
+function isConnectRepeat(value: unknown): value is ConnectRepeatMode {
+  return value === 'off' || value === 'all' || value === 'one'
+}
+
+/** Impor Spotify dari ponsel dibatasi agar body sesi tetap di bawah 64 KB. */
+const CONNECT_SPOTIFY_TRACK_LIMIT = 300
+
+function connectSpotifyImport(value: unknown): ConnectSpotifyImport | null {
+  if (!value || typeof value !== 'object') return null
+  const item = value as LooseItem
+  const rawUrl = typeof item.url === 'string' ? item.url.trim().slice(0, 500) : ''
+  const id = textField(item.id)
+  const name = textField(item.name)
+  // Cukup tautan (desktop mengunduh detail) atau id+nama + daftar lagu kecil.
+  if (!rawUrl && (!id || !name)) return null
+  const tracks = Array.isArray(item.tracks) ? item.tracks : []
+  const parsedTracks = tracks
+    .map((track) => {
+      if (!track || typeof track !== 'object') return null
+      const row = track as LooseItem
+      const title = textField(row.title)
+      if (!title) return null
+      return {
+        title,
+        artist: textField(row.artist, 'Artis'),
+        durationMs: numberField(row.durationMs),
+        coverUrl: textField(row.coverUrl),
+      }
+    })
+    .filter((track): track is NonNullable<ConnectSpotifyImport['tracks']>[number] => Boolean(track))
+    .slice(0, CONNECT_SPOTIFY_TRACK_LIMIT)
+  return {
+    id: id || undefined,
+    name: name || undefined,
+    coverUrl: textField(item.coverUrl) || undefined,
+    description: typeof item.description === 'string' ? item.description.slice(0, 1000) : undefined,
+    url: rawUrl || undefined,
+    tracks: parsedTracks.length ? parsedTracks : undefined,
   }
 }
 
@@ -3489,7 +3594,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
           sendJson(res, 404, { session: null, url: connectUrl(code), error: 'Ruang sambung tidak ditemukan', code: 'CONNECT_SESSION_NOT_FOUND' })
           return
         }
-        sendJson(res, 200, { session: publicConnectSession(session), url: connectUrl(code) })
+        sendJson(res, 200, { session: publicConnectSession(session), url: connectUrl(code), token: pairingToken(req) })
         return
       }
 
@@ -3498,8 +3603,9 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
         const requested = textField(body.code, url.searchParams.get('code')?.trim() ?? '')
         const hasRequestedCode = CONNECT_CODE.test(requested)
 
-        // Ponsel di LAN hanya boleh memperbarui ruang yang sudah dibuat desktop.
-        if (hasRequestedCode && !isLoopbackClient(req) && !connectSessions.get(requested)) {
+        // Ponsel di LAN hanya boleh memperbarui ruang yang sudah dibuat desktop;
+        // tanpa kode sah, klien LAN tidak boleh membuat ruang baru (dan token).
+        if (!isLoopbackClient(req) && (!hasRequestedCode || !connectSessions.get(requested))) {
           recordConnectFailure(req)
           sendJson(res, 404, { session: null, url: connectUrl(requested), error: 'Ruang sambung tidak ditemukan', code: 'CONNECT_SESSION_NOT_FOUND' })
           return
@@ -3515,10 +3621,16 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
               hostName: 'soniv Desktop',
               receiverName: null,
               outputTarget: 'host',
+              receiverOutput: 'host',
               track: null,
               isPlaying: false,
               positionSec: 0,
               updatedAt: now,
+              queue: [],
+              playlists: [],
+              shuffle: false,
+              repeat: 'off',
+              volume: 0.72,
               command: null,
             }
 
@@ -3529,9 +3641,22 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
             : null
         }
         if (isConnectOutput(body.outputTarget)) session.outputTarget = body.outputTarget
+        // Hanya ponsel yang melaporkan output yang benar-benar aktif di sana.
+        if (isConnectOutput(body.receiverOutput)) session.receiverOutput = body.receiverOutput
         if ('track' in body) session.track = connectTrack(body.track)
         if (typeof body.isPlaying === 'boolean') session.isPlaying = body.isPlaying
         if ('positionSec' in body) session.positionSec = numberField(body.positionSec)
+        if ('queue' in body) {
+          const queue = connectQueue(body.queue)
+          if (queue) session.queue = queue
+        }
+        if ('playlists' in body) {
+          const playlists = connectPlaylists(body.playlists)
+          if (playlists) session.playlists = playlists
+        }
+        if (typeof body.shuffle === 'boolean') session.shuffle = body.shuffle
+        if (isConnectRepeat(body.repeat)) session.repeat = body.repeat
+        if ('volume' in body) session.volume = Math.max(0, Math.min(1, numberField(body.volume, session.volume ?? 0.72)))
         if ('command' in body) {
           if (body.command && typeof body.command === 'object') {
             const command = body.command as LooseItem
@@ -3542,6 +3667,12 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
                 value: typeof command.value === 'number' && Number.isFinite(command.value)
                   ? Math.max(0, command.value)
                   : undefined,
+                track: 'track' in command ? connectTrack(command.track) : undefined,
+                playlistId: typeof command.playlistId === 'string' ? textField(command.playlistId) : undefined,
+                shuffle: typeof command.shuffle === 'boolean' ? command.shuffle : undefined,
+                repeat: isConnectRepeat(command.repeat) ? command.repeat : undefined,
+                output: isConnectOutput(command.output) ? command.output : undefined,
+                spotify: connectSpotifyImport(command.spotify) ?? undefined,
               }
             }
           } else {
@@ -3552,7 +3683,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
 
         session.updatedAt = now
         connectSessions.set(code, session)
-        sendJson(res, 200, { session: publicConnectSession(session), url: connectUrl(code) })
+        sendJson(res, 200, { session: publicConnectSession(session), url: connectUrl(code), token: pairingToken(req) })
         return
       }
 

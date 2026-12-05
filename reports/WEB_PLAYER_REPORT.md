@@ -5355,3 +5355,61 @@ Tidak ada tag Git maupun rilis publik yang dibuat pada revisi ini; pengujian man
 | `npm run build` | lulus, 0 error/0 warning |
 | Ukur `/api/home` (sin1) | time_starttransfer ~0,58 s |
 | Ukur `/api/stream` warm (sin1) | time_starttransfer ~1,25 s |
+
+## 55. Revisi 58 - soniv Connect dan web player ditutup kembali (6 Desember 2026)
+
+### 55.1 Status web player
+
+Revisi 57 membuka web player secara bawaan. Revisi ini mengembalikannya ke mode tertutup: `VITE_ENABLE_WEB_PLAYER` kini harus bernilai `true` agar `/app/*` tampil penuh di browser. Tanpa variabel tersebut, pengunjung web melihat halaman Coming Soon; aplikasi desktop (`__TAURI_INTERNALS__`) selalu mendapat pemutar penuh. `.env.example` diperbarui agar tidak lagi menyesatkan.
+
+Rute `/connect` tetap publik dan tidak memerlukan akun. Halaman ini menampilkan ajakan mengunduh aplikasi desktop lebih dulu, input kode enam angka, pemindai QR, dan panduan membuka alamat LAN komputer.
+
+### 55.2 Pairing kode dan QR
+
+- `server/accessGuard.ts` menambah `isPairingPath('/api/connect-session')`; hanya endpoint ini yang boleh diakses dari LAN tanpa token.
+- Kode enam angka berlaku sebagai kunci pairing. Respons GET/POST yang kodenya sah mengirim token LAN proses backend (`pairingToken`) sehingga input kode manual di ponsel tetap berfungsi tanpa QR.
+- Klien LAN tidak boleh membuat ruang sambung baru; POST tanpa kode sah atau dengan kode tak dikenal dibalas `404 CONNECT_SESSION_NOT_FOUND`.
+- Permintaan loopback tetap tidak menerima token. `/api/network-info` dan `/health` tetap loopback-only.
+- Batas 10 percobaan gagal per menit dan TTL sesi dua jam tidak berubah. Polling ponsel memakai jeda adaptif 900 ms, 7,2 detik saat kode belum ditemukan, 9 detik saat dibatasi, dan 2,7 detik untuk gangguan jaringan biasa.
+- QR di panel desktop memuat `http://<ip-lan>:3001/connect?code=...&token=...`. Ponsel menyimpan token di `sessionStorage` lalu menghapusnya dari address bar.
+
+### 55.3 Remote ponsel
+
+Remote memakai lima tab: Putar, Lirik, Cari, Beranda, dan Playlist. Desktop menerbitkan lagu aktif, posisi, status putar, antrean (maksimal 40 lagu), ringkasan playlist (maksimal 20), shuffle, repeat, dan volume pada setiap siklus sinkronisasi. Server tetap membatasi antrean 100 lagu dan playlist 40 agar payload sesi ringan (body maksimum 64 KB).
+
+Perintah yang didukung: `play`, `pause`, `next`, `prev`, `seek`, `shuffle`, `repeat`, `volume`, `playTrack`, `playPlaylist`, `importPlaylist`, dan `output`.
+
+- Memilih lagu dari Cari/Beranda atau memutar playlist desktop mengirim perintah ke komputer; lagu baru mengikuti output yang sedang aktif.
+- Lirik diambil dari `/api/lyrics` dan mengikuti waktu audio ponsel saat output di ponsel, atau posisi sesi saat output di komputer.
+- Impor Spotify cukup mengirim tautan playlist. Ponsel memvalidasi lewat API LAN, lalu desktop mengunduh detail dan menyimpannya sebagai playlist `spotify_import`; daftar playlist di ponsel ikut diperbarui.
+- Ponsel mendaftarkan `receiverName` ulang bila ruang sambung belum mengenalnya, sehingga sambungan tetap terdeteksi setelah desktop restart atau tombol Putuskan ditekan.
+
+### 55.4 Perpindahan output tanpa audio ganda
+
+- Saat target output adalah ponsel, master gain desktop menjadi 0. Ponsel hanya berbunyi setelah pengguna menekan tombol gestur "Mulai dengar" atau memilih lagu.
+- Desktop ke ponsel: desktop langsung bisu, ponsel menunggu gestur sebelum berbunyi.
+- Ponsel ke komputer: ponsel menghentikan audionya lebih dulu, lalu mengirim perintah `output` beserta posisi detik saat ini. Desktop melakukan seek ke posisi tersebut sebelum membunyikan suara.
+- Komputer ke ponsel lalu kembali ke komputer: desktop memasang `connectOutputHold` dan tetap bisu sampai ponsel melaporkan `receiverOutput === 'host'`. Bila ponsel hilang di tengah perpindahan, `AudioBridge` melepas hold setelah 5 detik agar desktop tidak bisu selamanya.
+- Slider volume ponsel mengatur volume desktop saat output di komputer, dan mengatur volume speaker ponsel saat output di ponsel.
+
+### 55.5 Verifikasi
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run typecheck` | 0 error |
+| `npm test` | 25 file, **171 test lulus** |
+| `npm run build` | lulus, 0 error/0 warning |
+| `npm run backend:build` | lulus; metadata v1.0.0 |
+| Uji pairing LAN (instance uji port 3011) | GET dengan kode sah mengembalikan token yang sama dengan `/api/network-info` |
+| Uji gerbang token LAN | `/api/home` tanpa token `401`; rute API dengan token melewati gerbang (bukan `401`) |
+| Uji kode tak dikenal dari LAN | POST `404`; klien LAN tidak bisa membuat sesi |
+| Uji `/connect` dari LAN | `200`, memuat root SPA |
+| Uji `/api/network-info` dari LAN | `403 LOOPBACK_ONLY` |
+| `npm run tauri:build` | lulus; installer NSIS 29,23 MiB |
+| `npm run package:local` | lulus; ZIP portabel dan `SHA256SUMS.txt` diperbarui |
+
+Verifikasi audio lintas perangkat (QR kamera, perpindahan output, lirik, dan impor Spotify) tetap perlu dilakukan di ponsel fisik setelah installer baru dipasang; pengujian otomatis di atas memverifikasi kontrak API, gerbang keamanan, dan build.
+
+### 55.6 Artefak
+
+`release/soniv-setup.exe`, `release/soniv-portable.zip`, dan `release/SHA256SUMS.txt` dibuat ulang dari commit Revisi 58. Folder `release/` tetap di-ignore dan tidak masuk commit.

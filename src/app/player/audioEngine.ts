@@ -1230,7 +1230,7 @@ export class AudioEngine {
 
   applyVolume(): void {
     const state = usePlayerStore.getState()
-    const phoneSpeaker = state.connectOutputTarget === 'phone'
+    const phoneSpeaker = state.connectOutputTarget === 'phone' || state.connectOutputHold
     const base = phoneSpeaker || state.muted
       ? 0
       : Math.max(0, Math.min(1, state.volume)) * this.sleepFactor

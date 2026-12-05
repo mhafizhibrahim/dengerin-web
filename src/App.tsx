@@ -23,9 +23,8 @@ function RouteFallback() {
 
 export default function App() {
   const isDesktopApp = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
-  // Web player terbuka secara bawaan. Setel VITE_ENABLE_WEB_PLAYER=false untuk
-  // menampilkan halaman Coming Soon kembali (mis. saat maintenance).
-  const isWebPlayerEnabled = import.meta.env.VITE_ENABLE_WEB_PLAYER !== 'false'
+  // Web player ditutup dulu (Coming Soon). Setel VITE_ENABLE_WEB_PLAYER=true untuk membuka.
+  const isWebPlayerEnabled = import.meta.env.VITE_ENABLE_WEB_PLAYER === 'true'
   const redirectToPlayer = <Navigate to="/app" replace />
   const isLyricsOverlay =
     isLyricsOverlayWindow() ||

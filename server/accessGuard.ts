@@ -27,6 +27,15 @@ export function isDesktopAuthPath(pathname: string): boolean {
   return pathname.startsWith('/api/auth/google/')
 }
 
+/**
+ * Ruang sambung boleh dibuka dari LAN tanpa token: kode enam angka adalah
+ * kunci pairing, dan responsnya memberikan token LAN untuk rute lain.
+ * Ini yang membuat input kode manual di ponsel tetap bisa dipakai.
+ */
+export function isPairingPath(pathname: string): boolean {
+  return pathname === '/api/connect-session'
+}
+
 export function isHealthPath(pathname: string, method: string): boolean {
   return pathname === '/health' && (method === 'GET' || method === 'HEAD')
 }
