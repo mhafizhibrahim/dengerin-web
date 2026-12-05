@@ -32,8 +32,8 @@
   "bundle": {
     "active": true,
     "targets": ["nsis"],
-    "publisher": "Muhammad Hafizh Ibrahim",
-    "copyright": "Copyright © 2026 Muhammad Hafizh Ibrahim",
+    "publisher": "huezastudios",
+    "copyright": "Copyright © 2026 huezastudios",
     "shortDescription": "soniv - pemutar musik desktop dan web",
     "longDescription": "soniv adalah pemutar musik ringan untuk desktop dan web dengan streaming audio, lirik tersinkron, koleksi lokal, dan Discord Rich Presence.",
     "category": "Entertainment",

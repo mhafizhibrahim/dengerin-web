@@ -86,4 +86,4 @@ reports/             laporan teknis revisi
 
 ## Lisensi
 
-MIT © 2026 Muhammad Hafizh Ibrahim. Lihat [LICENSE](LICENSE).
+MIT © 2026 huezastudios. Lihat [LICENSE](LICENSE).

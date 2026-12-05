@@ -2,7 +2,7 @@
 name = "soniv-desktop"
 version = "1.0.0"
 description = "soniv - music player for web and desktop"
-authors = ["Muhammad Hafizh Ibrahim"]
+authors = ["huezastudios"]
 license = "MIT"
 edition = "2021"
 

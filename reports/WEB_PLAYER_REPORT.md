@@ -3177,7 +3177,7 @@ Seluruh pergantian warna aksen lama ke `#25F16B` dilakukan di `src/app/app.css`,
 
 #### 35.4.5 Dokumentasi open-source
 
-- `LICENSE` **(baru)**: MIT, `Copyright (c) 2026 Muhammad Hafizh Ibrahim`.
+- `LICENSE` **(baru)**: MIT, `Copyright (c) 2026 huezastudios`.
 - `README.md` **(baru)**: logo soniv, badge React/TypeScript/Vite/Node.js/Tauri/Rust, fitur unggulan, tautan GitHub Releases, panduan `npm install`/`npm run tauri:dev`/`npm run tauri:build`, cara mengisi `SONIV_DISCORD_CLIENT_ID`, struktur proyek, dan lisensi.
 - `README.txt` lama dihapus agar tidak menduplikasi dokumentasi.
 
@@ -5276,7 +5276,7 @@ Non-regresi yang diverifikasi tetap utuh: audio Batch A/B dan `streamLocal()` ze
 
 ### 53.2 Metadata, lisensi, dan CSP produksi
 
-- `bundle.publisher` = `Muhammad Hafizh Ibrahim`, `bundle.copyright` = `Copyright © 2026 Muhammad Hafizh Ibrahim`, deskripsi pendek/panjang, `category` = `Entertainment`, `license` = `MIT`, dan `licenseFile` = `../LICENSE` (halaman lisensi NSIS).
+- `bundle.publisher` = `huezastudios`, `bundle.copyright` = `Copyright © 2026 huezastudios`, deskripsi pendek/panjang, `category` = `Entertainment`, `license` = `MIT`, dan `licenseFile` = `../LICENSE` (halaman lisensi NSIS).
 - `src-tauri/Cargo.toml` memakai `authors`, `license`, dan `description` yang sama agar metadata biner konsisten.
 - `THIRD_PARTY_LICENSES.txt` di root memuat MIT soniv, disclaimer bahwa lisensi hanya mencakup kode sumber (bukan konten media pihak ketiga), notice Node.js MIT, serta notice Tauri, React, Vite, Framer Motion, Zustand (MIT), dan Lucide (ISC).
 - `scripts/sync-license.mjs` menyalin notice ke `src-tauri/resources/` agar ikut dibundel installer. Tab **Pembaruan & Tentang** menampilkan ringkasan lisensi tanpa properti `border`.
