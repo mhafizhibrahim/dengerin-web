@@ -730,14 +730,31 @@ export const usePlayerStore = create<PlayerState>()(
         return id
       },
 
-      addImportedPlaylist: (playlist) => set((state) => ({
-        playlists: dedupePlaylists([{ ...playlist, tracks: capTracks(playlist.tracks) }, ...state.playlists]),
-        playlistCovers: rememberRecord(
-          state.playlistCovers ?? {},
-          { [playlist.spotifyId || playlist.id]: playlist.coverUrl || '' },
-          MAX_PLAYLIST_COVERS,
-        ),
-      })),
+      addImportedPlaylist: (playlist) => set((state) => {
+        const coverKey = playlist.spotifyId || playlist.id
+        const existing = state.playlists.find((item) => (
+          item.id === playlist.id
+          || Boolean(playlist.spotifyId && item.spotifyId === playlist.spotifyId)
+        ))
+        // Re-sync tidak boleh menghapus sampul playlist lama bila respons baru kosong.
+        const preservedCover = playlist.coverUrl
+          || existing?.coverUrl
+          || state.playlistCovers?.[coverKey]
+          || ''
+        const next: LocalPlaylist = {
+          ...playlist,
+          coverUrl: preservedCover || undefined,
+          tracks: capTracks(playlist.tracks),
+        }
+        return {
+          playlists: dedupePlaylists([next, ...state.playlists]),
+          playlistCovers: rememberRecord(
+            state.playlistCovers ?? {},
+            { [coverKey]: preservedCover },
+            MAX_PLAYLIST_COVERS,
+          ),
+        }
+      }),
 
       saveYtmPlaylist: (playlist) => {
         const state = get()

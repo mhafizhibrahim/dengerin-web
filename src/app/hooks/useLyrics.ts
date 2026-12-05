@@ -7,11 +7,13 @@ import {
   readLyricOffset,
   writeLyricOffset,
 } from '../lib/lyricOffset'
-import { getProgressTime } from '../player/playbackProgress'
+import { audioEngine } from '../player/audioEngine'
 import { usePlayerStore } from '../store/playerStore'
 import { useLyricMotion } from '../lib/lyricMotion'
 
 const MANUAL_SCROLL_PAUSE_MS = 3500
+/** Selisih durasi audio vs metadata yang memicu satu pengambilan ulang. */
+const DURATION_REFRESH_THRESHOLD = 5
 
 export function useLyrics(track: Track | null, autoScroll = true) {
   const [lines, setLines] = useState<LyricLine[]>([])
@@ -27,9 +29,12 @@ export function useLyrics(track: Track | null, autoScroll = true) {
   const pausedUntilRef = useRef(0)
   const resumeTimerRef = useRef(0)
   const resumeScrollRef = useRef<() => void>(() => {})
+  const refreshedTrackRef = useRef('')
 
   const trackId = track?.id ?? ''
   const endedTrackId = usePlayerStore((state) => state.endedTrackId)
+  const isPlaying = usePlayerStore((state) => state.isPlaying)
+  const audioDuration = usePlayerStore((state) => state.duration)
   const ended = Boolean(trackId && endedTrackId === trackId)
   const lyricMotion = useLyricMotion()
 
@@ -50,6 +55,10 @@ export function useLyrics(track: Track | null, autoScroll = true) {
   }, [trackId])
 
   useEffect(() => {
+    refreshedTrackRef.current = ''
+  }, [trackId])
+
+  useEffect(() => {
     if (!track) {
       setLines([])
       setHasTiming(false)
@@ -65,7 +74,9 @@ export function useLyrics(track: Track | null, autoScroll = true) {
     setLines([])
     setHasTiming(false)
     setActive(-1)
-    fetchLyrics(track, controller.signal)
+    // Durasi audio asli lebih akurat untuk memilih lirik yang tepat.
+    const duration = audioDuration > 0 ? audioDuration : track.duration
+    fetchLyrics(track, controller.signal, duration)
       .then((result) => {
         if (cancelled) return
         setLines(result.lines)
@@ -84,22 +95,58 @@ export function useLyrics(track: Track | null, autoScroll = true) {
     }
   }, [track?.id])
 
+  /**
+   * Bila durasi audio ternyata beda jauh dari metadata, ambil ulang sekali
+   * dengan durasi asli. Dilindungi `refreshedTrackRef` agar tidak berulang.
+   */
+  useEffect(() => {
+    if (!track || !trackId || loading) return
+    if (!audioDuration || !track.duration) return
+    if (Math.abs(audioDuration - track.duration) <= DURATION_REFRESH_THRESHOLD) return
+    if (refreshedTrackRef.current === trackId) return
+    refreshedTrackRef.current = trackId
+    const controller = new AbortController()
+    let cancelled = false
+    fetchLyrics(track, controller.signal, audioDuration)
+      .then((result) => {
+        if (cancelled) return
+        setLines(result.lines)
+        setHasTiming(result.hasTiming)
+        setActive(-1)
+      })
+      .catch((reason: unknown) => {
+        if (reason instanceof DOMException && reason.name === 'AbortError') return
+      })
+    return () => {
+      cancelled = true
+      controller.abort()
+    }
+  }, [audioDuration, loading, track, trackId])
+
   useEffect(() => {
     if (!hasTiming || !lines.length || ended) return
     let frame = 0
-    const tick = () => {
-      const current = getProgressTime() + offsetMs / 1000
+
+    const compute = () => {
+      // Baca langsung dari audio engine agar highlight presisi per frame.
+      const current = audioEngine.getCurrentTime() + offsetMs / 1000
       let found = -1
       for (let index = 0; index < lines.length; index += 1) {
         if (lines[index].time > current) break
         found = index
       }
       setActive((previous) => (previous === found ? previous : found))
-      frame = window.requestAnimationFrame(tick)
     }
-    frame = window.requestAnimationFrame(tick)
+
+    compute()
+    if (!isPlaying) return
+    const loop = () => {
+      compute()
+      frame = window.requestAnimationFrame(loop)
+    }
+    frame = window.requestAnimationFrame(loop)
     return () => window.cancelAnimationFrame(frame)
-  }, [lines, offsetMs, hasTiming, ended])
+  }, [lines, offsetMs, hasTiming, ended, isPlaying])
 
   useEffect(() => {
     if (!ended || !lines.length) return
@@ -161,10 +208,10 @@ export function useLyrics(track: Track | null, autoScroll = true) {
   resumeScrollRef.current = revealActiveLine
 
   useEffect(() => {
-    if (!autoScroll || active < 0) return
+    if (!autoScroll || active < 0 || !hasTiming) return
     if (pausedUntilRef.current > performance.now()) return
     revealActiveLine()
-  }, [active, autoScroll, lines, revealActiveLine])
+  }, [active, autoScroll, hasTiming, lines, revealActiveLine])
 
   useEffect(() => () => {
     if (resumeTimerRef.current) window.clearTimeout(resumeTimerRef.current)

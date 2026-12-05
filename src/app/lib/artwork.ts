@@ -3,7 +3,7 @@ import { apiUrl } from './api'
 
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/
 
-export type ThumbnailVariant = 'hqdefault' | 'sddefault' | 'mqdefault'
+export type ThumbnailVariant = 'maxresdefault' | 'hqdefault' | 'sddefault' | 'mqdefault'
 
 /** Sampul statis YouTube: tidak menjalani resize dinamis di Google. */
 export function youtubeArtwork(videoId?: string, variant: ThumbnailVariant = 'hqdefault'): string {
@@ -125,7 +125,7 @@ function isPublicHttpsArtwork(url: string): boolean {
  * sumber aslinya, lalu fallback ke thumbnail YouTube agar tetap `https://`.
  */
 export function publicArtworkUrl(rawUrl = '', videoId?: string): string {
-  for (const candidate of [unwrapImageProxy(rawUrl), youtubeArtwork(videoId)]) {
+  for (const candidate of [unwrapImageProxy(rawUrl), youtubeArtwork(videoId, 'sddefault')]) {
     if (candidate && isPublicHttpsArtwork(candidate)) return candidate
   }
   return ''
@@ -175,7 +175,7 @@ export function lookupItunesArtwork(
   if (itunesArtworkMissing.has(key)) return Promise.resolve('')
   const pending = itunesArtworkPending.get(key)
   if (pending) return pending
-  if (!track.title || !track.artist) return Promise.resolve('')
+  if (!track.artist) return Promise.resolve('')
 
   const request = (async () => {
     const controller = new AbortController()
@@ -263,6 +263,7 @@ export function artworkFallbackChain(rawUrl = '', videoId?: string, fallbackSrc 
   const push = (url: string) => {
     if (url && !chain.includes(url)) chain.push(url)
   }
+  const resolvedVideoId = videoId && VIDEO_ID.test(videoId) ? videoId : videoIdFromArtwork(rawUrl)
 
   if (rawUrl && !isLetterAvatarArtwork(rawUrl)) {
     if (isGoogleArtwork(rawUrl)) {
@@ -273,13 +274,33 @@ export function artworkFallbackChain(rawUrl = '', videoId?: string, fallbackSrc 
       push(safeArtworkUrl(rawUrl, videoId))
     }
   }
-  push(youtubeArtwork(videoId, 'sddefault'))
-  push(youtubeArtwork(videoId, 'hqdefault'))
-  push(youtubeArtwork(videoId, 'mqdefault'))
+  push(youtubeArtwork(resolvedVideoId, 'maxresdefault'))
+  push(youtubeArtwork(resolvedVideoId, 'sddefault'))
+  push(youtubeArtwork(resolvedVideoId, 'hqdefault'))
+  push(youtubeArtwork(resolvedVideoId, 'mqdefault'))
   if (fallbackSrc && !isLetterAvatarArtwork(fallbackSrc)) push(safeArtworkUrl(fallbackSrc))
-  push(youtubeArtwork(videoIdFromArtwork(fallbackSrc), 'hqdefault'))
-  push(youtubeArtwork(videoIdFromArtwork(fallbackSrc), 'mqdefault'))
+  const fallbackVideoId = videoIdFromArtwork(fallbackSrc)
+  push(youtubeArtwork(fallbackVideoId, 'sddefault'))
+  push(youtubeArtwork(fallbackVideoId, 'hqdefault'))
+  push(youtubeArtwork(fallbackVideoId, 'mqdefault'))
   return chain
+}
+
+/**
+ * Pilih sampai empat sampul unik untuk kolase playlist. Sampul resmi playlist
+ * tidak diulang di dalam kolase agar tiap kotak menampilkan lagu berbeda.
+ */
+export function playlistCollageCovers(covers: readonly string[], playlistCover = ''): string[] {
+  const seen = new Set<string>()
+  const result: string[] = []
+  for (const raw of covers) {
+    const cover = raw.trim()
+    if (!cover || cover === playlistCover || seen.has(cover)) continue
+    seen.add(cover)
+    result.push(cover)
+    if (result.length === 4) break
+  }
+  return result
 }
 
 /**

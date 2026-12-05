@@ -38,6 +38,15 @@ import {
 } from './browseCategories.js'
 import { MAX_PLAYLIST_TRACKS } from './types.js'
 import { TtlCache } from './ttlCache.js'
+import {
+  isRejectedCandidate,
+  scoreResolveCandidate,
+} from './resolveScoring.js'
+import {
+  lyricsSearchQueries,
+  pickBestLyrics,
+  type LyricsCandidate,
+} from './lyricsMatch.js'
 
 type LooseItem = Record<string, any>
 
@@ -667,7 +676,7 @@ function artistFromSearchColumns(item: LooseItem): string {
 }
 
 function coverFor(id: string): string {
-  return `https://i.ytimg.com/vi/${id}/hqdefault.jpg`
+  return `https://i.ytimg.com/vi/${id}/sddefault.jpg`
 }
 
 function imageUrl(value: unknown): string {
@@ -690,18 +699,33 @@ interface ArtworkEntry {
   height: number
 }
 
-function artworkEntries(value: unknown): ArtworkEntry[] {
-  const list = Array.isArray(value) ? value : []
-  return list
-    .map((item) => {
-      const node = item as LooseItem
-      return {
-        url: imageUrl(node),
-        width: Number(node?.width) || 0,
-        height: Number(node?.height) || 0,
-      }
-    })
-    .filter((entry) => Boolean(entry.url))
+/**
+ * Semua bentuk thumbnail YouTube Music: array `thumbnails`, pembungkus
+ * `musicThumbnailRenderer`, dan `croppedSquareThumbnailRenderer`. Bentuk
+ * bersarang ditelusuri agar sampul HD tidak terlewat.
+ */
+function collectArtworkEntries(value: unknown, depth = 0): ArtworkEntry[] {
+  if (!value || depth > 4) return []
+  if (Array.isArray(value)) return value.flatMap((item) => collectArtworkEntries(item, depth + 1))
+  if (typeof value !== 'object') return []
+  const node = value as LooseItem
+  const entries: ArtworkEntry[] = []
+  const url = imageUrl(node)
+  if (url) {
+    entries.push({ url, width: Number(node.width) || 0, height: Number(node.height) || 0 })
+  }
+  for (const key of [
+    'thumbnails',
+    'thumbnail',
+    'musicThumbnailRenderer',
+    'croppedSquareThumbnailRenderer',
+    'contents',
+    'sources',
+  ]) {
+    if (node[key] === undefined) continue
+    entries.push(...collectArtworkEntries(node[key], depth + 1))
+  }
+  return entries
 }
 
 const GOOGLE_ARTWORK_HOSTS = new Set([
@@ -759,13 +783,14 @@ export function isGenericArtworkUrl(url: string): boolean {
 /** Sampul lagu selalu memakai CDN statis bila videoId tersedia. */
 function squareArtwork(value: unknown, videoId = ''): string {
   if (VIDEO_ID.test(videoId)) return coverFor(videoId)
-  const ranked = artworkEntries(value)
-    .filter((entry) => !isGenericArtworkUrl(entry.url))
+  const seen = new Set<string>()
+  const ranked = collectArtworkEntries(value)
+    .filter((entry) => !isGenericArtworkUrl(entry.url) && !seen.has(entry.url) && Boolean(seen.add(entry.url)))
     .map((entry) => {
       const width = entry.width || 1
       const height = entry.height || 1
       const aspect = Math.abs(Math.log(width / height))
-      const squareHint = /square|s544|h544/i.test(entry.url) ? 4 : 1
+      const squareHint = /square|s544|h544|w544-h544/i.test(entry.url) ? 4 : 1
       return { ...entry, score: width * height * squareHint / (1 + aspect * 4) }
     })
     .sort((left, right) => right.score - left.score)
@@ -933,8 +958,13 @@ function trackFromItem(item: LooseItem): ApiTrack | null {
     artists: names.length ? names : [artist],
     album: item.album?.name ? asText(item.album.name) : undefined,
     duration: Number.isFinite(duration) ? duration : 0,
-    thumbnail: squareArtwork(item.thumbnails, id),
+    thumbnail: squareArtwork([
+      item.thumbnails,
+      item.musicThumbnailRenderer,
+      item.croppedSquareThumbnailRenderer,
+    ], id),
     channelId,
+    source: 'ytm',
   }
 }
 
@@ -951,7 +981,12 @@ function trackFromVideo(video: LooseItem): ApiTrack | null {
     artist,
     artists: [artist],
     duration: Number.isFinite(duration) ? duration : 0,
-    thumbnail: squareArtwork(video.thumbnails, id),
+    thumbnail: squareArtwork([
+      video.thumbnails,
+      video.musicThumbnailRenderer,
+      video.croppedSquareThumbnailRenderer,
+    ], id),
+    source: 'video',
   }
 }
 
@@ -1004,7 +1039,7 @@ function ytmPlaylistFromItem(item: LooseItem): YtmPlaylistSummary | null {
     title,
     author,
     trackCount,
-    coverUrl: squareArtwork(item.thumbnails),
+    coverUrl: squareArtwork(item.thumbnails) || squareArtwork(item),
     source: 'ytm',
   }
 }
@@ -1164,42 +1199,13 @@ async function importSpotify(rawUrl: string): Promise<SpotifyPlaylist> {
   return value
 }
 
-function nonSongPenalty(title: string, wanted: string): number {
-  const lower = normalizeText(title)
-  const wantedLower = normalizeText(wanted)
-  const markers = ['1 hour', 'hour loop', 'slowed', 'reverb', 'reaction', 'reaksi', 'interview', 'wawancara', 'karaoke', 'instrumental']
-  for (const marker of markers) {
-    if (lower.includes(marker) && !wantedLower.includes(marker)) return 45
-  }
-  return 0
-}
-
+/**
+ * Skor kandidat resolve didelegasikan ke modul murni `resolveScoring` supaya
+ * aturan studio-audio, artis utama, durasi, dan penanda versi bisa diuji tanpa
+ * jaringan.
+ */
 function scoreCandidate(track: ApiTrack, title: string, artist: string, durationMs: number): number {
-  const wantedTitle = normalizeText(title)
-  const wantedArtist = normalizeText(artist)
-  const foundTitle = normalizeText(track.title)
-  const foundArtist = normalizeText([track.artist, ...track.artists].join(' '))
-  let score = 0
-
-  if (foundTitle === wantedTitle) score += 50
-  else if (foundTitle.includes(wantedTitle)) score += 38
-  else if (wantedTitle.includes(foundTitle) && foundTitle.length > 3) score += 26
-  else score += Math.round(tokenOverlap(wantedTitle, foundTitle) * 24)
-
-  if (foundArtist === wantedArtist) score += 34
-  else if (foundArtist.includes(wantedArtist) || wantedArtist.includes(foundArtist)) score += 26
-  else score += Math.round(tokenOverlap(wantedArtist, foundArtist) * 14)
-
-  if (/topic|vevo|official/i.test(`${track.artist} ${track.artists.join(' ')}`)) score += 6
-  score -= nonSongPenalty(track.title, title)
-
-  if (durationMs > 0 && track.duration > 0) {
-    const delta = Math.abs(track.duration - durationMs / 1000)
-    if (delta <= 15) score += 32
-    else if (delta <= 30) score += 12
-    else if (delta > 60) score -= 24
-  }
-  return score
+  return scoreResolveCandidate(track, { title, artist, durationMs })
 }
 
 /** Batas atas durasi lagu: menolak kompilasi berjam-jam dari pencarian umum. */
@@ -1259,8 +1265,11 @@ async function findMatchingTrack(
     )
     if (!candidates.length) continue
     const unique = dedupeTracks(candidates)
-    unique.sort((left, right) => scoreCandidate(right, title, artist, durationMs) - scoreCandidate(left, title, artist, durationMs))
-    return unique[0] ?? null
+    const query = { title, artist, durationMs }
+    const clean = unique.filter((track) => !isRejectedCandidate(track, query))
+    const pool = clean.length ? clean : unique
+    pool.sort((left, right) => scoreCandidate(right, title, artist, durationMs) - scoreCandidate(left, title, artist, durationMs))
+    return pool[0] ?? null
   }
   return null
 }
@@ -1485,10 +1494,13 @@ async function getYtmPlaylist(rawId: string): Promise<YtmPlaylistResponse> {
     const title = asText(header.title) || asText(microformat.title) || 'Playlist YouTube Music'
     const description = asText(header.description?.description ?? header.description?.text ?? header.description)
     const coverUrl = squareArtwork([
-      ...((header.thumbnail?.contents ?? []) as LooseItem[]),
-      ...((header.thumbnails ?? []) as LooseItem[]),
-      ...((microformat.thumbnail ?? []) as LooseItem[]),
-      ...((firstPage.background?.contents ?? []) as LooseItem[]),
+      header.thumbnail,
+      header.thumbnails,
+      header.musicThumbnailRenderer,
+      header.croppedSquareThumbnailRenderer,
+      microformat.thumbnail,
+      microformat.musicThumbnailRenderer,
+      firstPage.background,
     ])
     const author = playlistAuthor(header, microformat)
 
@@ -1531,7 +1543,7 @@ async function getYtmPlaylist(rawId: string): Promise<YtmPlaylistResponse> {
 }
 
 function youtubeFallbackUrl(videoId: string): string {
-  return VIDEO_ID.test(videoId) ? `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg` : ''
+  return VIDEO_ID.test(videoId) ? `https://i.ytimg.com/vi/${videoId}/sddefault.jpg` : ''
 }
 
 interface CoverCandidate {
@@ -1575,6 +1587,76 @@ function coverFromSnapshot(def: BrowseCategoryDefinition): CoverEntry | null {
   return null
 }
 
+const METADATA_ARTWORK_TTL = 24 * 60 * 60 * 1000
+const metadataArtworkCache = new Map<string, { url: string; expiresAt: number }>()
+const metadataArtworkPending = new Map<string, Promise<string>>()
+
+function highResPublicArtwork(url: string): string {
+  const clean = url.trim()
+  if (!/^https:\/\//i.test(clean)) return ''
+  if (/itunes\.apple\.com/.test(clean)) return clean.replace(/\d+x\d+bb/i, '600x600bb')
+  return clean
+}
+
+/**
+ * Sampul cadangan dari metadata publik bila thumbnail upstream gagal. Hasil
+ * (termasuk miss) di-cache agar browse tidak menembak jaringan berulang.
+ */
+async function publicMetadataArtwork(artist: string, title = ''): Promise<string> {
+  const term = [artist, title].map((part) => part.trim()).filter(Boolean).join(' ')
+  if (!term) return ''
+  const key = term.toLowerCase()
+  const cached = metadataArtworkCache.get(key)
+  if (cached && cached.expiresAt > Date.now()) return cached.url
+  if (cached && cached.expiresAt <= Date.now()) metadataArtworkCache.delete(key)
+  const pending = metadataArtworkPending.get(key)
+  if (pending) return pending
+
+  const task = (async () => {
+    const store = (url: string) => {
+      const clean = highResPublicArtwork(url)
+      if (!clean) return ''
+      metadataArtworkCache.set(key, { url: clean, expiresAt: Date.now() + METADATA_ARTWORK_TTL })
+      return clean
+    }
+    try {
+      const params = new URLSearchParams({ term, entity: 'song', limit: '1' })
+      const response = await withTimeout(
+        fetch(`https://itunes.apple.com/search?${params.toString()}`),
+        2200,
+      )
+      if (response?.ok) {
+        const payload = await response.json() as { results?: Array<{ artworkUrl100?: string }> }
+        const found = store(payload.results?.[0]?.artworkUrl100 ?? '')
+        if (found) return found
+      }
+    } catch {
+      // Lanjut ke Deezer.
+    }
+    try {
+      const params = new URLSearchParams({ q: term, limit: '1' })
+      const response = await withTimeout(
+        fetch(`https://api.deezer.com/search?${params.toString()}`),
+        2200,
+      )
+      if (response?.ok) {
+        const payload = await response.json() as {
+          data?: Array<{ album?: { cover_xl?: string; cover_big?: string } }>
+        }
+        const album = payload.data?.[0]?.album
+        const found = store(album?.cover_xl || album?.cover_big || '')
+        if (found) return found
+      }
+    } catch {
+      // Tidak ada metadata publik; pemanggil memakai cadangan statis.
+    }
+    return ''
+  })().finally(() => metadataArtworkPending.delete(key))
+
+  metadataArtworkPending.set(key, task)
+  return task
+}
+
 const LAST_RESORT_IDS = ['lB8ASupNtlw', 'Zq1Jg0H5fzc', 'pNNnrE_RSdE']
 
 /**
@@ -1586,7 +1668,7 @@ async function resolveCover(def: BrowseCategoryDefinition, taken: Set<string>, r
   const now = Date.now()
   const cached = coverCache.get(def.id)
   if (!refresh && cached && cached.expiresAt > now && !taken.has(cached.coverUrl)
-    && /^https:\/\/i\.ytimg\.com\/vi\/[A-Za-z0-9_-]{11}\/hqdefault\.jpg$/.test(cached.coverFallbackUrl)) {
+    && /^https:\/\/i\.ytimg\.com\/vi\/[A-Za-z0-9_-]{11}\/sddefault\.jpg$/.test(cached.coverFallbackUrl)) {
     taken.add(cached.coverUrl)
     return cached
   }
@@ -1626,6 +1708,8 @@ async function resolveCover(def: BrowseCategoryDefinition, taken: Set<string>, r
     }
 
     if (!candidates.length) {
+      const metadata = await publicMetadataArtwork(def.coverQuery)
+      if (metadata) candidates.push({ url: metadata, videoId: '' })
       // Warm snapshot di latar agar kunjungan berikutnya memakai sampul lagu asli.
       void categoryTracks(def).catch(() => undefined)
     }
@@ -3235,6 +3319,121 @@ export function createLocalApiMiddleware() {
   }
 }
 
+/**
+ * Lirik diambil dan dicocokkan di server agar klien tidak perlu tahu detail
+ * lrclib. Hasil (termasuk "tidak ditemukan") di-cache per lagu+durasi.
+ */
+interface LyricsPayload {
+  syncedLyrics: string
+  plainLyrics: string
+  trackName: string
+  artistName: string
+  duration?: number
+  instrumental: boolean
+}
+
+const LYRICS_CACHE_TTL = 6 * 60 * 60 * 1000
+const lyricsCache = new TtlCache<{ expiresAt: number; value: LyricsPayload }>(400, LYRICS_CACHE_TTL)
+const lyricsPending = new Map<string, Promise<LyricsPayload | null>>()
+
+function asLyricsCandidate(value: unknown): LyricsCandidate | null {
+  if (!value || typeof value !== 'object') return null
+  const node = value as LooseItem
+  const trackName = asText(node.trackName) || asText(node.name)
+  const artistName = asText(node.artistName)
+  if (!trackName || !artistName) return null
+  return {
+    id: typeof node.id === 'number' ? node.id : undefined,
+    trackName,
+    artistName,
+    albumName: asText(node.albumName) || undefined,
+    duration: Number(node.duration) > 0 ? Number(node.duration) : undefined,
+    syncedLyrics: typeof node.syncedLyrics === 'string' ? node.syncedLyrics : null,
+    plainLyrics: typeof node.plainLyrics === 'string' ? node.plainLyrics : null,
+    instrumental: node.instrumental === true,
+  }
+}
+
+async function fetchLrclib(path: string): Promise<unknown> {
+  try {
+    const response = await withTimeout(
+      fetch(`https://lrclib.net${path}`, {
+        headers: {
+          'User-Agent': 'soniv/1.0 (music player)',
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(4500),
+      }),
+      4500,
+    )
+    if (!response || !response.ok) return null
+    return await response.json()
+  } catch {
+    return null
+  }
+}
+
+function toLyricsPayload(candidate: LyricsCandidate): LyricsPayload {
+  return {
+    syncedLyrics: candidate.syncedLyrics?.trim() ?? '',
+    plainLyrics: candidate.plainLyrics?.trim() ?? '',
+    trackName: candidate.trackName,
+    artistName: candidate.artistName,
+    duration: candidate.duration,
+    instrumental: candidate.instrumental === true,
+  }
+}
+
+async function lookupLyrics(query: { title: string; artist: string; duration?: number }): Promise<LyricsPayload | null> {
+  const key = `${normalizeText(query.artist)}|${normalizeText(query.title)}|${Math.round(query.duration ?? 0)}`
+  const cached = lyricsCache.get(key)
+  if (cached && cached.expiresAt > Date.now()) return cached.value
+  const pending = lyricsPending.get(key)
+  if (pending) return pending
+
+  const task = (async () => {
+    const candidates: LyricsCandidate[] = []
+    const seen = new Set<string>()
+    const add = (candidate: LyricsCandidate | null) => {
+      if (!candidate) return
+      const identity = `${candidate.id ?? ''}|${candidate.trackName}|${candidate.artistName}|${candidate.duration ?? ''}`
+      if (seen.has(identity)) return
+      seen.add(identity)
+      candidates.push(candidate)
+    }
+
+    // Tahap 1: pencarian exact memakai judul bersih + artis penuh + durasi.
+    const stages = lyricsSearchQueries(query)
+    const exact = stages[0]
+    if (exact) {
+      const params = new URLSearchParams({ track_name: exact.title, artist_name: exact.artist })
+      if (query.duration) params.set('duration', String(Math.round(query.duration)))
+      add(asLyricsCandidate(await fetchLrclib(`/api/get?${params.toString()}`)))
+    }
+
+    // Tahap 2 & 3: pencarian bertahap sampai ada synced yang valid.
+    for (const stage of stages) {
+      const best = pickBestLyrics(candidates, query)
+      if (best?.syncedLyrics?.trim()) break
+      const params = new URLSearchParams({ track_name: stage.title })
+      if (stage.artist) params.set('artist_name', stage.artist)
+      const list = await fetchLrclib(`/api/search?${params.toString()}`)
+      if (Array.isArray(list)) {
+        for (const item of list.slice(0, 20)) add(asLyricsCandidate(item))
+      }
+    }
+
+    const best = pickBestLyrics(candidates, query)
+    if (!best) return null
+    const payload = toLyricsPayload(best)
+    lyricsCache.set(key, { expiresAt: Date.now() + LYRICS_CACHE_TTL, value: payload })
+    return payload
+  })().finally(() => lyricsPending.delete(key))
+
+  lyricsPending.set(key, task)
+  return task
+}
+
 export async function handleApiRequest(req: IncomingMessage, res: ServerResponse): Promise<void> {
   const pathname = new URL(req.url ?? '/', 'http://localhost').pathname
   const url = new URL(req.url ?? '/', 'http://localhost')
@@ -3345,6 +3544,37 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
 
       res.setHeader('Allow', 'GET, POST')
       sendJson(res, 405, { error: 'Metode tidak didukung', code: 'METHOD_NOT_ALLOWED' })
+      return
+    }
+
+    if (pathname === '/api/lyrics') {
+      if (req.method !== 'GET') {
+        res.setHeader('Allow', 'GET')
+        sendJson(res, 405, { error: 'Metode tidak didukung', code: 'METHOD_NOT_ALLOWED' })
+        return
+      }
+      const title = url.searchParams.get('title')?.trim() ?? ''
+      const artist = url.searchParams.get('artist')?.trim() ?? ''
+      const duration = Number(url.searchParams.get('duration') ?? 0)
+      if (!title) {
+        sendJson(res, 400, { error: 'Parameter title wajib diisi', code: 'INVALID_QUERY' })
+        return
+      }
+      try {
+        const value = await lookupLyrics({
+          title,
+          artist,
+          duration: Number.isFinite(duration) && duration > 0 ? duration : undefined,
+        })
+        if (!value) {
+          sendJson(res, 404, { error: 'Lirik tidak ditemukan untuk lagu ini', code: 'LYRICS_NOT_FOUND' })
+          return
+        }
+        res.setHeader('Cache-Control', 'public, max-age=21600')
+        sendJson(res, 200, value)
+      } catch (error) {
+        sendApiError(res, 502, error, 'Lirik gagal dimuat', 'LYRICS_FAILED')
+      }
       return
     }
 

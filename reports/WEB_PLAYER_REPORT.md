@@ -2,11 +2,11 @@
 
 Tanggal: 3 Desember 2026
 
-Versi: **Revisi 46** — Lirik tanpa Aurora Sweep, Floating Lyrics dengan enam template dan kustomisasi penuh, serta kartu lirik dan kartu artis terpisah dengan scroll berantai.
+Versi: **Revisi 54** — Batch D: kartu media tanpa luberan, ikon Home Duotone Glass, thumbnail HD dengan fallback berantai, skoring Audio Studio, dan lirik tersinkron presisi rAF. Revisi 46 mencatat Lirik tanpa Aurora Sweep, Floating Lyrics dengan enam template dan kustomisasi penuh, serta kartu lirik dan kartu artis terpisah dengan scroll berantai.
 
 Lingkup: modul `/app/*`, rute `/connect`, API impor/resolve/stream/connect-session/img, backend lokal Node + Tauri v2, aset merek, dokumentasi open-source, dan artefak rilis Windows.
 
-Catatan: §1–§14 adalah riwayat Revisi 1–10. §15–§17 adalah catatan Revisi 11 dan perbaikan HTTP 500; §18 adalah catatan Revisi 12. **§19 adalah catatan Revisi 13 dan menggantikan bagian lama yang bertentangan, terutama lokasi `server/musicApi.ts`, TTL 10 menit, potongan lanjutan 512 KB, dan `UniversalCache(false)`.** Riwayat Revisi 14–34 tetap dipertahankan. **§35 mencatat rebranding `soniv`, single-instance, MediaSession, cek pembaruan desktop, Discord RPC, dan dokumentasi MIT. §36 mencatat peningkatan Discord Rich Presence ke mode `Listening` dengan cover, progress bar, tombol unduh, dan Application ID bawaan.** Referensi `Dengerin`/`X-Dengerin-Token` di §1–§34 bersifat historis; kode aktif memakai `soniv`/`X-Soniv-Token`, kecuali konfigurasi APK Android lama di `src/config/release.ts` dan `src/hooks/useRelease.ts` yang sengaja tidak diubah. **§37–§41 mencatat Revisi 37–41, dan §42 adalah catatan panel Info Lagu tanpa scroll serta scroller lirik tunggal yang menjaga baris akhir tetap terlihat. §43 menggantikan catatan mask di §42: mask gradien dikembalikan bersama padding baca 18vh/38vh, sekaligus memisahkan mode lirik biasa dari layar penuh dan membedakan badge offset dari tombol penggeser. §44 mencatat panel yang dapat diubah ukuran, kolom lirik yang menyatu, dan sampul playlist resmi. §45 mencatat pustaka lossless lokal, cache offline, lossless hybrid, Smart Automix, visualizer, dan animasi lirik yang konsisten di semua permukaan. §46 mencatat penghapusan Aurora Sweep, enam template Floating Lyrics, serta pemisahan kartu lirik dan kartu artis dengan scroll berantai.**
+Catatan: §1–§14 adalah riwayat Revisi 1–10. §15–§17 adalah catatan Revisi 11 dan perbaikan HTTP 500; §18 adalah catatan Revisi 12. **§19 adalah catatan Revisi 13 dan menggantikan bagian lama yang bertentangan, terutama lokasi `server/musicApi.ts`, TTL 10 menit, potongan lanjutan 512 KB, dan `UniversalCache(false)`.** Riwayat Revisi 14–34 tetap dipertahankan. **§35 mencatat rebranding `soniv`, single-instance, MediaSession, cek pembaruan desktop, Discord RPC, dan dokumentasi MIT. §36 mencatat peningkatan Discord Rich Presence ke mode `Listening` dengan cover, progress bar, tombol unduh, dan Application ID bawaan.** Referensi `Dengerin`/`X-Dengerin-Token` di §1–§34 bersifat historis; kode aktif memakai `soniv`/`X-Soniv-Token`, kecuali konfigurasi APK Android lama di `src/config/release.ts` dan `src/hooks/useRelease.ts` yang sengaja tidak diubah. **§37–§41 mencatat Revisi 37–41, dan §42 adalah catatan panel Info Lagu tanpa scroll serta scroller lirik tunggal yang menjaga baris akhir tetap terlihat. §43 menggantikan catatan mask di §42: mask gradien dikembalikan bersama padding baca 18vh/38vh, sekaligus memisahkan mode lirik biasa dari layar penuh dan membedakan badge offset dari tombol penggeser. §44 mencatat panel yang dapat diubah ukuran, kolom lirik yang menyatu, dan sampul playlist resmi. §45 mencatat pustaka lossless lokal, cache offline, lossless hybrid, Smart Automix, visualizer, dan animasi lirik yang konsisten di semua permukaan. §46 mencatat penghapusan Aurora Sweep, enam template Floating Lyrics, serta pemisahan kartu lirik dan kartu artis dengan scroll berantai. §51 mencatat Batch D: kartu media tanpa luberan, ikon Home Duotone Glass, thumbnail HD dengan fallback berantai, skoring Audio Studio, dan lirik tersinkron presisi rAF.**
 
 ---
 
@@ -5022,3 +5022,129 @@ Backend hasil `npm run backend:build` dijalankan di `127.0.0.1:3001`, lalu tiga 
 - Setiap genre memakai kueri, cache, dan snapshot sendiri; tidak ada lagi kategori yang menampilkan tiga lagu Hindia yang sama.
 - **Muat Lebih Banyak** memakai snapshot yang sama dengan cursor stabil; halaman berikutnya tidak mengulang lagu dan tidak menambah duplikat.
 - Batch A/B (shuffle, crossfade, Automix, pre-resolve, visualizer, stream lokal zero-copy), Local Lossless, Offline Cache, Floating Lyrics, Discord RPC, Firebase Auth + Firestore Sync, `ProfileAccountModal`, `TrackOptionsMenu` Portal, `SortPopover` tanpa panah, dan Wrapped khusus developer tidak berubah.
+
+---
+
+## 51. Batch D — Kartu Media Tanpa Luberan, Ikon Home Duotone, Thumbnail HD, dan Lirik Tersinkron Presisi (Revisi 54, 5 Desember 2026)
+
+### 51.1 Ringkasan eksekutif
+
+Revisi ini menutup enam kelompok masalah yang tersisa: kartu media yang meluber, ikon Home yang belum setia pada bahasa desain, thumbnail yang belum konsisten HD, pencocokan lagu resolusi yang masih memihak video musik, pencarian lirik yang bisa jatuh ke lagu lain, dan sinkronisasi lirik yang masih memakai `timeupdate` ~250 ms. Semua perubahan mempertahankan baseline audio Batch A/B, Local Lossless, Offline Cache, Crossfade/Automix, Floating Lyrics, Discord RPC, Firebase Auth + Firestore Sync, `ProfileAccountModal`, `TrackOptionsMenu` Portal, `SortPopover`, dan Wrapped khusus developer.
+
+### 51.2 Kartu media dan tipografi
+
+- Setiap kartu di `SectionRow`, `PlaylistCardRow`, `QuickGrid`, hasil pencarian, kartu artis, serta kartu album/rilisan kini memakai `min-w-0 overflow-hidden` di wadah grid/shelf, sehingga lebar kartu terkunci dan judul panjang tidak pernah mendorong kartu tetangga.
+- Judul/subjudul kartu memakai `truncate` atau `line-clamp-2 break-words`; tidak ada `break-all` atau `whitespace-nowrap` telanjang pada kartu media.
+- Kartu "Jelajahi Semua" pada `/app/search` memakai `max-w-[68%] sm:max-w-[70%] xl:max-w-[72%]`, `leading-snug`, `[overflow-wrap:break-word] [word-break:normal]`, dan ukuran font responsif, sehingga judul panjang membungkus rapi tanpa menabrak foto kategori.
+
+### 51.3 Ikon Home dan mikrointeraksi
+
+- `HomeDuotoneIcon` baru di `AppIcons.tsx`: outline lucide `Home` dengan `strokeWidth={1.85}`, detail pintu, dan `fill="currentColor"` + `fillOpacity={0.2}` saat aktif.
+- Nonaktif: abu terang di tombol bulat gelap, hover putih + `scale(1.06)`. Aktif: hijau `#25F16B` di lingkaran kaca `bg-[#25F16B]/14` dengan glow halus tanpa border, plus spring pop setiap route berubah.
+- Tombol play kartu tersembunyi hingga hover (`opacity 0 -> 1`, `translateY(8px -> 0)`, spring lembut), tetapi tetap tampil saat lagu aktif sedang diputar. Hover kartu mengangkat `-4px`, sampul `scale(1.04)` di dalam `overflow-hidden`, dan shadow dibuat lebih lembut/tebal.
+- Shelf memakai `ShelfScroller`: tanpa scrollbar kaku, panah pil kaca gelap muncul saat hover region, smooth scroll, edge fade, dan menghormati `prefers-reduced-motion`. Transisi tombol, tab, kartu genre, dan baris track diseragamkan dengan easing elastis.
+
+### 51.4 Thumbnail HD dan anti-broken
+
+- Backend `collectArtworkEntries()` membaca semua varian thumbnail YouTube Music: `thumbnails`, `thumbnail`, `musicThumbnailRenderer`, dan `croppedSquareThumbnailRenderer`, lalu `squareArtwork()` memilih kandidat persegi terbesar.
+- `upgradeHdArtwork()` menaikkan thumbnail `i.ytimg.com` ke `sddefault`, foto Google ke `w544-h544-l90-rj`; `coverFor()` dan fallback video memakai `sddefault`.
+- `publicMetadataArtwork()` menjadi jaring darurat iTunes (`600x600bb`) dan Deezer (`cover_xl`/`cover_big`) dengan cache, dedupe pending, dan timeout 2,2 detik. `/api/browse-categories` kini mengembalikan **36/36 sampul**; seluruhnya varian HD (`sddefault`, `hqdefault`, `w544-h544`, `600x600`, `cover_xl`, atau `studio_square`).
+- Frontend `artwork.ts` memiliki rantai `maxresdefault -> sddefault -> hqdefault -> mqdefault`. `Cover` tidak pernah merender `<img>` tanpa URL: jika seluruh rantai gagal, logo soniv yang tampil.
+- `RightPanel` "Tentang artis" memakai rantai Innertube HD -> lookup publik iTunes (timeout singkat + cache) -> sampul lagu aktif yang di-crop -> gradient. Tidak ada `<img>` untuk URL kosong dan setiap `onError` naik ke kandidat berikutnya.
+- Impor/re-sync Spotify mempertahankan sampul playlist lama bila respons baru kosong. Bila playlist tidak punya sampul resmi, `PlaylistArtwork` dan header koleksi menampilkan kolase 2×2 dari empat sampul pertama (atau sampul pertama bila kurang) dengan fade-in.
+- Parser playlist/kategori/search memakai `squareArtwork(item)`, sehingga sampul playlist YTM yang bersarang tetap terbaca; item yang benar-benar tidak punya gambar jatuh ke `Cover` logo, bukan broken image.
+
+### 51.5 Skoring resolusi: Audio Studio di atas Video Musik
+
+Modul murni baru `api/_lib/resolveScoring.ts` memisahkan logika dari jaringan:
+
+- Normalisasi judul/artis membuang `- Topic`, `VEVO`, `Official`, `(Official Music Video)`, `[Lyrics]`, dan varian sejenis.
+- Kandidat Audio Studio/YTM Song diberi bobot di atas Official Music Video.
+- Skor menggabungkan bobot token judul, artis utama, dan kedekatan durasi: `<= 6` detik tinggi, `7-15` detik penalti sedang, `> 20` detik berat/ditolak.
+- Penalti berat untuk `cover`, `remix`, `sped up`, `slowed`, `reverb`, `nightcore`, `8d`, `karaoke`, `instrumental`, `live`, `acoustic`, `parody`, `reaction`, dan `tutorial` yang tidak diminta.
+- `findMatchingTrack()` memfilter `isRejectedCandidate()` lebih dulu, lalu memakai peringkat `scoreResolveCandidate()` dengan fallback pool aman agar `resolveTrack` tidak ter-poison.
+
+`api/_lib/resolveScoring.test.ts`: **14 test deterministik** tanpa jaringan.
+
+### 51.6 Lirik: pencarian ketat, parser LRC lengkap, dan presisi rAF
+
+Endpoint server baru `GET /api/lyrics` (delegasi tipis di `api/lyrics.ts`) memindahkan pencocokan ke satu tempat:
+
+1. Exact `(cleanTitle, fullArtist, duration)` memakai `audio.duration` saat sudah terbaca.
+2. `(cleanTitle, primaryArtist)` sebelum `,`/`&`/`feat.`/`x`.
+3. `cleanTitle` + filter ketat: token judul harus cocok, minimal satu artis utama cocok, dan durasi tidak melenceng lebih dari 20 detik.
+
+Di antara kandidat tervalidasi, `pickBestLyrics()` selalu mengutamakan `syncedLyrics`, lalu memilih yang durasinya paling dekat dengan audio aktif, bukan hasil plain pertama. Bila tidak ada kandidat aman, endpoint membalas `404` dengan pesan **"Lirik tidak ditemukan untuk lagu ini"** dan klien tidak pernah menampilkan lirik lagu lain.
+
+Parser LRC di `src/app/lib/lyrics.ts` ditulis ulang:
+
+- `[mm:ss.xx]` -> `xx * 10 ms`; `[mm:ss.xxx]` -> milidetik; `[mm:ss.x]` -> `x * 100 ms`; `[mm:ss]` -> 0 ms.
+- `.5` berarti 500 ms, bukan 5 ms.
+- Multi-timestamp dalam satu baris dipecah kronologis.
+- `[offset:±ms]` diterapkan; `[ti:]`, `[ar:]`, `[al:]`, `[by:]`, dan `[length:]` diabaikan.
+- `plainLyrics` tetap ditampilkan sebagai teks baca dengan scroll nyaman; kontrol offset dan mask sinkronisasi disembunyikan.
+
+Presisi putar:
+
+- `useLyrics` dan `LyricsOverlayBridge` memakai `requestAnimationFrame` yang membaca `audioEngine.getCurrentTime()` langsung, hanya saat `isPlaying` dan lirik bertanda waktu terlihat, bukan lagi `timeupdate` ~250 ms.
+- Offset manual per lagu disimpan di `localStorage`; `effectiveTime = currentTime + offset`, sehingga `+` memajukan lirik yang telat dan `-` memundurkan yang terlalu cepat. `seek` memakai `line.time - offset`.
+- Jika durasi audio asli berbeda lebih dari 5 detik dari metadata, satu re-fetch terdedupe dilakukan. `AbortController` + guard `activeTrackId/videoId` menolak respons stale.
+- Overlay Floating Lyrics tetap memakai rAF, tetapi payload IPC hanya dikirim saat baris aktif atau state lain berubah (bukan tiap frame).
+
+`api/_lib/lyricsMatch.test.ts`: **10 test**; `src/app/lib/lyrics.test.ts`: **11 test**.
+
+### 51.7 Hasil verifikasi
+
+#### 51.7.1 Unit test dan build
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run typecheck` | 0 error |
+| `npm test` | 22 file, **158 test lulus** |
+| `npm run build` | lulus, 2.827 modul, 0 error/0 warning |
+| `npm run backend:build` | lulus |
+| `npm run tauri:build` | lulus, NSIS bundle dibuat |
+
+#### 51.7.2 Uji nyata `/api/lyrics` (backend `127.0.0.1:3001`)
+
+| Lagu / artis | HTTP | Hasil |
+| --- | --- | --- |
+| `Terbelah Jadi Dua` / `Gloria Jessica, Ade Govinda` | `200` | `syncedLyrics` 1.109 karakter, baris pertama `[00:17.22]` |
+| `Sial` / `Mahalini` | `200` | `syncedLyrics` 1.511 karakter |
+| `Melukis Senja` / `Budi Doremi` | `200` | `syncedLyrics` 1.487 karakter |
+| Judul/artis fiktif | `404` | `LYRICS_NOT_FOUND`, tidak ada lirik lagu lain |
+
+Kasus "Terbelah Jadi Dua" sebelumnya jatuh ke `"Tanpa penanda waktu"`; sekarang mendapatkan lirik tersinkron yang valid.
+
+#### 51.7.3 Uji nyata Browse & Search
+
+- `GET /api/browse-categories`: **36/36** kategori ber-sampul, **0** kosong, **0** non-HD.
+- `GET /api/search?type=playlists&q=pop indonesia`: 8 koleksi, 5 ber-sampul HD; sisanya memang tidak punya gambar dan dirender sebagai logo, bukan broken image.
+- `GET /api/search?q=lagu indonesia`: 10 lagu dengan thumbnail `sddefault`.
+
+#### 51.7.4 Grep aturan mutlak
+
+| Pemeriksaan | Cakupan | Hasil |
+| --- | --- | --- |
+| Properti `border` | `src/` | **0 kecocokan** |
+| Mojibake/control char | `src/`, `api/`, `server/`, `shared/`, `public/`, `index.html`, `package.json` | **0 kecocokan** |
+| `break-all` pada kartu media | `src/app/` | 0 (hanya URL/hash rilis) |
+| `whitespace-nowrap` telanjang pada kartu media | `src/app/` | 0 (hanya angka offset, kode, tooltip) |
+| Diff `src/config/release.ts` dan `src/hooks/useRelease.ts` | keduanya | kosong |
+| `.env.local` | status git | ter-ignore, tidak ter-stage |
+
+### 51.8 Artefak rilis
+
+`npm run tauri:build` lulus dan `copy-release.mjs` menyalin artefak tanpa `EBUSY`.
+
+| Berkas | Ukuran | SHA-256 |
+| --- | --- | --- |
+| `release/soniv.exe` | 12.772.352 byte | `B16630BECDE79016F55A95F97491957E5DAC42E2A42D1F13EB973C9D78C496CA` |
+| `release/soniv-setup.exe` | 33.480.340 byte | `9F862C69E88AEEC2680B98071E07E3033D33839782825CC753234281F936D49E` |
+| `release/node.exe` | 100.097.864 byte | `14319838B3F355E0398C13569A90270BCE4FC68F25189F58C59B03DADAE0E6D5` |
+| `release/resources/backend/standalone.mjs` | 2.051.454 byte | `35DF9D781623778DA041FDAC16995881887E19D2A5CD31C54954EF1A944CE090` |
+
+### 51.9 Non-regresi
+
+- Audio Batch A/B (`streamLocal`, background tail probe, tail watchdog, circuit breaker maksimal 3, `resolveTrack` tidak ter-poison, Shuffle asli, Visualizer hardening) tidak berubah.
+- `SortPopover`, posisi Play Top Result, Local Lossless, Offline Cache, Crossfade/Automix, Floating Lyrics, Discord RPC, Firebase Auth + Firestore Sync, `ProfileAccountModal`, `TrackOptionsMenu` Portal, dan Wrapped khusus developer tetap utuh.

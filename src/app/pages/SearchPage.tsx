@@ -15,7 +15,7 @@ import { fetchBrowseCategories, fetchYtmPlaylist, searchMusic, type SearchType }
 import { categoryArtworkFallback, safeArtworkUrl, squareCropClass } from '../lib/artwork'
 import { formatTime } from '../lib/format'
 import { usePlayerStore } from '../store/playerStore'
-import { Cover, IconAction, PlayCircle } from '../components/Media'
+import { Cover, IconAction, PlayCircle, ShelfScroller } from '../components/Media'
 import { CloseIcon, HeartIcon } from '../components/AppIcons'
 import TrackMenu from '../components/TrackMenu'
 import Tooltip from '../components/Tooltip'
@@ -157,7 +157,7 @@ function CategoryCard({
       style={{ backgroundColor: category.color }}
       variants={cardVariants}
       whileHover="hover"
-      className="group relative aspect-[16/10] min-h-[145px] w-full cursor-pointer overflow-hidden rounded-lg p-4 text-left hover:brightness-110"
+      className="group relative aspect-[16/10] min-h-[145px] w-full min-w-0 cursor-pointer overflow-hidden rounded-lg p-4 text-left hover:brightness-110"
     >
       <span className="pointer-events-none absolute inset-0 bg-gradient-to-br from-black/10 via-transparent to-black/25" aria-hidden="true" />
 
@@ -194,7 +194,7 @@ function CategoryCard({
         </span>
       )}
 
-      <span className="relative z-10 block max-w-[65%] break-words text-[20px] font-extrabold leading-[1.2] tracking-[-0.03em] text-white xl:text-[22px]">
+      <span className="relative z-10 block max-w-[68%] text-[18px] font-extrabold leading-snug tracking-[-0.03em] text-white [overflow-wrap:break-word] [word-break:normal] sm:max-w-[70%] sm:text-[20px] xl:max-w-[72%] xl:text-[22px]">
         {category.title}
       </span>
     </motion.button>
@@ -239,11 +239,11 @@ function PlaylistCard({ playlist, className = 'w-[152px] shrink-0' }: { playlist
       }}
       variants={cardVariants}
       whileHover="hover"
-      className={`group relative cursor-pointer rounded-xl bg-panel p-3 text-left transition-colors duration-200 hover:bg-elevated ${className}`}
+      className={`group relative min-w-0 cursor-pointer overflow-hidden rounded-xl bg-panel p-3 text-left transition-colors duration-200 hover:bg-elevated ${className}`}
     >
       <div className="relative aspect-square w-full overflow-hidden rounded-lg">
         <Cover src={playlist.coverUrl} alt="" className="h-full w-full rounded-lg transition-transform duration-300 ease-soft group-hover:scale-[1.04]" logoClassName="h-10 w-10" />
-        <Tooltip label={`Putar ${playlist.title}`} side="top" wrapperClassName="absolute bottom-2 right-2">
+        <Tooltip label={`Putar ${playlist.title}`} side="top" wrapperClassName="absolute bottom-2 right-2 translate-y-2 opacity-0 transition-[opacity,translate] duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100">
           <button
             type="button"
             aria-label={`Putar ${playlist.title}`}
@@ -543,7 +543,7 @@ export default function SearchPage() {
           {!loading && !error && result && filter === 'all' && (
             <>
               <div className="grid grid-cols-2 gap-3 max-xl:grid-cols-1">
-                <article className="group relative flex min-h-[248px] flex-col overflow-hidden rounded-2xl bg-panel p-5">
+                <article className="group relative flex min-h-[248px] min-w-0 flex-col overflow-hidden rounded-2xl bg-panel p-5">
                   <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted">Hasil Teratas</p>
                   {top ? (
                     <>
@@ -600,7 +600,7 @@ export default function SearchPage() {
               {result.artists.length > 0 && (
                 <section className="mt-8">
                   <h2 className="mb-3 px-1 text-xl font-bold tracking-[-0.03em]">Artis</h2>
-                  <motion.div variants={staggerContainer} initial="hidden" animate="show" className="soniv-scroll flex gap-3 overflow-x-auto px-1 pb-2">
+                  <ShelfScroller>
                     {result.artists.map((artist) => (
                       <motion.button
                         key={artist.id}
@@ -608,7 +608,7 @@ export default function SearchPage() {
                         onClick={() => navigate(`/app/artist/${artist.id}?name=${encodeURIComponent(artist.name)}`)}
                         variants={cardVariants}
                         whileHover="hover"
-                        className="group w-[152px] shrink-0 rounded-xl bg-panel p-4 text-left transition-colors duration-200 hover:bg-elevated"
+                        className="group w-[152px] min-w-0 shrink-0 overflow-hidden rounded-xl bg-panel p-4 text-left transition-colors duration-200 hover:bg-elevated"
                       >
                         <span className="block overflow-hidden rounded-full">
                           <Cover src={artist.thumbnail} alt="" className="aspect-square w-full rounded-full transition-transform duration-300 ease-soft group-hover:scale-[1.04]" logoClassName="h-10 w-10" />
@@ -617,18 +617,18 @@ export default function SearchPage() {
                         <p className="text-xs text-secondary">Artis</p>
                       </motion.button>
                     ))}
-                  </motion.div>
+                  </ShelfScroller>
                 </section>
               )}
 
               {result.collections.length > 0 && (
                 <section className="mt-8">
                   <h2 className="mb-3 px-1 text-xl font-bold tracking-[-0.03em]">Playlist YouTube Music</h2>
-                  <motion.div variants={staggerContainer} initial="hidden" animate="show" className="soniv-scroll flex gap-3 overflow-x-auto px-1 pb-2">
+                  <ShelfScroller>
                     {result.collections.map((collection) => (
                       <PlaylistCard key={collection.id} playlist={collection} />
                     ))}
-                  </motion.div>
+                  </ShelfScroller>
                 </section>
               )}
 
@@ -657,7 +657,7 @@ export default function SearchPage() {
                       onClick={() => navigate(`/app/artist/${artist.id}?name=${encodeURIComponent(artist.name)}`)}
                       variants={cardVariants}
                       whileHover="hover"
-                      className="rounded-xl bg-panel p-4 text-left transition-colors duration-200 hover:bg-elevated"
+                      className="min-w-0 overflow-hidden rounded-xl bg-panel p-4 text-left transition-colors duration-200 hover:bg-elevated"
                     >
                       <span className="block overflow-hidden rounded-full">
                         <Cover src={artist.thumbnail} alt="" className="aspect-square w-full rounded-full transition-transform duration-300 ease-soft group-hover:scale-[1.04]" logoClassName="h-10 w-10" />

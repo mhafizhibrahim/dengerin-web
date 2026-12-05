@@ -76,6 +76,38 @@ function Icon({ as: Component, className, filled = false, ...rest }: IconProps &
 }
 
 export function HomeIcon({ className, filled = false }: IconProps) { return <Icon as={House} className={className} filled={filled} /> }
+
+/**
+ * Ikon Beranda duotone: garis rumah tajam dengan detail pintu. Saat aktif,
+ * badan rumah diisi warna aksen tipis agar terasa seperti kaca, bukan ikon
+ * padat biasa.
+ */
+export function HomeDuotoneIcon({ className, active = false }: IconProps & { active?: boolean }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      className={className}
+      aria-hidden="true"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.85}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path
+        d="M3.4 10.35 11.2 3.9a1.25 1.25 0 0 1 1.6 0l7.8 6.45"
+        fill={active ? 'currentColor' : 'none'}
+        fillOpacity={active ? 0.2 : 0}
+      />
+      <path
+        d="M5.2 9.1V20a.9.9 0 0 0 .9.9h11.8a.9.9 0 0 0 .9-.9V9.1"
+        fill={active ? 'currentColor' : 'none'}
+        fillOpacity={active ? 0.2 : 0}
+      />
+      <path d="M9.6 20.9v-5.3a1 1 0 0 1 1-1h2.8a1 1 0 0 1 1 1v5.3" />
+    </svg>
+  )
+}
 export function SearchIcon(props: IconProps) { return <Icon as={Search} {...props} /> }
 export function BrowseIcon(props: IconProps) { return <Icon as={LayoutGrid} {...props} /> }
 export function LibraryIcon(props: IconProps) { return <Icon as={Layers2} {...props} /> }

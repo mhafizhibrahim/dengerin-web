@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import type { ApiTrack as Track } from '../../../shared/types'
 import { searchMusic } from '../lib/api'
-import { isYtimgArtwork, lookupItunesArtwork } from '../lib/artwork'
+import { isYtimgArtwork, lookupItunesArtwork, playlistCollageCovers } from '../lib/artwork'
 import { themeColorFor } from '../lib/format'
 import { filterAndSortTracks, type PlaylistSort } from '../lib/playlistFilter'
 import { hydratedTracks } from '../lib/spotify'
@@ -66,16 +66,10 @@ export default function CollectionPage({ variant = 'local' }: { variant?: 'local
   const importedPlaylist = local?.source === 'spotify_import'
   const importedCovers = useMemo(() => {
     if (!importedPlaylist) return []
-    const playlistCover = local?.coverUrl || ''
-    const seen = new Set<string>()
-    return baseTracks
-      .map((track) => track.coverUrl || track.thumbnail || '')
-      .filter((cover) => {
-        if (!cover || cover === playlistCover || seen.has(cover)) return false
-        seen.add(cover)
-        return true
-      })
-      .slice(0, 4)
+    return playlistCollageCovers(
+      baseTracks.map((track) => track.coverUrl || track.thumbnail || ''),
+      local?.coverUrl || '',
+    )
   }, [baseTracks, importedPlaylist, local?.coverUrl])
 
   useEffect(() => {

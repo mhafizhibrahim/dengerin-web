@@ -1,16 +1,18 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { motion } from 'framer-motion'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { motion, useReducedMotion } from 'framer-motion'
 import { Link, useNavigate } from 'react-router-dom'
 import { cardVariants, primaryControl, staggerContainer } from '../lib/motion'
 import type { ApiTrack as Track } from '../../../shared/types'
 import SonivLogo from '../../components/SonivLogo'
-import { artworkFallbackChain, squareCropClass, youtubeArtwork } from '../lib/artwork'
+import { artworkFallbackChain, playlistCollageCovers, squareCropClass, youtubeArtwork } from '../lib/artwork'
 import { formatTime } from '../lib/format'
 import { setDraggedTrack } from '../lib/dragTrack'
 import { useVirtualRows } from '../hooks/useVirtualRows'
 import { queueResolveTrackCover, trackHasResolvedCover } from '../player/resolveTrack'
 import { selectCurrentTrack, usePlayerStore, type LocalPlaylist } from '../store/playerStore'
 import {
+  ChevronLeftIcon,
+  ChevronRightIcon,
   HeartIcon,
   PauseIcon,
   PlayIcon,
@@ -97,19 +99,13 @@ type PlaylistArtworkProps = {
  * tetap ditampilkan sebagai satu sampul utama agar tidak ada kotak kosong.
  */
 export function PlaylistArtwork({ playlist, className = 'h-12 w-12 rounded-md', logoClassName }: PlaylistArtworkProps) {
-  const covers = useMemo(() => {
-    const seen = new Set<string>()
-    const result: string[] = []
-    const playlistCover = playlist.coverUrl || ''
-    for (const track of playlist.tracks) {
-      const cover = track.coverUrl || track.thumbnail || ''
-      if (!cover || cover === playlistCover || seen.has(cover)) continue
-      seen.add(cover)
-      result.push(cover)
-      if (result.length === 4) break
-    }
-    return result
-  }, [playlist.coverUrl, playlist.tracks])
+  const covers = useMemo(
+    () => playlistCollageCovers(
+      playlist.tracks.map((track) => track.coverUrl || track.thumbnail || ''),
+      playlist.coverUrl || '',
+    ),
+    [playlist.coverUrl, playlist.tracks],
+  )
 
   if (playlist.coverUrl) {
     return (
@@ -431,6 +427,93 @@ export function TrackTable({
   )
 }
 
+type ShelfScrollerProps = {
+  children: ReactNode
+  className?: string
+}
+
+/**
+ * Rak horizontal dengan scrollbar tersembunyi. Panah kaca mengambang hanya
+ * muncul saat area di-hover dan menghormati preferensi gerak pengguna.
+ */
+export function ShelfScroller({ children, className = '' }: ShelfScrollerProps) {
+  const ref = useRef<HTMLDivElement>(null)
+  const reduceMotion = useReducedMotion() ?? false
+  const [canLeft, setCanLeft] = useState(false)
+  const [canRight, setCanRight] = useState(false)
+
+  const update = useCallback(() => {
+    const node = ref.current
+    if (!node) return
+    setCanLeft(node.scrollLeft > 4)
+    setCanRight(node.scrollLeft + node.clientWidth < node.scrollWidth - 4)
+  }, [])
+
+  useEffect(() => {
+    update()
+    const node = ref.current
+    if (!node) return
+    node.addEventListener('scroll', update, { passive: true })
+    const observer = new ResizeObserver(update)
+    observer.observe(node)
+    return () => {
+      node.removeEventListener('scroll', update)
+      observer.disconnect()
+    }
+  }, [update])
+
+  useEffect(() => { update() })
+
+  const scroll = (direction: -1 | 1) => {
+    const node = ref.current
+    if (!node) return
+    node.scrollBy({
+      left: direction * Math.max(260, node.clientWidth * 0.8),
+      behavior: reduceMotion ? 'auto' : 'smooth',
+    })
+  }
+
+  return (
+    <div className="group/shelf relative">
+      <motion.div
+        ref={ref}
+        variants={staggerContainer}
+        initial="hidden"
+        animate="show"
+        className={`soniv-no-scroll flex gap-3 overflow-x-auto overscroll-x-contain px-1 pb-2 ${className}`}
+      >
+        {children}
+      </motion.div>
+
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-y-0 left-0 w-10 bg-gradient-to-r from-canvas to-transparent transition-opacity duration-200 ${canLeft ? 'opacity-100' : 'opacity-0'}`}
+      />
+      <span
+        aria-hidden="true"
+        className={`pointer-events-none absolute inset-y-0 right-0 w-10 bg-gradient-to-l from-canvas to-transparent transition-opacity duration-200 ${canRight ? 'opacity-100' : 'opacity-0'}`}
+      />
+
+      <button
+        type="button"
+        aria-label="Geser rak ke kiri"
+        onClick={() => scroll(-1)}
+        className={`absolute left-1 top-1/2 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white shadow-[0_10px_28px_rgba(0,0,0,0.45)] backdrop-blur-md transition-[opacity,transform,background-color] duration-200 ease-soft hover:scale-105 hover:bg-black/70 ${canLeft ? 'opacity-0 group-hover/shelf:opacity-100' : 'pointer-events-none opacity-0'}`}
+      >
+        <ChevronLeftIcon className="h-4 w-4" />
+      </button>
+      <button
+        type="button"
+        aria-label="Geser rak ke kanan"
+        onClick={() => scroll(1)}
+        className={`absolute right-1 top-1/2 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white shadow-[0_10px_28px_rgba(0,0,0,0.45)] backdrop-blur-md transition-[opacity,transform,background-color] duration-200 ease-soft hover:scale-105 hover:bg-black/70 ${canRight ? 'opacity-0 group-hover/shelf:opacity-100' : 'pointer-events-none opacity-0'}`}
+      >
+        <ChevronRightIcon className="h-4 w-4" />
+      </button>
+    </div>
+  )
+}
+
 type SectionRowProps = {
   title: string
   subtitle?: string
@@ -460,26 +543,27 @@ export function SectionRow({ title, subtitle, tracks, onSeeAll }: SectionRowProp
         )}
       </div>
 
-      <motion.div variants={staggerContainer} className="soniv-scroll flex gap-3 overflow-x-auto px-1 pb-2">
+      <ShelfScroller>
         {tracks.map((track) => {
           const active = currentTrack?.id === track.id
+          const showPlay = active && isPlaying
           return (
             <motion.article
               key={`${track.id}-${title}`}
               variants={cardVariants}
               whileHover="hover"
-              className="group relative w-[168px] shrink-0 cursor-pointer rounded-xl bg-panel p-3 transition-colors duration-200 hover:bg-elevated"
+              className="group relative w-[168px] min-w-0 shrink-0 cursor-pointer overflow-hidden rounded-xl bg-panel p-3 shadow-[0_10px_28px_rgba(0,0,0,0.26)] transition-[background-color,box-shadow] duration-200 ease-soft hover:bg-elevated hover:shadow-[0_20px_46px_rgba(0,0,0,0.42)]"
               onClick={() => playQueue(tracks, tracks.indexOf(track))}
               onDoubleClick={() => navigate(`/app/artist/${encodeURIComponent(track.channelId || track.artist)}?name=${encodeURIComponent(track.artist)}`)}
               onContextMenu={(event) => openTrackContextMenu(event, track, tracks)}
             >
               <div className="relative aspect-square w-full overflow-hidden rounded-lg">
                 <Cover src={track.coverUrl || track.thumbnail} videoId={track.videoId} alt="" className="h-full w-full rounded-lg transition-transform duration-300 ease-soft group-hover:scale-[1.04]" logoClassName="h-10 w-10" />
-                <span className="absolute bottom-2 right-2 translate-y-2 opacity-0 transition-[opacity,translate] duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100">
+                <span className={`absolute bottom-2 right-2 transition-[opacity,translate] duration-200 ${showPlay ? 'translate-y-0 opacity-100' : 'translate-y-2 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100'}`}>
                   <PlayCircle
                     size="md"
                     label={`Putar ${track.title}`}
-                    playing={active && isPlaying}
+                    playing={showPlay}
                     onClick={() => playQueue(tracks, tracks.indexOf(track))}
                   />
                 </span>
@@ -489,7 +573,7 @@ export function SectionRow({ title, subtitle, tracks, onSeeAll }: SectionRowProp
             </motion.article>
           )
         })}
-      </motion.div>
+      </ShelfScroller>
     </section>
   )
 }
@@ -514,9 +598,10 @@ export function PlaylistCardRow({ playlists, title, subtitle }: PlaylistCardRowP
         <h2 className="truncate text-xl font-bold tracking-[-0.03em] text-ink">{title}</h2>
         {subtitle && <p className="mt-0.5 truncate text-xs text-secondary">{subtitle}</p>}
       </div>
-      <motion.div variants={staggerContainer} className="soniv-scroll flex gap-3 overflow-x-auto px-1 pb-2">
+      <ShelfScroller>
         {playlists.map((playlist) => {
           const active = Boolean(currentTrack && playlist.tracks.some((track) => track.id === currentTrack.id))
+          const showPlay = active && isPlaying
           const target = playlist.source === 'ytm' && playlist.ytmPlaylistId
             ? `/app/ytm-playlist/${encodeURIComponent(playlist.ytmPlaylistId)}`
             : `/app/playlist/${playlist.id}`
@@ -525,7 +610,7 @@ export function PlaylistCardRow({ playlists, title, subtitle }: PlaylistCardRowP
               key={playlist.id}
               variants={cardVariants}
               whileHover="hover"
-              className="group relative w-[180px] shrink-0 rounded-xl bg-panel p-3 transition-colors duration-200 hover:bg-elevated"
+              className="group relative w-[180px] min-w-0 shrink-0 overflow-hidden rounded-xl bg-panel p-3 shadow-[0_10px_28px_rgba(0,0,0,0.26)] transition-[background-color,box-shadow] duration-200 ease-soft hover:bg-elevated hover:shadow-[0_20px_46px_rgba(0,0,0,0.42)]"
               onContextMenu={(event) => {
                 const first = playlist.tracks[0]
                 if (first) openTrackContextMenu(event, first, playlist.tracks, playlist.id)
@@ -539,11 +624,11 @@ export function PlaylistCardRow({ playlists, title, subtitle }: PlaylistCardRowP
                     logoClassName="h-10 w-10"
                   />
                 </Link>
-                <span className="absolute bottom-2 right-2 translate-y-2 opacity-0 transition-[opacity,translate] duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100">
+                <span className={`absolute bottom-2 right-2 transition-[opacity,translate] duration-200 ${showPlay ? 'translate-y-0 opacity-100' : 'translate-y-2 opacity-0 group-hover:translate-y-0 group-hover:opacity-100 group-focus-within:translate-y-0 group-focus-within:opacity-100'}`}>
                   <PlayCircle
                     size="md"
                     label={`Putar ${playlist.name}`}
-                    playing={active && isPlaying}
+                    playing={showPlay}
                     onClick={() => playQueue(playlist.tracks, 0)}
                   />
                 </span>
@@ -555,7 +640,7 @@ export function PlaylistCardRow({ playlists, title, subtitle }: PlaylistCardRowP
             </motion.article>
           )
         })}
-      </motion.div>
+      </ShelfScroller>
     </section>
   )
 }
@@ -578,12 +663,13 @@ export function QuickGrid({ tracks, title }: QuickGridProps) {
       <motion.div variants={staggerContainer} className="grid grid-cols-1 gap-2 sm:grid-cols-2 2xl:grid-cols-3">
         {tracks.map((track) => {
           const active = currentTrack?.id === track.id
+          const showPlay = active && isPlaying
           return (
             <motion.div
               key={`${track.id}-${title}`}
               variants={cardVariants}
               whileHover="hover"
-              className="group relative flex min-w-0 items-center gap-3 overflow-hidden rounded-lg bg-panel pr-16 transition-colors duration-200 hover:bg-elevated"
+              className="group relative flex min-w-0 items-center gap-3 overflow-hidden rounded-lg bg-panel pr-16 shadow-[0_8px_22px_rgba(0,0,0,0.22)] transition-[background-color,box-shadow] duration-200 ease-soft hover:bg-elevated hover:shadow-[0_16px_36px_rgba(0,0,0,0.36)]"
               onContextMenu={(event) => openTrackContextMenu(event, track, tracks)}
             >
               <Link
@@ -597,11 +683,11 @@ export function QuickGrid({ tracks, title }: QuickGridProps) {
                   <span className="mt-0.5 block truncate text-xs text-secondary">{track.artist}</span>
                 </span>
               </Link>
-              <span className="absolute right-3 top-1/2 -translate-y-1/2 scale-95 opacity-0 transition-[opacity,translate,scale] duration-200 group-hover:scale-100 group-hover:opacity-100 group-focus-within:scale-100 group-focus-within:opacity-100">
+              <span className={`absolute right-3 top-1/2 -translate-y-1/2 transition-[opacity,scale] duration-200 ${showPlay ? 'scale-100 opacity-100' : 'scale-95 opacity-0 group-hover:scale-100 group-hover:opacity-100 group-focus-within:scale-100 group-focus-within:opacity-100'}`}>
                 <PlayCircle
                   size="md"
                   label={`Putar ${track.title}`}
-                  playing={active && isPlaying}
+                  playing={showPlay}
                   onClick={() => playQueue(tracks, tracks.indexOf(track))}
                 />
               </span>

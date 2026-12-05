@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   categoryArtworkFallback,
   isLetterAvatarArtwork,
+  playlistCollageCovers,
   safeArtworkUrl,
   upgradeArtworkSize,
 } from './artwork'
@@ -42,6 +43,30 @@ describe('safeArtworkUrl', () => {
 
   it('memakai thumbnail HD saat sumber kosong', () => {
     expect(safeArtworkUrl('', 'abcdefghijk')).toBe('https://i.ytimg.com/vi/abcdefghijk/sddefault.jpg')
+  })
+})
+
+describe('playlistCollageCovers', () => {
+  it('mengambil empat sampul unik dan melewati sampul playlist', () => {
+    const covers = [
+      'https://img/1',
+      'https://img/2',
+      'https://img/2',
+      'https://img/3',
+      'https://img/4',
+      'https://img/5',
+    ]
+    expect(playlistCollageCovers(covers, 'https://img/1')).toEqual([
+      'https://img/2',
+      'https://img/3',
+      'https://img/4',
+      'https://img/5',
+    ])
+  })
+
+  it('mengembalikan sampul yang tersedia bila kurang dari empat', () => {
+    expect(playlistCollageCovers(['', 'https://img/a', 'https://img/a'])).toEqual(['https://img/a'])
+    expect(playlistCollageCovers([])).toEqual([])
   })
 })
 

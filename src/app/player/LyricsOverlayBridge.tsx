@@ -16,7 +16,7 @@ import {
   type LyricsOverlayState,
 } from '../lib/lyricsOverlay'
 import { selectCurrentTrack, usePlayerStore } from '../store/playerStore'
-import { getProgressTime } from './playbackProgress'
+import { audioEngine } from './audioEngine'
 
 /**
  * Menjembatani pemutar utama dengan jendela lirik mengambang. Data lagu,
@@ -27,6 +27,7 @@ export default function LyricsOverlayBridge() {
   const track = usePlayerStore(selectCurrentTrack)
   const isPlaying = usePlayerStore((state) => state.isPlaying)
   const isLoading = usePlayerStore((state) => state.isLoading)
+  const duration = usePlayerStore((state) => state.duration)
   const { settings } = useLyricsOverlaySettings()
   const [lines, setLines] = useState<LyricLine[]>([])
   const [hasTiming, setHasTiming] = useState(false)
@@ -58,7 +59,7 @@ export default function LyricsOverlayBridge() {
     setLines([])
     setHasTiming(false)
     setActive(-1)
-    fetchLyrics(track, controller.signal)
+    fetchLyrics(track, controller.signal, duration > 0 ? duration : undefined)
       .then((result) => {
         if (cancelled) return
         setLines(result.lines)
@@ -85,8 +86,8 @@ export default function LyricsOverlayBridge() {
       setActive(0)
       return
     }
-    const tick = () => {
-      const current = getProgressTime() + offsetMs / 1000
+    const compute = () => {
+      const current = audioEngine.getCurrentTime() + offsetMs / 1000
       let found = -1
       for (let index = 0; index < lines.length; index += 1) {
         if (lines[index].time > current) break
@@ -94,10 +95,17 @@ export default function LyricsOverlayBridge() {
       }
       setActive((previous) => (previous === found ? previous : found))
     }
-    tick()
-    const timer = window.setInterval(tick, 250)
-    return () => window.clearInterval(timer)
-  }, [hasTiming, lines, offsetMs])
+    compute()
+    // Frame loop hanya berjalan saat audio aktif; jeda cukup menghitung sekali.
+    if (!isPlaying) return
+    let frame = 0
+    const tick = () => {
+      compute()
+      frame = window.requestAnimationFrame(tick)
+    }
+    frame = window.requestAnimationFrame(tick)
+    return () => window.cancelAnimationFrame(frame)
+  }, [hasTiming, lines, offsetMs, isPlaying])
 
   const payload = useMemo<LyricsOverlayState>(() => {
     const activeIndex = active >= 0 ? active : -1

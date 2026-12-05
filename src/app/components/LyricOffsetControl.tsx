@@ -7,6 +7,8 @@ type LyricOffsetControlProps = {
   offset: number
   setOffset: (value: number | ((previous: number) => number)) => void
   compact?: boolean
+  /** Lirik polos tidak punya penanda waktu; kontrol offset disembunyikan. */
+  hasTiming?: boolean
 }
 
 const STEPS = [-0.5, -0.1, 0.1, 0.5] as const
@@ -29,7 +31,7 @@ type DeltaChip = { id: number; text: string; dir: 1 | -1 }
  * Kontrol sinkronisasi lirik dengan strip 4 tombol penuh dan pil offset stabil.
  * Animasi angka memakai arah perubahan agar terasa taktil tanpa menggeser layout.
  */
-export default function LyricOffsetControl({ offset, setOffset, compact = false }: LyricOffsetControlProps) {
+export default function LyricOffsetControl({ offset, setOffset, compact = false, hasTiming = true }: LyricOffsetControlProps) {
   const reduceMotion = useReducedMotion() ?? false
   const previousOffsetRef = useRef(offset)
   const [direction, setDirection] = useState<1 | -1>(1)
@@ -50,6 +52,8 @@ export default function LyricOffsetControl({ offset, setOffset, compact = false 
   useEffect(() => () => {
     if (chipTimerRef.current) window.clearTimeout(chipTimerRef.current)
   }, [])
+
+  if (!hasTiming) return null
 
   const atMin = offset * 1000 <= -LYRIC_OFFSET_LIMIT_MS
   const atMax = offset * 1000 >= LYRIC_OFFSET_LIMIT_MS

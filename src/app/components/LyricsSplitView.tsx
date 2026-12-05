@@ -374,7 +374,7 @@ function LyricsPanel({
             </div>
           )}
         </div>
-        <LyricOffsetControl offset={offset} setOffset={setOffset} compact={variant === 'embedded'} />
+        <LyricOffsetControl offset={offset} setOffset={setOffset} compact={variant === 'embedded'} hasTiming={hasTiming} />
       </div>
 
       <div
@@ -383,26 +383,38 @@ function LyricsPanel({
         role="region"
         aria-label="Baris lirik"
         onKeyDown={handleKeyDown}
-        className={`soniv-scroll mt-2 min-h-0 flex-1 overflow-y-auto overflow-x-visible overscroll-contain pb-[38vh] pt-[18vh] ${
-          variant === 'fullscreen' ? 'px-8' : 'px-6'
+        className={`soniv-scroll mt-2 min-h-0 flex-1 overflow-y-auto overflow-x-visible overscroll-contain ${
+          hasTiming
+            ? `${variant === 'fullscreen' ? 'px-8' : 'px-6'} pb-[38vh] pt-[18vh]`
+            : 'px-3 py-5 sm:px-5'
         }`}
-        style={lyricMaskStyle}
+        style={hasTiming ? lyricMaskStyle : undefined}
       >
-        {loading && <p className="py-10 text-center text-sm text-secondary">Mencari lirik?</p>}
+        {loading && <p className="py-10 text-center text-sm text-secondary">Mencari lirik…</p>}
         {!loading && error && <p className="py-10 text-center text-sm text-secondary">{error}</p>}
         {!loading && !error && !lines.length && (
-          <p className="py-10 text-center text-sm text-secondary">Lirik belum tersedia untuk lagu ini.</p>
+          <p className="py-10 text-center text-sm text-secondary">Lirik tidak ditemukan untuk lagu ini.</p>
         )}
         {!loading && lines.map((line, index) => {
           const isActive = hasTiming && index === active
           const past = hasTiming && index < active
+          if (!hasTiming) {
+            return (
+              <p
+                key={`${line.time}-${index}`}
+                className="mx-auto max-w-[62ch] whitespace-pre-wrap break-words py-1.5 text-left text-[15px] font-medium leading-[1.75] text-white/80 sm:text-base"
+              >
+                {line.text}
+              </p>
+            )
+          }
           return (
             <button
               key={`${line.time}-${index}`}
               ref={index === active ? activeLineRef : undefined}
               data-line={index}
               type="button"
-              onClick={() => hasTiming && seek(Math.max(0, line.time - offset))}
+              onClick={() => seek(Math.max(0, line.time - offset))}
               className={`${lyricLineClass(lyricMotion, isActive, past)} block w-full whitespace-pre-wrap break-words rounded-2xl px-2 py-2.5 text-left text-[clamp(1.3rem,2.4vw,2.15rem)] leading-[1.35] tracking-[-0.02em] text-white transition-[color,opacity,transform] duration-300 ease-soft ${
                 isActive ? 'font-extrabold' : 'font-bold'
               }`}
@@ -474,7 +486,7 @@ export default function LyricsSplitView({ variant }: { variant: LyricsViewVarian
           <div className="min-w-0">
             <p className="soniv-text-eyebrow text-muted">Sedang diputar</p>
             <p className="mt-0.5 truncate text-xs font-semibold text-secondary">
-              {track ? `${track.title} ? ${track.artist}` : 'Belum ada lagu'}
+              {track ? `${track.title} · ${track.artist}` : 'Belum ada lagu'}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">

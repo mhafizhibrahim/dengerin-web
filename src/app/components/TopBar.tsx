@@ -19,7 +19,7 @@ import {
   CloseIcon,
   ConnectDeviceIcon,
   DownloadCircleIcon,
-  HomeIcon,
+  HomeDuotoneIcon,
   LockIcon,
   LogOutIcon,
   PowerIcon,
@@ -109,9 +109,28 @@ export default function TopBar() {
 
       <div className="flex w-full min-w-0 items-center justify-center justify-self-center gap-2">
         <Tooltip label="Beranda" side="bottom">
-          <Link to="/app" aria-label="Beranda" className={`flex h-12 w-12 shrink-0 items-center justify-center rounded-full transition-[background-color,color,scale] duration-200 ease-soft hover:scale-105 ${location.pathname === '/app' ? 'bg-elevated text-ink hover:bg-hover' : 'bg-elevated text-secondary hover:bg-hover hover:text-ink'}`}>
-            <HomeIcon className="h-[22px] w-[22px]" filled={location.pathname === '/app'} />
-          </Link>
+          <motion.div
+            whileHover={reduceMotion ? undefined : { scale: 1.06 }}
+            whileTap={reduceMotion ? undefined : { scale: 0.94 }}
+            transition={{ type: 'spring', stiffness: 420, damping: 32, mass: 0.7 }}
+          >
+            <Link
+              to="/app"
+              aria-label="Beranda"
+              aria-current={location.pathname === '/app' ? 'page' : undefined}
+              className={`relative flex h-12 w-12 shrink-0 items-center justify-center rounded-full transition-[background-color,color,box-shadow] duration-200 ease-soft ${location.pathname === '/app' ? 'bg-[#25F16B]/14 text-[#25F16B] shadow-[0_0_22px_rgba(37,241,107,0.2)]' : 'bg-elevated text-secondary hover:bg-hover hover:text-ink'}`}
+            >
+              <motion.span
+                key={location.pathname === '/app' ? 'home-active' : 'home-idle'}
+                initial={reduceMotion ? false : { scale: 0.78, opacity: 0.55 }}
+                animate={{ scale: 1, opacity: 1 }}
+                transition={{ type: 'spring', stiffness: 460, damping: 24, mass: 0.6 }}
+                className="flex items-center justify-center"
+              >
+                <HomeDuotoneIcon active={location.pathname === '/app'} className="h-[22px] w-[22px]" />
+              </motion.span>
+            </Link>
+          </motion.div>
         </Tooltip>
 
         <div className="relative flex h-12 min-w-0 w-full max-w-[474px] items-center gap-3 rounded-full bg-elevated px-4 transition-[background-color,box-shadow] duration-200 hover:bg-hover focus-within:bg-elevated-2 focus-within:shadow-[inset_0_0_0_2px_var(--color-ink)]">

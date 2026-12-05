@@ -173,7 +173,7 @@ export default function ArtistPage() {
                       key={card.key}
                       variants={cardVariants}
                       whileHover="hover"
-                      className="group relative rounded-xl bg-panel p-3 transition-colors duration-200 hover:bg-elevated"
+                      className="group relative min-w-0 overflow-hidden rounded-xl bg-panel p-3 transition-colors duration-200 hover:bg-elevated"
                     >
                       <div className="relative aspect-square w-full overflow-hidden rounded-lg">
                         <Cover src={card.thumbnail} videoId={card.videoId} alt="" className="h-full w-full rounded-lg transition-transform duration-300 ease-soft group-hover:scale-[1.04]" logoClassName="h-10 w-10" />

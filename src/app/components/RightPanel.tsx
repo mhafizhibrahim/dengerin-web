@@ -4,7 +4,7 @@ import { QRCodeSVG } from 'qrcode.react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import type { ApiArtistDetail, ApiTrack as Track, ConnectOutputTarget } from '../../../shared/types'
 import { fetchNetworkInfo, fetchArtist, isDesktopApp, updateConnectSession } from '../lib/api'
-import { safeArtworkUrl, squareCropClass } from '../lib/artwork'
+import { lookupItunesArtwork, safeArtworkUrl, squareCropClass } from '../lib/artwork'
 import { openExternalUrl } from '../lib/external'
 import { useLyrics } from '../hooks/useLyrics'
 import { useVirtualRows } from '../hooks/useVirtualRows'
@@ -420,6 +420,8 @@ function FollowButton({ id, name }: { id: string; name: string }) {
 
 function ArtistCard({ track }: { track: Track }) {
   const [artist, setArtist] = useState<ApiArtistDetail | null>(null)
+  const [publicPhoto, setPublicPhoto] = useState('')
+  const [stage, setStage] = useState(0)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -435,19 +437,50 @@ function ArtistCard({ track }: { track: Track }) {
 
   const name = artist?.name || track.artist
   const id = artist?.id || track.channelId || track.artist
-  const image = artist?.thumbnail || track.thumbnail
+  const directPhoto = artist?.banner || artist?.thumbnail || ''
+  const songCover = safeArtworkUrl(track.coverUrl || track.thumbnail, track.videoId)
+
+  useEffect(() => {
+    if (!artist || directPhoto) {
+      setPublicPhoto('')
+      return
+    }
+    let cancelled = false
+    lookupItunesArtwork({ id: `artist:${id}`, title: '', artist: name })
+      .then((url) => { if (!cancelled && url) setPublicPhoto(url) })
+      .catch(() => undefined)
+    return () => { cancelled = true }
+  }, [artist, directPhoto, id, name])
+
+  useEffect(() => {
+    setStage(0)
+  }, [directPhoto, publicPhoto, songCover])
+
+  const candidates = [directPhoto ? safeArtworkUrl(directPhoto) : '', publicPhoto, songCover]
+    .filter((value): value is string => Boolean(value))
+  const image = candidates[stage] ?? ''
 
   return (
     <section className="w-full max-w-full min-w-0 shrink-0 overflow-hidden rounded-2xl bg-panel shadow-[0_14px_36px_rgba(0,0,0,0.3)]">
       <div className="relative h-44 overflow-hidden bg-elevated">
-        <img
-          src={safeArtworkUrl(artist?.banner || image)}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          referrerPolicy="no-referrer"
-          className="block h-full w-full object-cover"
-        />
+        {image ? (
+          <img
+            key={image}
+            src={image}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onError={() => setStage((value) => value + 1)}
+            className={`block h-full w-full object-cover ${squareCropClass(image)}`}
+          />
+        ) : (
+          <div
+            aria-hidden="true"
+            className="h-full w-full"
+            style={{ background: 'linear-gradient(135deg, #1f3329 0%, #121212 58%, #181818 100%)' }}
+          />
+        )}
         <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-transparent to-panel" />
         <p className="absolute left-4 top-4 text-sm font-bold text-white">Tentang artis</p>
       </div>
@@ -501,28 +534,40 @@ function LyricsCard({ track }: { track: Track }) {
             </button>
           </div>
         </div>
-        <LyricOffsetControl offset={offset} setOffset={setOffset} compact />
+        <LyricOffsetControl offset={offset} setOffset={setOffset} compact hasTiming={hasTiming} />
       </div>
 
       <div
         ref={containerRef}
-        className="soniv-scroll min-h-0 min-w-0 flex-1 space-y-3 overflow-y-auto overflow-x-hidden overscroll-auto px-4 pb-10 pr-3 pt-4"
+        className={`soniv-scroll min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden overscroll-auto ${
+          hasTiming ? 'space-y-3 px-4 pb-10 pr-3 pt-4' : 'space-y-2 px-4 pb-8 pt-3'
+        }`}
       >
         {loading && <p className="py-4 text-xs text-white/60">Mencari lirik…</p>}
         {!loading && error && <p className="py-4 text-xs text-white/60">{error}</p>}
         {!loading && !error && !lines.length && (
-          <p className="py-4 text-xs text-white/60">Lirik belum tersedia untuk lagu ini.</p>
+          <p className="py-4 text-xs text-white/60">Lirik tidak ditemukan untuk lagu ini.</p>
         )}
         {!loading && lines.map((line, index) => {
-          const isActive = hasTiming && index === active
+          if (!hasTiming) {
+            return (
+              <p
+                key={`${line.time}-${index}`}
+                className="whitespace-pre-wrap break-words text-left text-[14px] font-medium leading-[1.7] text-white/80"
+              >
+                {line.text}
+              </p>
+            )
+          }
+          const isActive = index === active
           return (
             <button
               key={`${line.time}-${index}`}
               ref={index === active ? activeLineRef : undefined}
               data-line={index}
               type="button"
-              onClick={() => hasTiming && seek(Math.max(0, line.time - offset))}
-              className={`${lyricLineClass(lyricMotion, isActive, hasTiming && index < active)} block w-full min-w-0 break-words rounded-lg px-2 text-left text-[19px] font-bold leading-[1.35] tracking-[-0.02em] text-white transition-[color,opacity,transform] duration-300 ease-soft xl:text-[21px]`}
+              onClick={() => seek(Math.max(0, line.time - offset))}
+              className={`${lyricLineClass(lyricMotion, isActive, index < active)} block w-full min-w-0 break-words rounded-lg px-2 text-left text-[19px] font-bold leading-[1.35] tracking-[-0.02em] text-white transition-[color,opacity,transform] duration-300 ease-soft xl:text-[21px]`}
             >
               <span className="soniv-lyric-text">{line.text}</span>
             </button>
@@ -662,8 +707,6 @@ function NowPlayingView({ track }: { track: Track | null }) {
     )
   }
 
-  const coverSrc = safeArtworkUrl(track.coverUrl || track.thumbnail, track.videoId)
-
   return (
     <div className="soniv-scroll flex min-h-0 min-w-0 flex-1 flex-col gap-4 overflow-y-auto overflow-x-hidden px-4 pb-6 pt-2">
       <section className="w-full max-w-full shrink-0 overflow-hidden rounded-2xl bg-panel p-4 shadow-[0_14px_36px_rgba(0,0,0,0.3)]">
@@ -675,12 +718,12 @@ function NowPlayingView({ track }: { track: Track | null }) {
               style={{ background: 'radial-gradient(circle at 50% 45%, var(--soniv-glow-1), transparent 70%)' }}
             />
             <div className="relative aspect-square w-full max-w-full overflow-hidden rounded-xl bg-elevated shadow-[0_20px_50px_rgba(0,0,0,0.45)]">
-              <img
-                src={coverSrc}
+              <Cover
+                src={track.coverUrl || track.thumbnail}
+                videoId={track.videoId}
                 alt=""
-                decoding="async"
-                referrerPolicy="no-referrer"
-                className={`block h-full w-full object-cover ${squareCropClass(coverSrc)}`}
+                className="h-full w-full"
+                logoClassName="h-14 w-14"
               />
               <div className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-black/85 to-transparent" />
             </div>
