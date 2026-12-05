@@ -5326,3 +5326,32 @@ Artefak uji dibuat di `release/` dan **tidak** di-commit karena folder tersebut 
 - `release/SHA256SUMS.txt` — hash SHA-256 untuk kedua artefak di atas.
 
 Tidak ada tag Git maupun rilis publik yang dibuat pada revisi ini; pengujian manual dilakukan lebih dulu.
+
+## 54. Revisi 57 - Web player dibuka dan API dipindah ke Singapura (5 Desember 2026)
+
+### 54.1 Saklar web player
+
+`src/App.tsx` kini membuka rute `/app/*` secara bawaan di browser. Halaman Coming Soon hanya tampil bila `VITE_ENABLE_WEB_PLAYER` disetel eksplisit ke `false` (mis. saat maintenance). Variabel kosong atau tidak ada berarti web player aktif.
+
+| Nilai | Perilaku |
+| --- | --- |
+| tidak diatur / kosong | Web player penuh |
+| `VITE_ENABLE_WEB_PLAYER=false` | Halaman Coming Soon |
+| `VITE_ENABLE_WEB_PLAYER=true` | Web player penuh |
+| `__TAURI_INTERNALS__` ada | Web player penuh (desktop) |
+
+`.env.example` mendokumentasikan saklar tersebut. `.env.local` tidak diubah.
+
+### 54.2 Region fungsi Vercel
+
+`vercel.json` menambahkan `"regions": ["sin1"]` dan menaikkan `maxDuration` menjadi `300`. Sebelumnya fungsi berjalan di `iad1` (US East) sehingga jalur audio Indonesia terasa lambat. Verifikasi header produksi menunjukkan `X-Vercel-Id: sin1::sin1`.
+
+### 54.3 Verifikasi
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run typecheck` | 0 error |
+| `npm test` | 25 file, 170 test lulus |
+| `npm run build` | lulus, 0 error/0 warning |
+| Ukur `/api/home` (sin1) | time_starttransfer ~0,58 s |
+| Ukur `/api/stream` warm (sin1) | time_starttransfer ~1,25 s |
