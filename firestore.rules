@@ -1,0 +1,191 @@
+/*
+ * Soniv — Firestore security rules (siap deploy).
+ *
+ * Basis: rules produksi yang aktif per 3 Desember 2026 (users, playlists,
+ * liked_tracks, play_history, stats, listening_events) + blok soniv Connect.
+ *
+ * Deploy:
+ *   npx firebase-tools deploy --only firestore:rules
+ *
+ * Prasyarat produksi:
+ *   1. Authentication → Sign-in method → aktifkan Anonymous (untuk Connect).
+ *   2. Buat TTL policy pada connect_sessions.expiresAt.
+ *
+ * Catatan keamanan Connect:
+ *   - `connect_sessions` wajib login (anonim boleh), tidak boleh di-list
+ *     (anti enumerasi kode 6 digit), dan `expiresAt` maksimal 2 jam.
+ *   - Kredensial TURN tidak pernah disimpan di Firestore; endpoint
+ *     /api/ice-servers menerbitkan kredensial sementara.
+ */
+
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Fungsi bantuan autentikasi & hak akses developer
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isDeveloperEmail() {
+      return isSignedIn()
+        && request.auth.token.email == 'ibrahimhafiz840@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    function isDeveloper() {
+      return isDeveloperEmail()
+        || (
+          isSignedIn()
+          && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'user') == 'developer'
+        );
+    }
+
+    // Kunci kolom 'role' agar klien biasa tidak bisa menaikkan hak akses jadi 'developer'
+    // Tetap 100% kompatibel dengan APK lama yang tidak mengirim field 'role'
+    function isValidRoleOnCreate() {
+      return !('role' in request.resource.data)
+        || request.resource.data.role == 'user'
+        || isDeveloperEmail();
+    }
+
+    function isValidRoleOnUpdate() {
+      return isDeveloperEmail()
+        || request.resource.data.get('role', null) == resource.data.get('role', null)
+        || (!('role' in resource.data) && request.resource.data.get('role', null) == 'user');
+    }
+
+    // Validasi event aktivitas gabungan PC + Android APK (toleran camelCase & snake_case)
+    function isValidListeningEvent(eventId) {
+      let data = request.resource.data;
+      let cid = data.get('clientEventId', data.get('client_event_id', ''));
+      let device = data.get('deviceType', data.get('device_type', ''));
+      let isMock = data.get('isMock', data.get('is_mock', false)) == true;
+      return cid == eventId
+        && device in ['pc', 'android', 'web']
+        && (!isMock || isDeveloper());
+    }
+
+    // --- Validasi soniv Connect -----------------------------------------
+    function validConnectCode(code) {
+      return code.matches('^[0-9]{6}$');
+    }
+
+    // `expiresAt` dari jam klien; margin 5 menit di klien menyerap selisih jam.
+    function validConnectExpiry(data) {
+      return data.expiresAt is int
+        && data.expiresAt > request.time.toMillis()
+        && data.expiresAt <= request.time.toMillis() + 7200000;
+    }
+
+    // =========================================================
+    // 1. DOKUMEN INDUK PROFIL PENGGUNA (users/{userId})
+    // =========================================================
+    match /users/{userId} {
+      // Pemilik akun bebas membaca & menghapus profil miliknya
+      allow read, delete: if isOwner(userId);
+
+      // Pemilik bebas membuat & memperbarui profil (displayName, photoUrl, totalXp, dll.),
+      // tetapi kolom 'role' dikunci dari manipulasi klien biasa
+      allow create: if isOwner(userId) && isValidRoleOnCreate();
+      allow update: if isOwner(userId) && isValidRoleOnUpdate();
+
+      // Akun developer dapat membaca profil & memperbarui totalXp / level untuk testing
+      allow read: if isDeveloper();
+      allow update: if isDeveloper()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['totalXp', 'level', 'devBadge', 'updatedAt']);
+
+      // =======================================================
+      // 2. PLAYLIST UNLIMITED (users/{userId}/playlists/{playlistId})
+      // =======================================================
+      match /playlists/{playlistId} {
+        allow read, write: if isOwner(userId);
+
+        // Subcollection lagu di dalam playlist (tanpa batas jumlah dokumen)
+        match /tracks/{entryId} {
+          allow read, write: if isOwner(userId);
+        }
+      }
+
+      // =======================================================
+      // 3. LAGU DISUKAI (users/{userId}/liked_tracks/{trackId})
+      // =======================================================
+      match /liked_tracks/{trackId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      // =======================================================
+      // 4. RIWAYAT PUTAR & STATISTIK MENDENGARKAN (APK Lama)
+      // =======================================================
+      match /play_history/{historyId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      match /stats/{statId} {
+        allow read, write: if isOwner(userId);
+      }
+
+      // =======================================================
+      // 5. AKTIVITAS GABUNGAN PC + ANDROID APK (Wrapped & Stats)
+      // =======================================================
+      match /listening_events/{eventId} {
+        allow read, delete: if isOwner(userId);
+        allow create, update: if isOwner(userId) && isValidListeningEvent(eventId);
+      }
+    }
+
+    // =========================================================
+    // 6. SONIV CONNECT (signaling WebRTC + kontrol sesi)
+    // =========================================================
+    match /connect_sessions/{code} {
+      // Anti enumerasi: klien hanya `get` dokumen dengan kode yang sudah
+      // diketahui dari QR/pemasangan manual.
+      allow list: if false;
+      allow get: if isSignedIn() && validConnectCode(code);
+
+      allow create: if isSignedIn()
+        && validConnectCode(code)
+        && validConnectExpiry(request.resource.data)
+        && request.resource.data.hostName is string
+        && request.resource.data.hostName.size() <= 80
+        && request.resource.data.status in ['waiting', 'connected'];
+
+      allow update: if isSignedIn()
+        && validConnectCode(code)
+        && validConnectExpiry(request.resource.data)
+        && (
+          !('hostName' in request.resource.data)
+          || (
+            request.resource.data.hostName is string
+            && request.resource.data.hostName.size() <= 80
+          )
+        )
+        && (
+          !('status' in request.resource.data)
+          || request.resource.data.status in ['waiting', 'connected', 'fallback', 'closed']
+        );
+
+      allow delete: if isSignedIn() && validConnectCode(code);
+
+      // Trickle ICE: setiap kandidat adalah dokumen kecil terpisah.
+      match /hostCandidates/{candidateId} {
+        allow read, create, update, delete: if isSignedIn() && validConnectCode(code);
+      }
+
+      match /receiverCandidates/{candidateId} {
+        allow read, create, update, delete: if isSignedIn() && validConnectCode(code);
+      }
+    }
+
+    // Tolak akses ke koleksi lain di luar skema yang diizinkan
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

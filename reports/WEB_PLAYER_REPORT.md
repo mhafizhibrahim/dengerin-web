@@ -5556,12 +5556,17 @@ Jalur LAN lama tetap dipertahankan sebagai fallback otomatis. Transport dipilih 
 
 ### 58.6 Aturan Firestore (cuplikan mergeable)
 
-`firestore.connect.rules` disediakan sebagai cuplikan untuk digabung ke rules yang sudah ada (repo tidak memiliki file rules deployable agar aturan `users`/`listening_events` tidak tertimpa). Isi utama:
+`firestore.rules` disediakan sebagai file lengkap siap deploy (mencakup `users`, `listening_events`, dan `connect_sessions`). `firestore.connect.rules` tetap ada sebagai cuplikan blok Connect bila ingin digabung manual ke rules yang sudah ada. Isi utama:
 
 - `connect_sessions/{code}`: wajib `request.auth != null`, `allow list: if false` (anti enumerasi), `get/create/update` untuk kode 6 digit, `expiresAt` maksimal 2 jam dari waktu server.
 - `hostCandidates/{id}` dan `receiverCandidates/{id}`: baca/tulis hanya untuk pengguna login dengan kode valid.
 
 Urutan operasional sebelum push produksi: aktifkan Anonymous Sign-in → gabungkan + deploy rules → buat TTL policy pada field `expiresAt`.
+
+Status deploy 7 Desember 2026:
+- Rules sudah dipublikasikan ke project `dengerin-c2b40` (ruleset `9bafeb0d-7661-4a89-ac2a-f1f0934e920a`, `updateTime` 2026-12-07T10:25:19Z). Rules lama untuk `playlists`, `liked_tracks`, `play_history`, `stats`, dan `listening_events` dipertahankan; blok Connect ditambahkan.
+- Anonymous Sign-in sudah diaktifkan lewat Identity Toolkit Admin API.
+- TTL policy belum bisa dibuat: Firestore Admin API menolak dengan `Project dengerin-c2b40 has billing disabled`. TTL memerlukan billing aktif. Sementara itu sesi kedaluwarsa tetap ditutup oleh host/penerima, dan dokumen lama perlu dibersihkan manual sampai billing/TTL tersedia.
 
 ### 58.7 CSP
 

@@ -1,9 +1,14 @@
 /*
  * Soniv Connect — cuplikan aturan Firestore (gabungkan ke `firestore.rules`).
  *
+ * Versi lengkap dan siap deploy ada di `firestore.rules` (mencakup `users`,
+ * `listening_events`, dan `connect_sessions`). File ini hanya cuplikan blok
+ * Connect bila ingin digabung manual ke rules yang sudah ada.
+ *
  * Sebelum push produksi:
  *   1. Firebase Console → Authentication → Sign-in method → aktifkan Anonymous.
- *   2. Tempel blok `match /connect_sessions/...` di bawah ke rules yang sudah ada.
+ *   2. Pakai `firestore.rules` (disarankan) atau tempel blok
+ *      `match /connect_sessions/...` di bawah ke rules yang sudah ada.
  *   3. Buat TTL policy untuk field `expiresAt` pada koleksi `connect_sessions`.
  *   4. Deploy: firebase deploy --only firestore:rules
  *
