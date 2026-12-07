@@ -28,7 +28,12 @@ describe('accessGuard', () => {
     expect(isLoopbackRequest(request(undefined))).toBe(false)
     // Cloudflare tunnel/proxy: socket loopback tapi header forwarding => dianggap remote.
     expect(isLoopbackRequest(request('127.0.0.1', { 'cf-connecting-ip': '1.2.3.4' }))).toBe(false)
+    expect(isLoopbackRequest(request('127.0.0.1', { 'cf-ray': 'abc123' }))).toBe(false)
     expect(isLoopbackRequest(request('127.0.0.1', { 'x-forwarded-for': '1.2.3.4' }))).toBe(false)
+    // Host publik lewat tunnel lokal juga bukan loopback asli desktop.
+    expect(isLoopbackRequest(request('127.0.0.1', { host: 'connect.soniv.my.id' }))).toBe(false)
+    // Request desktop/WebView lokal tetap lolos.
+    expect(isLoopbackRequest(request('127.0.0.1', { host: '127.0.0.1:3001' }))).toBe(true)
   })
 
   it('menandai rute sensitif yang wajib loopback', () => {

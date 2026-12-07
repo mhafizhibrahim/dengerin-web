@@ -133,6 +133,7 @@ export interface NetworkInfoResponse {
   port: number
   address: string
   baseUrl: string
+  publicConnectUrl?: string
   addresses: string[]
   lanToken: string
 }

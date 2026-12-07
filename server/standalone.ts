@@ -30,10 +30,23 @@ console.error = (...args: unknown[]): void => { if (!isParserNoise(args)) native
 
 const HOST = '0.0.0.0'
 const LOOPBACK_HOST = '127.0.0.1'
-const PORT = 3001
+const PORT = Number(process.env.SONIV_PORT ?? 3001) || 3001
 const PRIVATE_IPV4 = /^(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|169\.254\.\d{1,3}\.\d{1,3})$/
 /** Token LAN dibuat sekali per proses; desktop loopback tidak pernah memakainya. */
 const LAN_TOKEN = randomBytes(24).toString('hex')
+const DEFAULT_PUBLIC_CONNECT_URL = 'https://connect.soniv.my.id'
+
+function publicConnectUrl(): string {
+  const raw = process.env.SONIV_PUBLIC_CONNECT_URL?.trim() ?? ''
+  if (!raw) return DEFAULT_PUBLIC_CONNECT_URL
+  try {
+    const parsed = new URL(raw)
+    if (parsed.protocol !== 'https:' || !isConnectTunnelHost(parsed.hostname)) return DEFAULT_PUBLIC_CONNECT_URL
+    return parsed.origin
+  } catch {
+    return DEFAULT_PUBLIC_CONNECT_URL
+  }
+}
 // Ponsel yang pairing lewat kode manual menerima token ini sekali dari endpoint
 // connect-session, lalu memakainya untuk stream, lirik, pencarian, dan impor.
 setLanAccessToken(LAN_TOKEN)
@@ -129,6 +142,12 @@ function isAllowedOrigin(origin: string): boolean {
   if (url.protocol === 'https:') {
     if (host === 'tauri.localhost') return true
     if (host === 'soniv.my.id' || host === 'www.soniv.my.id') return true
+    const configured = publicConnectUrl()
+    try {
+      if (new URL(configured).origin === url.origin) return true
+    } catch {
+      // Abaikan konfigurasi yang tidak sah; allowlist default tetap berlaku.
+    }
     return isConnectTunnelHost(host)
   }
   return false
@@ -574,6 +593,7 @@ const server = createServer((req, res) => {
       port: PORT,
       address,
       baseUrl: `http://${address}:${PORT}`,
+      publicConnectUrl: publicConnectUrl(),
       addresses,
       lanToken: LAN_TOKEN,
     }
@@ -612,9 +632,10 @@ const server = createServer((req, res) => {
         sendJson(res, 200, { ok: true, service: 'soniv-connect' })
         return
       }
-      // Pairing memakai kode enam angka sebagai kuncinya; token LAN didapat
-      // dari responsnya agar input kode manual tetap berfungsi tanpa QR.
-      if (!isPairingPath(pathname) && !isValidLanToken(readLanToken(req, url))) {
+      // Trafik tunnel publik wajib token untuk seluruh /api/* (termasuk connect-session/stream/img).
+      // LAN lokal tetap boleh pairing lewat kode tanpa token agar alur manual lama tidak rusak.
+      const needsLanToken = publicTunnel || !isPairingPath(pathname)
+      if (needsLanToken && !isValidLanToken(readLanToken(req, url))) {
         sendJson(res, 401, { error: 'Akses LAN tidak diizinkan', code: 'LAN_TOKEN_REQUIRED' })
         return
       }
@@ -644,13 +665,16 @@ const server = createServer((req, res) => {
   })
 })
 
+const isMainModule = !process.env.VITEST && process.argv[1] && (
+  process.argv[1].endsWith('standalone.js') || process.argv[1].endsWith('standalone.ts') || process.argv[1].endsWith('standalone.mjs')
+)
+
 /** Sapu cache dan sesi sambung tiap lima menit agar memori tidak menumpuk saat idle. */
 const CACHE_SWEEP_INTERVAL_MS = 5 * 60 * 1000
-const cacheSweepTimer = setInterval(sweepApiCaches, CACHE_SWEEP_INTERVAL_MS)
-cacheSweepTimer.unref()
+let cacheSweepTimer: ReturnType<typeof setInterval> | null = null
 
 function shutdown(signal: string): void {
-  clearInterval(cacheSweepTimer)
+  if (cacheSweepTimer) clearInterval(cacheSweepTimer)
   console.log(`[soniv] backend berhenti (${signal})`)
   server.close(() => process.exit(0))
   // Stream yang masih terbuka dapat menahan server.close(); batasi waktu tunggu.
@@ -658,14 +682,25 @@ function shutdown(signal: string): void {
   forceExit.unref()
 }
 
-process.once('SIGINT', () => shutdown('SIGINT'))
-process.once('SIGTERM', () => shutdown('SIGTERM'))
+if (isMainModule) {
+  cacheSweepTimer = setInterval(sweepApiCaches, CACHE_SWEEP_INTERVAL_MS)
+  cacheSweepTimer.unref()
+  process.once('SIGINT', () => shutdown('SIGINT'))
+  process.once('SIGTERM', () => shutdown('SIGTERM'))
+}
 
 // Potongan audio berikutnya memakai koneksi yang sama; kurangi jeda antar Range.
 server.keepAliveTimeout = 65_000
 server.headersTimeout = 70_000
 
-server.listen(PORT, HOST, () => {
-  const lan = lanAddresses().map((address) => `http://${address}:${PORT}`).join(', ')
-  console.log(`[soniv] backend lokal aktif di http://${LOOPBACK_HOST}:${PORT}${lan ? ` | LAN: ${lan}` : ''}`)
-})
+const listenHost = process.env.SONIV_BIND_HOST?.trim() || HOST
+const listenPort = Number(process.env.SONIV_PORT ?? PORT) || PORT
+
+if (isMainModule) {
+  server.listen(listenPort, listenHost, () => {
+    const lan = lanAddresses().map((address) => `http://${address}:${listenPort}`).join(', ')
+    console.log(`[soniv] backend lokal aktif di http://${LOOPBACK_HOST}:${listenPort}${lan ? ` | LAN: ${lan}` : ''}`)
+  })
+}
+
+export { server, isAllowedOrigin }

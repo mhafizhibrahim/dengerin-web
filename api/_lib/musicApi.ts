@@ -2568,26 +2568,45 @@ function headerText(value: string | string[] | undefined): string {
 function hasForwardedClientHeaders(req: IncomingMessage): boolean {
   return Boolean(
     headerText(req.headers['cf-connecting-ip'])
+    || headerText(req.headers['cf-ray'])
+    || headerText(req.headers['cf-visitor'])
     || headerText(req.headers['x-forwarded-for'])
     || headerText(req.headers['x-real-ip'])
     || headerText(req.headers['forwarded'])
-    || headerText(req.headers['cf-ray']),
+    || headerText(req.headers['true-client-ip']),
   )
 }
 
+function isLoopbackSocketAddress(address: string | undefined): boolean {
+  return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1'
+}
+
+function hostHeaderHostname(req: IncomingMessage): string {
+  const host = headerText(req.headers.host)
+  if (!host) return ''
+  try {
+    return new URL(`http://${host}`).hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  } catch {
+    return host.toLowerCase().replace(/^\[|\]$/g, '').replace(/:\d+$/, '')
+  }
+}
+
 function connectClientKey(req: IncomingMessage): string {
+  const socket = req.socket.remoteAddress ?? ''
   const cf = headerText(req.headers['cf-connecting-ip'])
-  const forwarded = headerText(req.headers['x-forwarded-for']).split(',')[0]?.trim() ?? ''
-  const real = headerText(req.headers['x-real-ip'])
-  const socket = req.socket.remoteAddress ?? 'unknown'
-  const address = cf || forwarded || real || socket
-  return address.replace(/^::ffff:/, '')
+  // Hanya percaya cf-connecting-ip bila request benar-benar datang lewat
+  // reverse proxy lokal (socket loopback). Perangkat LAN tidak boleh bisa
+  // memalsukan header ini untuk menghindari rate limit.
+  if (isLoopbackSocketAddress(socket) && cf) return cf.replace(/^::ffff:/, '')
+  return (socket || 'unknown').replace(/^::ffff:/, '')
 }
 
 function isLoopbackClient(req: IncomingMessage): boolean {
-  const address = req.socket.remoteAddress ?? ''
-  const loopback = address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1'
-  return loopback && !hasForwardedClientHeaders(req)
+  const host = hostHeaderHostname(req)
+  const loopbackHost = host === '' || host === '127.0.0.1' || host === 'localhost' || host === '::1'
+  return isLoopbackSocketAddress(req.socket.remoteAddress)
+    && !hasForwardedClientHeaders(req)
+    && loopbackHost
 }
 
 let lanAccessToken = ''

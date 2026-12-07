@@ -71,8 +71,12 @@ function ConnectView() {
   const [connectLinkError, setConnectLinkError] = useState('')
   const [copied, setCopied] = useState(false)
   const [modal, setModal] = useState<'about' | 'help' | null>(null)
-  const [connectBase, setConnectBase] = useState(() => DEFAULT_PUBLIC_CONNECT_URL || (isDesktopApp ? 'http://127.0.0.1:3001' : window.location.origin))
+  const [publicConnectBase, setPublicConnectBase] = useState(() => DEFAULT_PUBLIC_CONNECT_URL || 'https://connect.soniv.my.id')
   const [lanConnectBase, setLanConnectBase] = useState(() => (isDesktopApp ? 'http://127.0.0.1:3001' : window.location.origin))
+  const [lanToken, setLanTokenValue] = useState('')
+  const [connectMode, setConnectMode] = useState<'lan' | 'tunnel'>(() => {
+    try { return window.localStorage.getItem('soniv-connect-mode') === 'tunnel' ? 'tunnel' : 'lan' } catch { return 'lan' }
+  })
 
   useEffect(() => {
     if (!isDesktopApp) return
@@ -80,18 +84,21 @@ function ConnectView() {
     void fetchNetworkInfo()
       .then((info) => {
         if (cancelled) return
-        if (info.baseUrl) {
-          setLanConnectBase(info.baseUrl)
-          if (!DEFAULT_PUBLIC_CONNECT_URL) setConnectBase(info.baseUrl)
-        }
+        if (info.baseUrl) setLanConnectBase(info.baseUrl)
+        if (info.publicConnectUrl) setPublicConnectBase(info.publicConnectUrl)
+        if (info.lanToken) setLanTokenValue(info.lanToken)
       })
       .catch(() => {})
     return () => { cancelled = true }
   }, [])
 
-  const url = buildConnectUrl(connectBase, code)
-  const lanUrl = buildConnectUrl(lanConnectBase, code)
-  const shownConnectUrl = DEFAULT_PUBLIC_CONNECT_URL ? url : lanUrl
+  const lanUrl = buildConnectUrl(lanConnectBase, code, lanToken)
+  const tunnelUrl = buildConnectUrl(publicConnectBase, code, lanToken)
+  const shownConnectUrl = connectMode === 'tunnel' ? tunnelUrl : lanUrl
+  const selectConnectMode = (mode: 'lan' | 'tunnel') => {
+    setConnectMode(mode)
+    try { window.localStorage.setItem('soniv-connect-mode', mode) } catch { /* noop */ }
+  }
   const refreshDevices = useCallback(async () => {
     if (!navigator.mediaDevices?.enumerateDevices) return
     try {
@@ -154,7 +161,7 @@ function ConnectView() {
 
   const copyLink = async () => {
     try {
-      await navigator.clipboard.writeText(url)
+      await navigator.clipboard.writeText(shownConnectUrl || lanUrl)
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1800)
     } catch {
@@ -287,12 +294,21 @@ function ConnectView() {
         <h4 className="mt-1 text-sm font-bold text-ink">Jadikan ponsel sebagai speaker</h4>
         <div className="mt-4 flex min-w-0 flex-col items-stretch gap-4 @[320px]:flex-row @[320px]:items-start">
           <div className="mx-auto flex aspect-square w-full max-w-[168px] min-w-0 items-center justify-center self-center rounded-xl bg-white p-3 shadow-[0_10px_28px_rgba(0,0,0,0.35)] @[320px]:mx-0 @[320px]:w-[min(42cqw,168px)] @[320px]:max-w-[168px] @[320px]:self-start">
-            <QRCodeSVG value={url} className="block h-auto w-full max-w-full" level="M" bgColor="#FFFFFF" fgColor="#000000" />
+            <QRCodeSVG value={shownConnectUrl} className="block h-auto w-full max-w-full" level="M" bgColor="#FFFFFF" fgColor="#000000" />
           </div>
           <div className="min-w-0 flex-1">
             <p className="text-[11px] leading-relaxed text-secondary">Pindai QR dengan kamera ponsel, atau buka tautan ini lalu masukkan kode.</p>
-            <p className="mt-1 truncate text-[10px] text-muted">{shownConnectUrl}</p>
-            {lanUrl !== url && <p className="mt-1 truncate text-[10px] text-muted">LAN: {lanUrl}</p>}
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              <button type="button" onClick={() => selectConnectMode('lan')} className={`rounded-full px-2.5 py-1 text-[10px] font-semibold transition-colors ${connectMode === 'lan' ? 'bg-accent text-[#0B1D12]' : 'bg-[#2A2A2A] text-secondary hover:bg-[#333333]'}`}>
+                Jaringan Lokal (LAN)
+              </button>
+              <button type="button" onClick={() => selectConnectMode('tunnel')} className={`rounded-full px-2.5 py-1 text-[10px] font-semibold transition-colors ${connectMode === 'tunnel' ? 'bg-accent text-[#0B1D12]' : 'bg-[#2A2A2A] text-secondary hover:bg-[#333333]'}`}>
+                Domain Tunnel
+              </button>
+            </div>
+            <p className="mt-2 truncate text-[10px] text-muted">{shownConnectUrl}</p>
+            {connectMode === 'tunnel' && lanUrl && <p className="mt-1 truncate text-[10px] text-muted">LAN: {lanUrl}</p>}
+            {connectMode === 'tunnel' && <p className="mt-1 text-[10px] leading-relaxed text-muted">Mode tunnel memakai HTTPS. Pastikan cloudflared dan aplikasi soniv sedang berjalan di komputer ini.</p>}
             <p className="mt-2 whitespace-nowrap text-[clamp(1.15rem,6.2cqw,1.65rem)] font-extrabold tracking-[0.12em] text-ink tabular-nums @[320px]:tracking-[0.16em]">
               {code.slice(0, 3)} {code.slice(3)}
             </p>
@@ -305,13 +321,13 @@ function ConnectView() {
               <span className="truncate">{copied ? 'Tautan tersalin' : 'Salin tautan'}</span>
             </button>
             <a
-              href={url}
+              href={shownConnectUrl}
               target="_blank"
               rel="noopener noreferrer"
               onClick={(event) => {
                 if (!isDesktopApp) return
                 event.preventDefault()
-                void openExternalUrl(url)
+                void openExternalUrl(shownConnectUrl)
                   .then(() => setConnectLinkError(''))
                   .catch((reason: unknown) => {
                     setConnectLinkError(reason instanceof Error ? reason.message : 'Tautan tidak dapat dibuka.')
@@ -324,8 +340,8 @@ function ConnectView() {
             {connectLinkError && (
               <p className="mt-2 text-[11px] leading-relaxed text-accent" role="alert">{connectLinkError}</p>
             )}
-            <p className="mt-2 truncate text-center text-[10px] text-muted" title={url}>
-              {connectBase.replace(/^https?:\/\//, '')}/connect
+            <p className="mt-2 truncate text-center text-[10px] text-muted" title={shownConnectUrl}>
+              {(shownConnectUrl || '').replace(/^https?:\/\//, '').replace(/\?.*$/, '')}
             </p>
           </div>
         </div>

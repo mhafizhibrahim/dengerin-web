@@ -44,10 +44,12 @@ export function normalizeComputerAddress(input: string): string {
   }
 }
 
-export function buildConnectUrl(base: string, code: string): string {
+export function buildConnectUrl(base: string, code: string, token?: string): string {
   const normalized = normalizeComputerAddress(base) || `${DEFAULT_PUBLIC_CONNECT_URL}/connect`
   const url = new URL(normalized)
   if (/^\d{6}$/.test(code)) url.searchParams.set('code', code)
+  const cleanToken = (token ?? '').trim()
+  if (/^[a-f0-9]{32,128}$/i.test(cleanToken)) url.searchParams.set('token', cleanToken)
   return url.toString()
 }
 

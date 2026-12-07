@@ -432,7 +432,7 @@
   }
 }
 
-/* Fokus keyboard memakai outline, bukan border, agar tata letak tidak bergeser. */
+/* Fokus keyboard memakai outline (tanpa garis tepi) agar tata letak tidak bergeser. */
 :is(a, button, input, select, textarea, summary, [role='button'], [tabindex]):focus-visible {
   outline: 2px solid var(--soniv-focus) !important;
   outline-offset: 2px;

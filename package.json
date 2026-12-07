@@ -14,7 +14,8 @@
     "backend:build": "node scripts/build-backend.mjs && node scripts/copy-backend-assets.mjs && node scripts/sync-license.mjs && npm run prepare:sidecar",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build && node scripts/copy-release.mjs",
-    "package:local": "node scripts/package-release.mjs"
+    "package:local": "node scripts/package-release.mjs",
+    "tunnel:connect": "powershell -ExecutionPolicy Bypass -File scripts/start-tunnel.ps1"
   },
   "engines": {
     "node": ">=22.0.0"

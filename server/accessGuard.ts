@@ -16,6 +16,20 @@ function headerValue(value: string | string[] | undefined): string {
   return typeof value === 'string' ? value.trim() : ''
 }
 
+function normalizeHostname(value: string): string {
+  return value.trim().toLowerCase().replace(/^\[|\]$/g, '')
+}
+
+function hostHeaderHostname(req: IncomingMessage): string {
+  const host = headerValue(req.headers?.host)
+  if (!host) return ''
+  try {
+    return normalizeHostname(new URL(`http://${host}`).hostname)
+  } catch {
+    return normalizeHostname(host.replace(/:\d+$/, ''))
+  }
+}
+
 /**
  * Request dari Cloudflare Tunnel/local reverse proxy masuk lewat socket loopback,
  * tetapi membawa header forwarding. Ini harus diperlakukan sebagai remote agar
@@ -25,20 +39,29 @@ export function hasForwardedClientHeaders(req: IncomingMessage): boolean {
   const headers = (req.headers ?? {}) as IncomingMessage['headers']
   return Boolean(
     headerValue(headers['cf-connecting-ip'])
+    || headerValue(headers['cf-ray'])
+    || headerValue(headers['cf-visitor'])
     || headerValue(headers['x-forwarded-for'])
     || headerValue(headers['x-real-ip'])
     || headerValue(headers['forwarded'])
-    || headerValue(headers['cf-ray']),
+    || headerValue(headers['true-client-ip']),
   )
 }
 
+export function isLoopbackHostHeader(req: IncomingMessage): boolean {
+  const host = hostHeaderHostname(req)
+  return host === '' || host === '127.0.0.1' || host === 'localhost' || host === '::1'
+}
+
 export function isLoopbackRequest(req: IncomingMessage): boolean {
-  return isLoopbackAddress(req.socket.remoteAddress) && !hasForwardedClientHeaders(req)
+  return isLoopbackAddress(req.socket.remoteAddress)
+    && !hasForwardedClientHeaders(req)
+    && isLoopbackHostHeader(req)
 }
 
 /** Hostname yang dipakai untuk tunnel publik Connect. */
 export function isConnectTunnelHost(hostname: string): boolean {
-  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  const host = normalizeHostname(hostname)
   return host === 'connect.soniv.my.id' || host.endsWith('.trycloudflare.com')
 }
 

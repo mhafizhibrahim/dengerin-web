@@ -138,8 +138,10 @@ export default function ConnectReceiverPage() {
   const [scanOpen, setScanOpen] = useState(false)
   const [scanError, setScanError] = useState('')
   const [computerAddress, setComputerAddress] = useState(() => { try { return window.localStorage.getItem('soniv-connect-address') || DEFAULT_PUBLIC_CONNECT_URL } catch { return DEFAULT_PUBLIC_CONNECT_URL } })
-  const onLocalAddress = typeof window === 'undefined' || isConnectBackendHost(window.location.hostname)
+  const hostIsConnectBackend = typeof window === 'undefined' || isConnectBackendHost(window.location.hostname)
+  const onLocalAddress = hostIsConnectBackend
   const publicConnectBase = DEFAULT_PUBLIC_CONNECT_URL
+  const openedFromTunnel = typeof window !== 'undefined' && window.location.protocol === 'https:' && window.location.hostname.toLowerCase() === 'connect.soniv.my.id'
   const [searchDraft, setSearchDraft] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [searchResult, setSearchResult] = useState<SearchResponse | null>(null)
@@ -712,7 +714,7 @@ export default function ConnectReceiverPage() {
               href={DESKTOP_RELEASES_PAGE_URL}
               target="_blank"
               rel="noreferrer"
-              className="mt-4 flex items-center gap-3 rounded-2xl border border-accent/25 bg-accent/10 p-4 transition-colors hover:bg-accent/15"
+              className="mt-4 flex items-center gap-3 rounded-2xl bg-accent/10 p-4 transition-colors hover:bg-accent/15"
             >
               <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-accent text-black">
                 <DownloadIcon className="h-5 w-5" />
@@ -727,7 +729,9 @@ export default function ConnectReceiverPage() {
             {!onLocalAddress && (
               <div className="mt-4 rounded-2xl bg-[#1B1B1B] p-4">
                 <p className="text-[11px] leading-relaxed text-secondary">
-                  Kamu membuka halaman publik. Masukkan alamat komputer (dari panel Sambung Perangkat) lalu kode, atau pakai alamat publik tunnel.
+                  {openedFromTunnel && !token
+                    ? 'Halaman ini dibuka lewat domain tunnel. Pindai QR atau buka tautan lengkap dari aplikasi desktop soniv (mode Domain Tunnel) agar ponsel bisa tersambung otomatis.'
+                    : 'Kamu membuka halaman publik. Masukkan alamat komputer (dari panel Sambung Perangkat) lalu kode, atau pakai alamat publik tunnel.'}
                 </p>
                 <label className="mt-3 block">
                   <span className="soniv-text-eyebrow text-muted">Alamat komputer</span>
@@ -1153,7 +1157,7 @@ export default function ConnectReceiverPage() {
       </div>
 
       {code && connected && (
-        <nav className="fixed inset-x-0 bottom-0 border-t border-white/5 bg-[#0B0B0B]/95 px-2 pb-[max(env(safe-area-inset-bottom),8px)] pt-2 backdrop-blur">
+        <nav className="fixed inset-x-0 bottom-0 bg-[#0B0B0B]/95 shadow-[0_-1px_0_rgba(255,255,255,0.05)] px-2 pb-[max(env(safe-area-inset-bottom),8px)] pt-2 backdrop-blur">
           <div className="mx-auto flex max-w-md items-center justify-between">
             {TABS.map((item) => {
               const Icon = item.icon

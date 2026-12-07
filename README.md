@@ -87,3 +87,26 @@ reports/             laporan teknis revisi
 ## Lisensi
 
 MIT © 2026 huezastudios. Lihat [LICENSE](LICENSE).
+
+## Cloudflare Tunnel (connect.soniv.my.id, lokal)
+
+Untuk mode testing lokal (tanpa Zero Trust Dashboard), jalankan:
+
+`powershell
+npm run tunnel:connect
+`
+
+Script scripts/start-tunnel.ps1 akan:
+- mengecek cloudflared di PATH,
+- mengecek backend lokal http://127.0.0.1:3001/health,
+- memverifikasi ~/.cloudflared/config.yml (hostname connect.soniv.my.id -> http://127.0.0.1:3001),
+- memberi panduan setup sekali (cloudflared tunnel login/create/route dns) bila config/cert belum ada,
+- menjalankan cloudflared tunnel --config <path> run <tunnel>.
+
+Mode diagnosa:
+
+`powershell
+powershell -ExecutionPolicy Bypass -File scripts/start-tunnel.ps1 -Diagnose
+`
+
+Catatan: jangan menyimpan cert.pem atau file kredensial tunnel (*.json) ke repo.

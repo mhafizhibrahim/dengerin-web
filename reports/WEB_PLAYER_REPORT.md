@@ -5468,3 +5468,43 @@ Cloudflare Tunnel masuk ke socket loopback, jadi deteksi loopback lama tidak cuk
 - Langkah operator yang masih perlu dilakukan di PC (admin): `cloudflared service install` lalu `net start cloudflared`, dengan aplikasi soniv desktop versi build ini sedang berjalan.
 - Vercel perlu deploy ulang dengan `VITE_CONNECT_PUBLIC_URL=https://connect.soniv.my.id` agar halaman publik memakai alamat tunnel terbaru.
 - Uji akhir yang tetap perlu bukti fisik: HP data seluler membuka `https://connect.soniv.my.id/connect`, pairing kode/QR berhasil, dan endpoint sensitif (`/api/network-info`, `/health`, `/api/local/*`) tetap `403`.
+
+
+## 57. Revisi 60 - Hardening Cloudflare Tunnel lokal (connect.soniv.my.id) (7 Desember 2026)
+
+### 57.1 Guard loopback terhadap proxy/tunnel
+- `server/accessGuard.ts`: `isLoopbackRequest()` kini hanya true bila socket loopback, **tanpa** header proxy/tunnel (`cf-connecting-ip`, `cf-ray`, `cf-visitor`, `x-forwarded-for`, `x-real-ip`, `forwarded`, `true-client-ip`), dan header `Host` adalah host loopback (`127.0.0.1`/`localhost`/`::1`/kosong).
+- Dampak: request publik lewat `cloudflared` lokal (socket 127.0.0.1 + header CF/Host publik) diperlakukan non-loopback, sehingga `/health`, `/api/network-info`, `/api/local/*`, `/api/offline*`, `/api/activity`, `/api/auth/google/*` tetap `403 LOOPBACK_ONLY`.
+- `server/standalone.ts`: request `/api/*` non-loopback wajib token (`X-Soniv-Token`/`?token=`). Untuk trafik tunnel publik, seluruh `/api/*` (termasuk pairing/stream/img) wajib token; untuk LAN lokal, pairing `/api/connect-session` tetap bisa tanpa token agar input kode manual lama tetap jalan.
+
+### 57.2 Rate limit, CORS, dan URL guard
+- `api/_lib/musicApi.ts`: rate-limit kegagalan kode Connect memakai `cf-connecting-ip` hanya bila socket sumber loopback (trusted local proxy). Socket non-loopback tetap memakai alamat socket, sehingga klien LAN tidak bisa spoof header.
+- `server/standalone.ts`: allowlist CORS menerima `https://connect.soniv.my.id` dan origin `SONIV_PUBLIC_CONNECT_URL` (HTTPS, host tunnel valid, diparsing via `new URL().origin`). Tanpa wildcard CORS.
+- `src-tauri/src/lib.rs`: menambah `connect.soniv.my.id` ke allowlist `open_external_url`; unit test menerima URL connect tunnel dan menolak host spoof `connect.soniv.my.id.evil.com`.
+
+### 57.3 QR/tunnel mode dan halaman penerima
+- `/api/network-info` (loopback-only) mengembalikan `publicConnectUrl` (env `SONIV_PUBLIC_CONNECT_URL`, default `https://connect.soniv.my.id`).
+- `RightPanel` menambah pilihan mode QR/tautan: **Jaringan Lokal (LAN)** atau **Domain Tunnel** (persisten di `localStorage`). QR/tautan tunnel memakai URL HTTPS + kode + token.
+- `ConnectReceiverPage` tetap same-origin relatif untuk fetch/stream/img (aman dari mixed-content saat dibuka lewat HTTPS tunnel), menyimpan token query ke `sessionStorage`, dan menampilkan petunjuk ramah saat dibuka dari domain tunnel tanpa token.
+
+### 57.4 Skrip tunnel CLI
+- `scripts/start-tunnel.ps1` + npm script `npm run tunnel:connect`.
+- Skrip mengecek `cloudflared`, backend `http://127.0.0.1:3001/health`, keberadaan `~/.cloudflared/cert.pem` + config, memvalidasi hostname/service config, menampilkan panduan setup aman (tanpa menulis kredensial ke repo), mendukung `-Diagnose`, lalu menjalankan `cloudflared tunnel --config ... run ...`.
+
+### 57.5 Verifikasi
+- `npm run typecheck` lulus.
+- `npm test` lulus (26 file, 173 test).
+- `npm run build` lulus (0 warning).
+- `npm run backend:build` lulus.
+- `cargo check --manifest-path src-tauri/Cargo.toml` lulus.
+- `cargo test --manifest-path src-tauri/Cargo.toml` lulus (10 test).
+
+Simulasi HTTP lokal (backend built, header Cloudflare `Host: connect.soniv.my.id` + `CF-Connecting-IP` + `CF-Ray`):
+- `GET /health` => `403 LOOPBACK_ONLY`
+- `GET /api/network-info` => `403 LOOPBACK_ONLY`
+- `GET /api/local/library` + token => `403 LOOPBACK_ONLY`
+- `GET /api/connect-session?code=123456` tanpa token => `401 LAN_TOKEN_REQUIRED`
+- `OPTIONS /api/connect-session` Origin `https://connect.soniv.my.id` => `204` dengan `Access-Control-Allow-Origin: https://connect.soniv.my.id`
+- `GET /connect?code=123456&token=abc` => `200` HTML
+
+Catatan: tidak ada git tag/release. Artefak lokal perlu dibangun ulang setelah commit dan setelah proses soniv/node lama dihentikan.

@@ -678,6 +678,7 @@ const ALLOWED_EXTERNAL_HOSTS: &[&str] = &[
     "dengerin-web.vercel.app",
     "soniv.my.id",
     "www.soniv.my.id",
+    "connect.soniv.my.id",
     "soniv-web.vercel.app",
     // Firebase Authentication + Google Sign-In (desktop loopback flow).
     "dengerin-c2b40.firebaseapp.com",
@@ -1128,6 +1129,7 @@ mod tests {
             "https://dengerin-web.vercel.app/pembaruan",
             "https://soniv.my.id",
             "https://www.soniv.my.id/pembaruan",
+            "https://connect.soniv.my.id/connect?code=123456&token=abc",
             "https://soniv-web.vercel.app",
             "https://GitHub.com/mhafizhibrahim/dengerin",
             "http://127.0.0.1:3001/connect?code=123456",
@@ -1183,6 +1185,7 @@ mod tests {
         for url in [
             "https://evil.com/phish",
             "https://github.com.evil.com/github",
+            "https://connect.soniv.my.id.evil.com/connect?code=123456&token=abc",
             "javascript:alert(1)",
             "file:///C:/Windows/System32/calc.exe",
             "https://user:pass@github.com/releases",
