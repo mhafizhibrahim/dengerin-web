@@ -4,6 +4,7 @@ import { QRCodeSVG } from 'qrcode.react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import type { ApiArtistDetail, ApiTrack as Track, ConnectOutputTarget } from '../../../shared/types'
 import { fetchNetworkInfo, fetchArtist, isDesktopApp, updateConnectSession } from '../lib/api'
+import { DEFAULT_PUBLIC_CONNECT_URL, buildConnectUrl } from '../lib/connectAddress'
 import { lookupItunesArtwork, safeArtworkUrl, squareCropClass } from '../lib/artwork'
 import { openExternalUrl } from '../lib/external'
 import { useLyrics } from '../hooks/useLyrics'
@@ -70,10 +71,8 @@ function ConnectView() {
   const [connectLinkError, setConnectLinkError] = useState('')
   const [copied, setCopied] = useState(false)
   const [modal, setModal] = useState<'about' | 'help' | null>(null)
-  const [connectBase, setConnectBase] = useState(() => (
-    isDesktopApp ? 'http://127.0.0.1:3001' : window.location.origin
-  ))
-  const [connectToken, setConnectToken] = useState('')
+  const [connectBase, setConnectBase] = useState(() => DEFAULT_PUBLIC_CONNECT_URL || (isDesktopApp ? 'http://127.0.0.1:3001' : window.location.origin))
+  const [lanConnectBase, setLanConnectBase] = useState(() => (isDesktopApp ? 'http://127.0.0.1:3001' : window.location.origin))
 
   useEffect(() => {
     if (!isDesktopApp) return
@@ -81,17 +80,18 @@ function ConnectView() {
     void fetchNetworkInfo()
       .then((info) => {
         if (cancelled) return
-        if (info.baseUrl) setConnectBase(info.baseUrl)
-        if (info.lanToken) setConnectToken(info.lanToken)
+        if (info.baseUrl) {
+          setLanConnectBase(info.baseUrl)
+          if (!DEFAULT_PUBLIC_CONNECT_URL) setConnectBase(info.baseUrl)
+        }
       })
       .catch(() => {})
     return () => { cancelled = true }
   }, [])
 
-  const query = new URLSearchParams({ code })
-  if (connectToken) query.set('token', connectToken)
-  const url = `${connectBase.replace(/\/+$/, '')}/connect?${query.toString()}`
-
+  const url = buildConnectUrl(connectBase, code)
+  const lanUrl = buildConnectUrl(lanConnectBase, code)
+  const shownConnectUrl = DEFAULT_PUBLIC_CONNECT_URL ? url : lanUrl
   const refreshDevices = useCallback(async () => {
     if (!navigator.mediaDevices?.enumerateDevices) return
     try {
@@ -290,8 +290,9 @@ function ConnectView() {
             <QRCodeSVG value={url} className="block h-auto w-full max-w-full" level="M" bgColor="#FFFFFF" fgColor="#000000" />
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-[11px] leading-relaxed text-secondary">Buka di ponsel atau masukkan kode:</p>
-            <p className="mt-1 truncate text-[10px] text-muted">{connectBase}</p>
+            <p className="text-[11px] leading-relaxed text-secondary">Pindai QR dengan kamera ponsel, atau buka tautan ini lalu masukkan kode.</p>
+            <p className="mt-1 truncate text-[10px] text-muted">{shownConnectUrl}</p>
+            {lanUrl !== url && <p className="mt-1 truncate text-[10px] text-muted">LAN: {lanUrl}</p>}
             <p className="mt-2 whitespace-nowrap text-[clamp(1.15rem,6.2cqw,1.65rem)] font-extrabold tracking-[0.12em] text-ink tabular-nums @[320px]:tracking-[0.16em]">
               {code.slice(0, 3)} {code.slice(3)}
             </p>

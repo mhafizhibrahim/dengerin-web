@@ -6,6 +6,8 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { apiRuntimeStats, createApiMiddleware, createLocalApiMiddleware, setLanAccessToken, sweepApiCaches } from '../api/_lib/musicApi.js'
 import {
+  hasForwardedClientHeaders,
+  isConnectTunnelHost,
   isDesktopAuthPath,
   isHealthPath,
   isLoopbackRequest,
@@ -108,6 +110,7 @@ function lanAddresses(): string[] {
  * Hanya origin yang benar-benar dikenal yang mendapat header CORS.
  * Loopback boleh dari port apa pun (dev/Tauri); IP LAN hanya dari port 3001
  * dan harus cocok dengan antarmuka jaringan yang sedang aktif.
+ * Tunnel publik hanya diizinkan untuk host connect yang eksplisit.
  */
 function isAllowedOrigin(origin: string): boolean {
   let url: URL
@@ -123,8 +126,29 @@ function isAllowedOrigin(origin: string): boolean {
     }
     return url.port === String(PORT) && lanAddresses().includes(host)
   }
-  if (url.protocol === 'https:') return host === 'tauri.localhost'
+  if (url.protocol === 'https:') {
+    if (host === 'tauri.localhost') return true
+    if (host === 'soniv.my.id' || host === 'www.soniv.my.id') return true
+    return isConnectTunnelHost(host)
+  }
   return false
+}
+
+function requestHost(req: IncomingMessage, fallback: URL): string {
+  const forwarded = req.headers['x-forwarded-host']
+  const raw = typeof forwarded === 'string' && forwarded.trim()
+    ? forwarded.split(',')[0]?.trim() ?? ''
+    : (req.headers.host ?? '')
+  const value = raw || fallback.host
+  try {
+    return new URL(`http://${value}`).hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  } catch {
+    return ''
+  }
+}
+
+function isPublicTunnelRequest(req: IncomingMessage, url: URL): boolean {
+  return hasForwardedClientHeaders(req) || isConnectTunnelHost(requestHost(req, url))
 }
 
 function readLanToken(req: IncomingMessage, url: URL): string {
@@ -498,6 +522,7 @@ const server = createServer((req, res) => {
   const pathname = url.pathname
   const method = req.method ?? 'GET'
   const loopback = isLoopbackRequest(req)
+  const publicTunnel = !loopback && isPublicTunnelRequest(req, url)
 
   // Rute login tidak boleh menyentuh CORS/LAN sama sekali: non-loopback selalu 403.
   if (isDesktopAuthPath(pathname) && !loopback) {
@@ -566,8 +591,27 @@ const server = createServer((req, res) => {
     return
   }
 
+  // Request tunnel publik harus memakai host yang eksplisit dan origin yang sah
+  // untuk mencegah DNS rebinding / pemakaian tunnel sebagai proxy terbuka.
+  if (publicTunnel) {
+    const origin = typeof req.headers.origin === 'string' ? req.headers.origin : ''
+    if (origin && !isAllowedOrigin(origin)) {
+      sendJson(res, 403, { error: 'Origin tidak diizinkan', code: 'ORIGIN_FORBIDDEN' })
+      return
+    }
+    if (!isConnectTunnelHost(requestHost(req, url))) {
+      sendJson(res, 404, { error: 'Berkas tidak ditemukan', code: 'FILE_NOT_FOUND' })
+      return
+    }
+  }
+
   if (!loopback) {
     if (pathname.startsWith('/api/')) {
+      // Ping publik dipakai halaman web untuk mengecek apakah PC/tunnel aktif.
+      if (pathname === '/api/connect-ping' && (method === 'GET' || method === 'HEAD')) {
+        sendJson(res, 200, { ok: true, service: 'soniv-connect' })
+        return
+      }
       // Pairing memakai kode enam angka sebagai kuncinya; token LAN didapat
       // dari responsnya agar input kode manual tetap berfungsi tanpa QR.
       if (!isPairingPath(pathname) && !isValidLanToken(readLanToken(req, url))) {

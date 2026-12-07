@@ -5413,3 +5413,58 @@ Verifikasi audio lintas perangkat (QR kamera, perpindahan output, lirik, dan imp
 ### 55.6 Artefak
 
 `release/soniv-setup.exe`, `release/soniv-portable.zip`, dan `release/SHA256SUMS.txt` dibuat ulang dari commit Revisi 58. Folder `release/` tetap di-ignore dan tidak masuk commit.
+
+
+## 56. Revisi 59 - Cloudflare Tunnel untuk soniv Connect (7 Desember 2026)
+
+### 56.1 DNS dan tunnel
+
+Domain `soniv.my.id` dipindahkan nameserver-nya ke Cloudflare (`arch.ns.cloudflare.com`, `liv.ns.cloudflare.com`) sementara record apex/www tetap **DNS only** ke Vercel. Subdomain `connect.soniv.my.id` dipakai sebagai endpoint publik Connect dan diarahkan lewat Cloudflare Tunnel ke backend desktop lokal `http://127.0.0.1:3001`.
+
+Konfigurasi lokal yang disiapkan:
+
+- `C:\Users\HYPE AMD\.cloudflared\config.yml`
+- tunnel UUID `0c8beea2-de2c-4204-aae1-31034beb8ed7`
+- ingress `connect.soniv.my.id -> http://127.0.0.1:3001`, fallback `http_status:404`
+- `cloudflared tunnel ingress validate/rule` lulus.
+
+### 56.2 Hardening backend
+
+Cloudflare Tunnel masuk ke socket loopback, jadi deteksi loopback lama tidak cukup. Perbaikan:
+
+- `server/accessGuard.ts` menambah `hasForwardedClientHeaders()`; request loopback yang membawa header forwarding (`CF-Connecting-IP`, `X-Forwarded-For`, `X-Real-IP`, `Forwarded`, `CF-Ray`) diperlakukan sebagai request remote.
+- `server/standalone.ts` menolak origin tunnel yang tidak dikenal, membatasi host publik ke `connect.soniv.my.id` / `*.trycloudflare.com`, dan menambah `GET /api/connect-ping` untuk pengecekan status PC/tunnel.
+- Endpoint sensitif tetap loopback-only dari tunnel: `/api/network-info`, `/health`, `/api/local/*`, `/api/offline`, `/api/activity`, `/api/auth/*`.
+- `api/_lib/musicApi.ts` menghitung rate-limit pairing dari IP asli (`CF-Connecting-IP` / `X-Forwarded-For`) dan tidak lagi memperlakukan request tunnel sebagai loopback client.
+- Token LAN tidak lagi ditaruh di QR publik; pairing tetap lewat kode 6 digit lalu token dikembalikan oleh respons pairing.
+
+### 56.3 Perbaikan alur Connect
+
+- `src/app/lib/connectAddress.ts` (baru) menormalisasi alamat komputer/tunnel, mendeteksi host backend Connect, dan mengubah hasil scan QR menjadi redirect aman lintas origin.
+- `ConnectReceiverPage` sekarang bisa dipakai dari halaman publik: pengguna dapat memasukkan alamat komputer (`192.168.x.x:3001` atau `https://connect.soniv.my.id`) lalu kode 6 digit, kemudian diarahkan ke backend yang benar.
+- Scan QR dari origin publik akan redirect ke URL Connect yang valid; scan kamera browser diberi pesan fallback bila context bukan HTTPS.
+- `RightPanel` menampilkan URL publik tunnel sebagai default QR/tautan salin (`VITE_CONNECT_PUBLIC_URL`, default `https://connect.soniv.my.id`) dan tetap menampilkan alamat LAN sebagai fallback.
+- `.env.example` mendokumentasikan `VITE_CONNECT_PUBLIC_URL`.
+
+### 56.4 Verifikasi
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run typecheck` | 0 error |
+| `npm test` | 25 file, **171 test lulus** |
+| `npm run build` | lulus, 0 error/0 warning |
+| `npm run backend:build` | lulus |
+| `cloudflared tunnel ingress validate` | OK |
+| `cloudflared tunnel ingress rule https://connect.soniv.my.id/connect` | cocok ke rule `http://127.0.0.1:3001` |
+| `npm run tauri:build` | lulus; installer NSIS dibuat ulang |
+| `npm run package:local` | lulus; ZIP portabel + SHA256 dibuat ulang |
+
+### 56.5 Artefak dan catatan deploy
+
+- `release/soniv-setup.exe` - 29.24 MB, sha256 `223ddd6967318b8c90a37552e5c8b25a0b286dd52c43ceb148ae8e6f7ddc65a2`.
+- `release/soniv-portable.zip` - 43.41 MB, sha256 `9be66f1cb846bc7567adfcc54cd2db838afbd6788e8077d6de856bb3a4f57e53`.
+- `release/SHA256SUMS.txt` diperbarui. Folder `release/` tetap di-ignore.
+- Build metadata backend/sidecar mencatat `v1.0.0 (6c65e1c)` karena artefak dibangun dari working tree sebelum commit ini.
+- Langkah operator yang masih perlu dilakukan di PC (admin): `cloudflared service install` lalu `net start cloudflared`, dengan aplikasi soniv desktop versi build ini sedang berjalan.
+- Vercel perlu deploy ulang dengan `VITE_CONNECT_PUBLIC_URL=https://connect.soniv.my.id` agar halaman publik memakai alamat tunnel terbaru.
+- Uji akhir yang tetap perlu bukti fisik: HP data seluler membuka `https://connect.soniv.my.id/connect`, pairing kode/QR berhasil, dan endpoint sensitif (`/api/network-info`, `/health`, `/api/local/*`) tetap `403`.

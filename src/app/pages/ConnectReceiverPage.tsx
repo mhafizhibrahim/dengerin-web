@@ -19,6 +19,7 @@ import {
   setLanToken,
   updateConnectSession,
 } from '../lib/api'
+import { DEFAULT_PUBLIC_CONNECT_URL, buildConnectUrl, isConnectBackendHost, normalizeComputerAddress, resolveScannedConnectTarget } from '../lib/connectAddress'
 import { fetchLyrics, type LyricLine } from '../lib/lyrics'
 import { formatTime } from '../lib/format'
 import { DESKTOP_RELEASES_PAGE_URL } from '../../config/desktopRelease'
@@ -136,6 +137,9 @@ export default function ConnectReceiverPage() {
   const [pendingOutput, setPendingOutput] = useState<ConnectOutputTarget | null>(null)
   const [scanOpen, setScanOpen] = useState(false)
   const [scanError, setScanError] = useState('')
+  const [computerAddress, setComputerAddress] = useState(() => { try { return window.localStorage.getItem('soniv-connect-address') || DEFAULT_PUBLIC_CONNECT_URL } catch { return DEFAULT_PUBLIC_CONNECT_URL } })
+  const onLocalAddress = typeof window === 'undefined' || isConnectBackendHost(window.location.hostname)
+  const publicConnectBase = DEFAULT_PUBLIC_CONNECT_URL
   const [searchDraft, setSearchDraft] = useState('')
   const [searchQuery, setSearchQuery] = useState('')
   const [searchResult, setSearchResult] = useState<SearchResponse | null>(null)
@@ -189,15 +193,21 @@ export default function ConnectReceiverPage() {
   useEffect(() => {
     const next = /^\d{6}$/.test(queryCode) ? queryCode : ''
     if (next) {
-      setCode(next)
       setDraft(next)
+      if (!onLocalAddress) {
+        const base = normalizeComputerAddress(computerAddress) || publicConnectBase
+        if (base) window.location.replace(buildConnectUrl(base, next))
+        return
+      }
+      setCode(next)
       storeCode(next)
     }
-  }, [queryCode])
+  }, [queryCode, onLocalAddress, computerAddress, publicConnectBase])
 
   /* Polling sesi: satu sumber kebenaran untuk kedua perangkat. */
   useEffect(() => {
     if (!/^\d{6}$/.test(code)) return
+    if (!onLocalAddress) return
     let cancelled = false
     let inFlight = false
     let timer = 0
@@ -398,10 +408,14 @@ export default function ConnectReceiverPage() {
     let cancelled = false
     setScanError('')
 
-    const start = async () => {
+        const start = async () => {
       const Detector = (window as unknown as { BarcodeDetector?: new (options?: { formats?: string[] }) => { detect: (source: CanvasImageSource) => Promise<Array<{ rawValue: string }>> } }).BarcodeDetector
       if (!Detector) {
-        setScanError('Browser ini belum mendukung pemindai QR. Masukkan kode manual.')
+        setScanError('Browser ini belum mendukung pemindai QR. Pakai aplikasi kamera ponsel atau masukkan kode manual.')
+        return
+      }
+      if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+        setScanError('Kamera browser butuh HTTPS. Pakai aplikasi kamera ponsel untuk scan QR, lalu buka tautannya.')
         return
       }
       try {
@@ -428,10 +442,9 @@ export default function ConnectReceiverPage() {
           }
         }, 350)
       } catch {
-        setScanError('Kamera tidak dapat diakses. Masukkan kode manual.')
+        setScanError('Kamera tidak dapat diakses. Pakai aplikasi kamera ponsel atau masukkan kode manual.')
       }
     }
-
     void start()
     return () => {
       cancelled = true
@@ -443,22 +456,26 @@ export default function ConnectReceiverPage() {
   }, [scanOpen])
 
   const applyScannedValue = useCallback((value: string) => {
-    const raw = value.trim()
-    let nextCode = ''
-    let nextToken = ''
-    try {
-      const url = new URL(raw)
-      nextCode = url.searchParams.get('code')?.replace(/\D/g, '').slice(0, 6) ?? ''
-      nextToken = url.searchParams.get('token')?.trim() ?? ''
-    } catch {
-      nextCode = raw.replace(/\D/g, '').slice(0, 6)
-    }
+    const { code: nextCode, redirectUrl } = resolveScannedConnectTarget(value, window.location.origin)
     if (!/^\d{6}$/.test(nextCode)) {
       setError('QR tidak memuat kode sambung yang sah.')
       return
     }
+    if (redirectUrl) {
+      setError('')
+      window.location.assign(redirectUrl)
+      return
+    }
+    let nextToken = ''
+    try {
+      const url = new URL(value.trim())
+      nextToken = url.searchParams.get('token')?.trim() ?? ''
+    } catch {
+      nextToken = ''
+    }
     if (nextToken) {
       setToken(nextToken)
+      setLanToken(nextToken)
       try {
         window.sessionStorage.setItem(TOKEN_STORAGE_KEY, nextToken)
       } catch {
@@ -470,26 +487,33 @@ export default function ConnectReceiverPage() {
     setCode(nextCode)
     storeCode(nextCode)
     setError('')
-    // Token disimpan di state/sesi tab, tidak perlu ikut ke address bar.
     setParams({ code: nextCode })
   }, [setParams])
 
   const connect = () => {
     const value = draft.replace(/\D/g, '').slice(0, 6)
     if (!/^\d{6}$/.test(value)) {
-      setError('Masukkan kode enam angka dari komputer.')
+      setError('Masukkan kode enam angka dari aplikasi desktop.')
+      return
+    }
+    if (!onLocalAddress) {
+      const base = normalizeComputerAddress(computerAddress) || publicConnectBase
+      if (!base) {
+        setError('Masukkan alamat komputer, misalnya 192.168.1.10:3001.')
+        return
+      }
+      window.location.assign(buildConnectUrl(base, value))
       return
     }
     setError('')
-    setSession(null)
+    setDraft(value)
     setCode(value)
     storeCode(value)
-    setParams(token ? { code: value, token } : { code: value })
+    setParams({ code: value })
   }
 
   const disconnect = () => {
-    if (connected && /^\d{6}$/.test(code)) {
-      reportedOutputRef.current = 'host'
+    if (code && onLocalAddress) {
       void updateConnectSession({ code, receiverName: null, receiverOutput: 'host' }).catch(() => {})
     }
     setCode('')
@@ -500,7 +524,6 @@ export default function ConnectReceiverPage() {
     storeCode('')
     setParams({})
   }
-
   const command = (
     type: 'play' | 'pause' | 'next' | 'prev' | 'seek' | 'shuffle' | 'repeat' | 'volume' | 'playTrack' | 'playPlaylist' | 'importPlaylist' | 'output',
     value?: number,
@@ -648,10 +671,6 @@ export default function ConnectReceiverPage() {
   }
 
   const share = session?.receiverName ? 'Ponsel ini' : ''
-  // Halaman publik di internet tidak bisa menjangkau backend komputer; kode
-  // hanya berfungsi dari alamat LAN yang ditampilkan panel Sambung Perangkat.
-  const onLocalAddress = typeof window === 'undefined'
-    || /^(localhost|127\.0\.0\.1|\[::1\]|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(window.location.hostname)
 
   return (
     <div className="min-h-dvh bg-canvas px-4 pb-28 pt-6 text-ink">
@@ -701,15 +720,33 @@ export default function ConnectReceiverPage() {
               <span className="min-w-0 flex-1">
                 <span className="block text-xs font-bold text-ink">Unduh aplikasi desktop dulu</span>
                 <span className="mt-1 block text-[11px] leading-relaxed text-secondary">
-                  Tanpa aplikasi soniv di komputer, kode atau QR tidak akan tersambung. Unduh untuk Windows, buka aplikasinya, lalu kembali ke halaman ini.
+                  Tanpa aplikasi soniv di komputer, kode atau QR tidak akan tersambung.
                 </span>
               </span>
             </a>
             {!onLocalAddress && (
-              <p className="mt-4 rounded-2xl bg-[#1B1B1B] p-4 text-[11px] leading-relaxed text-secondary">
-                Halaman ini dibuka dari internet. Agar kode bisa tersambung, buka alamat LAN yang tertera di panel
-                Sambung Perangkat pada aplikasi desktop (misalnya http://192.168.1.10:3001/connect), lalu ketik kodenya di sana.
-              </p>
+              <div className="mt-4 rounded-2xl bg-[#1B1B1B] p-4">
+                <p className="text-[11px] leading-relaxed text-secondary">
+                  Kamu membuka halaman publik. Masukkan alamat komputer (dari panel Sambung Perangkat) lalu kode, atau pakai alamat publik tunnel.
+                </p>
+                <label className="mt-3 block">
+                  <span className="soniv-text-eyebrow text-muted">Alamat komputer</span>
+                  <input
+                    value={computerAddress}
+                    onChange={(event) => {
+                      const value = event.target.value
+                      setComputerAddress(value)
+                      try { window.localStorage.setItem('soniv-connect-address', value) } catch {}
+                    }}
+                    placeholder={publicConnectBase || '192.168.1.10:3001'}
+                    aria-label="Alamat komputer"
+                    className="mt-2 h-11 w-full rounded-xl bg-[#222222] px-4 text-sm text-ink placeholder:text-[#727272] focus:outline-none"
+                  />
+                </label>
+                <p className="mt-2 text-[10px] leading-relaxed text-muted">
+                  Contoh: <span className="font-semibold text-secondary">192.168.1.10:3001</span> (Wi-Fi sama) atau <span className="font-semibold text-secondary">https://connect.soniv.my.id</span> (Cloudflare Tunnel).
+                </p>
+              </div>
             )}
             <label className="mt-5 block">
               <span className="soniv-text-eyebrow text-muted">Kode sambung</span>
@@ -729,11 +766,19 @@ export default function ConnectReceiverPage() {
               onClick={connect}
               className="mt-4 w-full rounded-full bg-accent px-5 py-3.5 text-sm font-bold text-black transition-transform hover:scale-[1.01] active:scale-95"
             >
-              Hubungkan
+              {onLocalAddress ? 'Hubungkan' : 'Buka komputer & hubungkan'}
             </button>
             <button
               type="button"
-              onClick={() => setScanOpen(true)}
+              onClick={() => {
+                if (!window.isSecureContext) {
+                  setScanError('Kamera browser butuh HTTPS. Pakai aplikasi kamera ponsel untuk scan QR, lalu buka tautannya.')
+                  setScanOpen(true)
+                  return
+                }
+                setScanError('')
+                setScanOpen(true)
+              }}
               className="mt-2 w-full rounded-full bg-[#222222] px-5 py-3.5 text-sm font-bold text-ink transition-colors hover:bg-[#2A2A2A]"
             >
               Scan QR dari komputer
@@ -776,7 +821,7 @@ export default function ConnectReceiverPage() {
               <div className="flex items-center gap-2">
                 <span className={`h-2 w-2 rounded-full ${connected ? 'bg-accent' : 'bg-[#727272]'}`} />
                 <p className="min-w-0 flex-1 truncate text-xs font-bold text-ink">
-                  {session?.hostName || 'Komputer'} · {phoneOutput ? 'suara di ponsel' : 'suara di komputer'}
+                  {session?.hostName || 'Komputer'} Â· {phoneOutput ? 'suara di ponsel' : 'suara di komputer'}
                 </p>
                 <span className="text-[10px] tabular-nums text-secondary">{code.slice(0, 3)} {code.slice(3)}</span>
               </div>
@@ -932,7 +977,7 @@ export default function ConnectReceiverPage() {
                     )}
                     {phoneOutput && unlocked && (
                       <p className="mt-4 flex items-center justify-center gap-2 text-[11px] font-semibold text-accent">
-                        <CheckIcon className="h-3.5 w-3.5" /> Speaker ponsel aktif · komputer dibisukan
+                        <CheckIcon className="h-3.5 w-3.5" /> Speaker ponsel aktif Â· komputer dibisukan
                       </p>
                     )}
                   </>
@@ -952,7 +997,7 @@ export default function ConnectReceiverPage() {
               <section className="mt-3 rounded-3xl bg-canvas p-5">
                 <div className="flex items-center justify-between gap-3">
                   <p className="text-xs font-bold text-ink">Lirik</p>
-                  <span className="truncate text-[10px] text-secondary">{track ? `${track.title} · ${track.artist}` : 'Belum ada lagu'}</span>
+                  <span className="truncate text-[10px] text-secondary">{track ? `${track.title} Â· ${track.artist}` : 'Belum ada lagu'}</span>
                 </div>
                 {lyricsLoading && <p className="mt-4 text-xs text-secondary">Memuat lirik...</p>}
                 {lyricsError && <p className="mt-4 text-xs leading-relaxed text-secondary">{lyricsError}</p>}
@@ -993,7 +1038,7 @@ export default function ConnectReceiverPage() {
                 </div>
                 {searching && <p className="mt-4 text-xs text-secondary">Mencari...</p>}
                 {searchQuery && !searching && searchResult?.songs.length === 0 && (
-                  <p className="mt-4 text-xs text-secondary">Tidak ada lagu untuk “{searchQuery}”.</p>
+                  <p className="mt-4 text-xs text-secondary">Tidak ada lagu untuk â€œ{searchQuery}â€.</p>
                 )}
                 <div className="mt-3 space-y-1.5">
                   {searchResult?.songs.map((item) => (
@@ -1166,3 +1211,5 @@ export default function ConnectReceiverPage() {
     </div>
   )
 }
+
+

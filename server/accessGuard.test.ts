@@ -22,10 +22,13 @@ describe('accessGuard', () => {
   })
 
   it('membaca alamat dari socket permintaan', () => {
-    const request = (remoteAddress?: string) => ({ socket: { remoteAddress } }) as IncomingMessage
+    const request = (remoteAddress?: string, headers: Record<string, string> = {}) => ({ socket: { remoteAddress }, headers }) as unknown as IncomingMessage
     expect(isLoopbackRequest(request('127.0.0.1'))).toBe(true)
     expect(isLoopbackRequest(request('192.168.1.10'))).toBe(false)
     expect(isLoopbackRequest(request(undefined))).toBe(false)
+    // Cloudflare tunnel/proxy: socket loopback tapi header forwarding => dianggap remote.
+    expect(isLoopbackRequest(request('127.0.0.1', { 'cf-connecting-ip': '1.2.3.4' }))).toBe(false)
+    expect(isLoopbackRequest(request('127.0.0.1', { 'x-forwarded-for': '1.2.3.4' }))).toBe(false)
   })
 
   it('menandai rute sensitif yang wajib loopback', () => {

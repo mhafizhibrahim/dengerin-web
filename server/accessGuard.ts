@@ -11,8 +11,35 @@ export function isLoopbackAddress(address: string | undefined): boolean {
   return typeof address === 'string' && LOOPBACK_ADDRESSES.has(address)
 }
 
+function headerValue(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) return value[0]?.trim() ?? ''
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+/**
+ * Request dari Cloudflare Tunnel/local reverse proxy masuk lewat socket loopback,
+ * tetapi membawa header forwarding. Ini harus diperlakukan sebagai remote agar
+ * endpoint loopback-only tidak bocor ke internet.
+ */
+export function hasForwardedClientHeaders(req: IncomingMessage): boolean {
+  const headers = (req.headers ?? {}) as IncomingMessage['headers']
+  return Boolean(
+    headerValue(headers['cf-connecting-ip'])
+    || headerValue(headers['x-forwarded-for'])
+    || headerValue(headers['x-real-ip'])
+    || headerValue(headers['forwarded'])
+    || headerValue(headers['cf-ray']),
+  )
+}
+
 export function isLoopbackRequest(req: IncomingMessage): boolean {
-  return isLoopbackAddress(req.socket.remoteAddress)
+  return isLoopbackAddress(req.socket.remoteAddress) && !hasForwardedClientHeaders(req)
+}
+
+/** Hostname yang dipakai untuk tunnel publik Connect. */
+export function isConnectTunnelHost(hostname: string): boolean {
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  return host === 'connect.soniv.my.id' || host.endsWith('.trycloudflare.com')
 }
 
 /** Perpustakaan lokal, cache offline, dan aktivitas tidak pernah dibuka dari LAN. */

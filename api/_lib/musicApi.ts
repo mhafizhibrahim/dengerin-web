@@ -2560,14 +2560,34 @@ const CONNECT_RATE_WINDOW_MS = 60_000
 const CONNECT_RATE_MAX_FAILURES = 10
 const connectFailures = new Map<string, { count: number; resetAt: number }>()
 
+function headerText(value: string | string[] | undefined): string {
+  if (Array.isArray(value)) return value[0]?.trim() ?? ''
+  return typeof value === 'string' ? value.trim() : ''
+}
+
+function hasForwardedClientHeaders(req: IncomingMessage): boolean {
+  return Boolean(
+    headerText(req.headers['cf-connecting-ip'])
+    || headerText(req.headers['x-forwarded-for'])
+    || headerText(req.headers['x-real-ip'])
+    || headerText(req.headers['forwarded'])
+    || headerText(req.headers['cf-ray']),
+  )
+}
+
 function connectClientKey(req: IncomingMessage): string {
-  const address = req.socket.remoteAddress ?? 'unknown'
+  const cf = headerText(req.headers['cf-connecting-ip'])
+  const forwarded = headerText(req.headers['x-forwarded-for']).split(',')[0]?.trim() ?? ''
+  const real = headerText(req.headers['x-real-ip'])
+  const socket = req.socket.remoteAddress ?? 'unknown'
+  const address = cf || forwarded || real || socket
   return address.replace(/^::ffff:/, '')
 }
 
 function isLoopbackClient(req: IncomingMessage): boolean {
   const address = req.socket.remoteAddress ?? ''
-  return address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1'
+  const loopback = address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1'
+  return loopback && !hasForwardedClientHeaders(req)
 }
 
 let lanAccessToken = ''
