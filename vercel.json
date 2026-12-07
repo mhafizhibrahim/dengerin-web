@@ -7,6 +7,10 @@
     }
   },
   "rewrites": [
+    {
+      "source": "/api/ice-servers",
+      "destination": "/api/connect-session?__soniv=ice-servers"
+    },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ]
 }

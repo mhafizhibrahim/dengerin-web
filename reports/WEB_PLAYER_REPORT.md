@@ -5568,6 +5568,11 @@ Status deploy 7 Desember 2026:
 - Anonymous Sign-in sudah diaktifkan lewat Identity Toolkit Admin API.
 - TTL policy belum bisa dibuat: Firestore Admin API menolak dengan `Project dengerin-c2b40 has billing disabled`. TTL memerlukan billing aktif. Tanpa TTL, dokumen sesi lama tidak terhapus otomatis; kode yang kedaluwarsa masih bisa dipakai ulang karena `publishHostSession` menimpa dokumen lama, tetapi UI penerima belum memeriksa `expiresAt` secara eksplisit. Aktifkan billing lalu buat TTL, atau tambahkan pembersihan kedaluwarsa di klien sebagai langkah berikutnya.
 
+Perbaikan deployment Vercel 7 Desember 2026:
+- Deployment pertama setelah Connect (`dpl_FYfi6jjW7jjWfJhvpVJRJhvHRfqV`) gagal karena `api/ice-servers.ts` menjadi Serverless Function ke-13, sedangkan paket Hobby dibatasi 12 fungsi per deployment. Commit terakhir yang hijau (`50211cf`) berisi tepat 12 file rute di `api/`.
+- `/api/ice-servers` sekarang dilayani oleh `api/connect-session.ts` lewat rewrite `vercel.json` (`/api/connect-session?__soniv=ice-servers`), sehingga URL publik tidak berubah dan jumlah fungsi kembali 12.
+- `api/_lib/functionCount.test.ts` menjaga batas 12 fungsi agar rute ke-13 tidak lolos lagi, dan `api/_lib/connectRoutes.test.ts` menguji deteksi rewrite ICE.
+
 ### 58.7 CSP
 
 - `src-tauri/tauri.conf.json` menambahkan `https://soniv.my.id`, `https://www.soniv.my.id`, dan `https://connect.soniv.my.id` ke `connect-src` pada CSP produksi dan `devCsp`. Tidak ada origin dev baru di CSP produksi, dan `mediastream:` tidak ditambahkan.
