@@ -5566,7 +5566,7 @@ Urutan operasional sebelum push produksi: aktifkan Anonymous Sign-in → gabungk
 Status deploy 7 Desember 2026:
 - Rules sudah dipublikasikan ke project `dengerin-c2b40` (ruleset `9bafeb0d-7661-4a89-ac2a-f1f0934e920a`, `updateTime` 2026-12-07T10:25:19Z). Rules lama untuk `playlists`, `liked_tracks`, `play_history`, `stats`, dan `listening_events` dipertahankan; blok Connect ditambahkan.
 - Anonymous Sign-in sudah diaktifkan lewat Identity Toolkit Admin API.
-- TTL policy belum bisa dibuat: Firestore Admin API menolak dengan `Project dengerin-c2b40 has billing disabled`. TTL memerlukan billing aktif. Sementara itu sesi kedaluwarsa tetap ditutup oleh host/penerima, dan dokumen lama perlu dibersihkan manual sampai billing/TTL tersedia.
+- TTL policy belum bisa dibuat: Firestore Admin API menolak dengan `Project dengerin-c2b40 has billing disabled`. TTL memerlukan billing aktif. Tanpa TTL, dokumen sesi lama tidak terhapus otomatis; kode yang kedaluwarsa masih bisa dipakai ulang karena `publishHostSession` menimpa dokumen lama, tetapi UI penerima belum memeriksa `expiresAt` secara eksplisit. Aktifkan billing lalu buat TTL, atau tambahkan pembersihan kedaluwarsa di klien sebagai langkah berikutnya.
 
 ### 58.7 CSP
 
