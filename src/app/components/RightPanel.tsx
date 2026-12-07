@@ -4,7 +4,8 @@ import { QRCodeSVG } from 'qrcode.react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import type { ApiArtistDetail, ApiTrack as Track, ConnectOutputTarget } from '../../../shared/types'
 import { fetchNetworkInfo, fetchArtist, isDesktopApp, updateConnectSession } from '../lib/api'
-import { DEFAULT_PUBLIC_CONNECT_URL, buildConnectUrl } from '../lib/connectAddress'
+import { DEFAULT_PUBLIC_CONNECT_URL, buildConnectUrl, canonicalConnectUrl } from '../lib/connectAddress'
+import { resolveConnectTransport } from '../lib/connectTransport'
 import { lookupItunesArtwork, safeArtworkUrl, squareCropClass } from '../lib/artwork'
 import { openExternalUrl } from '../lib/external'
 import { useLyrics } from '../hooks/useLyrics'
@@ -62,9 +63,15 @@ function ConnectView() {
   const setOutputTarget = usePlayerStore((state) => state.setConnectOutputTarget)
   const setOutputHold = usePlayerStore((state) => state.setConnectOutputHold)
   const setSink = usePlayerStore((state) => state.setConnectSink)
+  const linkState = usePlayerStore((state) => state.connectLinkState)
+  const rttMs = usePlayerStore((state) => state.connectRttMs)
+  const hasTurn = usePlayerStore((state) => state.connectHasTurn)
+  const notice = usePlayerStore((state) => state.connectNotice)
+  const regenerateCode = usePlayerStore((state) => state.regenerateConnectCode)
   const track = usePlayerStore(selectCurrentTrack)
   const isPlaying = usePlayerStore((state) => state.isPlaying)
   const navigate = useNavigate()
+  const isCloud = resolveConnectTransport() === 'cloud'
 
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([])
   const [error, setError] = useState('')
@@ -94,7 +101,8 @@ function ConnectView() {
 
   const lanUrl = buildConnectUrl(lanConnectBase, code, lanToken)
   const tunnelUrl = buildConnectUrl(publicConnectBase, code, lanToken)
-  const shownConnectUrl = connectMode === 'tunnel' ? tunnelUrl : lanUrl
+  const cloudUrl = canonicalConnectUrl(code)
+  const shownConnectUrl = isCloud ? cloudUrl : connectMode === 'tunnel' ? tunnelUrl : lanUrl
   const selectConnectMode = (mode: 'lan' | 'tunnel') => {
     setConnectMode(mode)
     try { window.localStorage.setItem('soniv-connect-mode', mode) } catch { /* noop */ }
@@ -126,7 +134,7 @@ function ConnectView() {
     if (!device.deviceId) return
     setSink(device.deviceId, device.label || 'Speaker Bluetooth')
     setError('')
-    void updateConnectSession({ code, hostName, outputTarget }).catch(() => {})
+    if (!isCloud) void updateConnectSession({ code, hostName, outputTarget }).catch(() => {})
   }
 
   const selectSpeaker = async () => {
@@ -145,18 +153,23 @@ function ConnectView() {
 
   const chooseOutput = (target: ConnectOutputTarget) => {
     setError('')
+    // Di cloud, host memublikasikan `outputTarget` dari store setiap ~1,2 dtk;
+    // panggilan HTTP lama tidak diperlukan (dan bisa gagal di luar LAN).
+    const pushLegacy = () => {
+      if (!isCloud) void updateConnectSession({ code, hostName, outputTarget: target }).catch(() => {})
+    }
     if (target === 'host' && outputTarget === 'phone' && receiverName) {
       // Suara desktop ditahan sampai ponsel melaporkan sudah berhenti, supaya
       // tidak pernah ada dua sumber audio berbunyi bersamaan. AudioBridge
       // memasang jaring aman bila ponsel terputus di tengah perpindahan.
       setOutputHold(true)
       setOutputTarget('host')
-      void updateConnectSession({ code, hostName, outputTarget: target }).catch(() => {})
+      pushLegacy()
       return
     }
     setOutputHold(false)
     setOutputTarget(target)
-    void updateConnectSession({ code, hostName, outputTarget: target }).catch(() => {})
+    pushLegacy()
   }
 
   const copyLink = async () => {
@@ -299,16 +312,29 @@ function ConnectView() {
           <div className="min-w-0 flex-1">
             <p className="text-[11px] leading-relaxed text-secondary">Pindai QR dengan kamera ponsel, atau buka tautan ini lalu masukkan kode.</p>
             <div className="mt-2 flex flex-wrap gap-1.5">
-              <button type="button" onClick={() => selectConnectMode('lan')} className={`rounded-full px-2.5 py-1 text-[10px] font-semibold transition-colors ${connectMode === 'lan' ? 'bg-accent text-[#0B1D12]' : 'bg-[#2A2A2A] text-secondary hover:bg-[#333333]'}`}>
-                Jaringan Lokal (LAN)
-              </button>
-              <button type="button" onClick={() => selectConnectMode('tunnel')} className={`rounded-full px-2.5 py-1 text-[10px] font-semibold transition-colors ${connectMode === 'tunnel' ? 'bg-accent text-[#0B1D12]' : 'bg-[#2A2A2A] text-secondary hover:bg-[#333333]'}`}>
-                Domain Tunnel
-              </button>
+              {isCloud ? (
+                <span className="rounded-full bg-accent/15 px-2.5 py-1 text-[10px] font-semibold text-accent">
+                  soniv.my.id · lintas jaringan
+                </span>
+              ) : (
+                <>
+                  <button type="button" onClick={() => selectConnectMode('lan')} className={`rounded-full px-2.5 py-1 text-[10px] font-semibold transition-colors ${connectMode === 'lan' ? 'bg-accent text-[#0B1D12]' : 'bg-[#2A2A2A] text-secondary hover:bg-[#333333]'}`}>
+                    Jaringan Lokal (LAN)
+                  </button>
+                  <button type="button" onClick={() => selectConnectMode('tunnel')} className={`rounded-full px-2.5 py-1 text-[10px] font-semibold transition-colors ${connectMode === 'tunnel' ? 'bg-accent text-[#0B1D12]' : 'bg-[#2A2A2A] text-secondary hover:bg-[#333333]'}`}>
+                    Domain Tunnel
+                  </button>
+                </>
+              )}
             </div>
             <p className="mt-2 truncate text-[10px] text-muted">{shownConnectUrl}</p>
-            {connectMode === 'tunnel' && lanUrl && <p className="mt-1 truncate text-[10px] text-muted">LAN: {lanUrl}</p>}
-            {connectMode === 'tunnel' && <p className="mt-1 text-[10px] leading-relaxed text-muted">Mode tunnel memakai HTTPS. Pastikan cloudflared dan aplikasi soniv sedang berjalan di komputer ini.</p>}
+            {!isCloud && connectMode === 'tunnel' && lanUrl && <p className="mt-1 truncate text-[10px] text-muted">LAN: {lanUrl}</p>}
+            {!isCloud && connectMode === 'tunnel' && <p className="mt-1 text-[10px] leading-relaxed text-muted">Mode tunnel memakai HTTPS. Pastikan cloudflared dan aplikasi soniv sedang berjalan di komputer ini.</p>}
+            {isCloud && (
+              <p className="mt-1 text-[10px] leading-relaxed text-muted">
+                Ponsel tidak perlu satu Wi-Fi. Lagu online tetap jalan lewat HTTP bila sambungan langsung gagal.
+              </p>
+            )}
             <p className="mt-2 whitespace-nowrap text-[clamp(1.15rem,6.2cqw,1.65rem)] font-extrabold tracking-[0.12em] text-ink tabular-nums @[320px]:tracking-[0.16em]">
               {code.slice(0, 3)} {code.slice(3)}
             </p>
@@ -346,22 +372,55 @@ function ConnectView() {
           </div>
         </div>
         <div className="mt-4 min-w-0 rounded-xl bg-elevated p-3">
-          <p className="text-[11px] text-secondary">Status ponsel</p>
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-[11px] text-secondary">Status ponsel</p>
+            {isCloud && (
+              <button
+                type="button"
+                onClick={() => regenerateCode()}
+                className="rounded-full px-2 py-0.5 text-[10px] font-semibold text-secondary transition-colors hover:bg-ink/10 hover:text-ink"
+              >
+                Ganti kode
+              </button>
+            )}
+          </div>
           <p className="mt-1 truncate text-xs font-bold text-ink">
             {receiverName ? `${receiverName} tersambung` : 'Menunggu ponsel membuka kode'}
           </p>
+          {isCloud && (
+            <p className="mt-1 text-[10px] leading-relaxed text-secondary">
+              {linkState === 'connected'
+                ? `Audio langsung WebRTC${hasTurn ? ' lewat relay TURN' : ' (P2P)'}${typeof rttMs === 'number' ? ` · ${Math.round(rttMs)} ms` : ''}`
+                : linkState === 'connecting'
+                  ? 'Menyiapkan sambungan audio langsung...'
+                  : linkState === 'fallback'
+                    ? 'Audio lewat HTTP. Lagu online tetap tersinkron.'
+                    : 'Siap menyambungkan audio.'}
+            </p>
+          )}
+          {notice && <p className="mt-1 text-[10px] leading-relaxed text-accent">{notice}</p>}
+          {isCloud && !hasTurn && (
+            <p className="mt-1 text-[10px] leading-relaxed text-muted">
+              Relay TURN belum aktif; jaringan seluler yang ketat bisa memakai fallback HTTP untuk lagu online.
+            </p>
+          )}
         </div>
       </section>
 
       <section className="mt-4 w-full max-w-full overflow-hidden rounded-2xl bg-panel p-4 @[320px]:p-5">
         <p className="soniv-text-eyebrow text-muted">Cara pakai</p>
         <ol className="mt-3 space-y-3">
-          {[
+          {(isCloud ? [
+            'Pindai QR atau buka soniv.my.id/connect di ponsel.',
+            'Masukkan kode enam angka bila halaman memintanya.',
+            'Tekan Mulai dengar sekali agar audio ponsel siap diputar.',
+            'Pilih Suara di ponsel, lalu kontrol putar dari mana saja.',
+          ] : [
             'Pindai QR atau buka alamat LAN di atas dari ponsel.',
             'Masukkan kode enam angka bila halaman memintanya.',
             'Tekan Mulai dengar sekali agar audio ponsel siap diputar.',
             'Pilih Suara di ponsel, lalu kontrol putar dari mana saja.',
-          ].map((step, index) => (
+          ]).map((step, index) => (
             <li key={step} className="flex min-w-0 items-start gap-3">
               <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-accent/15 text-[11px] font-bold text-accent">
                 {index + 1}

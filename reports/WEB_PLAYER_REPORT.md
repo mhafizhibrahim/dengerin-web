@@ -5508,3 +5508,92 @@ Simulasi HTTP lokal (backend built, header Cloudflare `Host: connect.soniv.my.id
 - `GET /connect?code=123456&token=abc` => `200` HTML
 
 Catatan: tidak ada git tag/release. Artefak lokal perlu dibangun ulang setelah commit dan setelah proses soniv/node lama dihentikan.
+
+
+## 58. Revisi 61 - soniv Connect lintas jaringan: WebRTC + Firestore di soniv.my.id (7 Desember 2026)
+
+Tujuan: ponsel dapat menjadi speaker tanpa harus satu Wi-Fi dengan PC. Alur koneksi sekarang berantai:
+
+`Firestore (signaling) → WebRTC P2P (Opus stereo) → TURN bila /api/ice-servers menyediakannya → HTTP /api/stream untuk lagu online bila sambungan langsung gagal`.
+
+Jalur LAN lama tetap dipertahankan sebagai fallback otomatis. Transport dipilih sekali saat boot oleh `resolveConnectTransport()`: `VITE_CONNECT_TRANSPORT=cloud|lan`; tanpa flag, build yang punya Firebase memakai `cloud`, build tanpa Firebase memakai `lan`.
+
+### 58.1 Audio engine: dua keluaran independen
+
+- `src/app/player/audioEngine.ts` memisahkan `sleepGain → localGain → destination` (PC) dan `sleepGain → phoneGain → MediaStreamAudioDestinationNode` (ponsel).
+- `prepareRemoteAudioStream()` idempoten: tidak pernah memanggil `createMediaElementSource` dua kali dan mengembalikan stream yang sama saat dipanggil berulang.
+- `setRemotePlaybackActive()` membuat ponsel baru berbunyi setelah peer WebRTC benar-benar tersambung; `applyVolume()` tidak lagi mengikat volume/mute PC ke stream ponsel.
+- Volume ponsel independen dari volume PC: slider PC mengatur `localGain`, sedangkan ponsel mengatur volume elemen audionya sendiri. Pada iOS Safari slider volume perangkat lunak disembunyikan dan diganti petunjuk tombol fisik.
+- `handleRemoteDisconnectFailsafe()` menghentikan pemutaran, mengembalikan output ke speaker PC, dan memberi notifikasi bila ponsel hilang.
+- `applyOutputSink()` memprioritaskan `AudioContext.setSinkId()` dengan fallback aman ke `HTMLMediaElement.setSinkId`.
+
+### 58.2 Signaling dan kontrol via Firestore
+
+- `src/app/lib/connectCloud.ts` (baru): dokumen `connect_sessions/{code}` menyimpan offer/answer, status, output, track, queue, perintah, `lastSeenAt`, `receiverLastSeenAt`, dan `expiresAt` (TTL efektif ~1 jam 55 menit).
+- Trickle ICE memakai subkoleksi `hostCandidates` dan `receiverCandidates`.
+- `src/app/lib/connectHost.ts` (baru): host memulai auth → ambil ICE → buat peer → publikasikan offer → berlangganan answer/kandidat/perintah → publikasi snapshot tiap ~1,2 dtk + heartbeat 20 dtk + RTT 3 dtk. Setelah pernah tersambung, putus langsung memicu fallback HTTP (tanpa negosiasi ulang tanpa batas).
+- `src/app/hooks/useConnectReceiverCloud.ts` (baru): penerima berlangganan dokumen, membuat answer, memasang kandidat host, memutar `remoteStream`, dan jatuh ke HTTP saat peer gagal.
+- `src/app/lib/connectCommands.ts` (baru): satu implementasi `applyConnectCommand`/`sessionSnapshot` untuk jalur HTTP lama maupun cloud.
+- `AudioBridge` memuat host cloud lewat `await import('../lib/connectHost')` hanya saat panel Connect dibuka, sehingga `firebase/firestore` tidak masuk bundel awal.
+
+### 58.3 TURN server-side, bukan di bundel
+
+- `api/_lib/iceServers.ts` + `api/ice-servers.ts` (baru): `GET /api/ice-servers` mengembalikan `{ iceServers, hasTurn }` dengan `Cache-Control: private, no-store`.
+- Sumber relay berurutan: `SONIV_TURN_ICE_SERVERS_JSON`, lalu `SONIV_METERED_DOMAIN` + `SONIV_METERED_API_KEY`, lalu `SONIV_TURN_API_URL` (+ `SONIV_TURN_API_KEY` opsional). Tanpa env, endpoint mengembalikan STUN publik dan `hasTurn:false`.
+- Tidak ada kredensial TURN statis di klien; endpoint juga tersedia di `vite dev`/`vite preview` lewat middleware khusus yang didaftarkan sebelum handler `/api/*`.
+
+### 58.4 Anti brute-force dan akun
+
+- `src/app/lib/connectAuth.ts` (baru) memakai Firebase Anonymous Auth secara lazy hanya saat panel Connect atau halaman `/connect` dibuka.
+- `src/app/store/authStore.ts` mengabaikan user anonim: tidak membuat profil `users/{uid}` dan tidak mencatat aktivitas. Login Google setelah sesi anonim selalu keluar dari sesi anonim lebih dulu agar akun Google tidak tertimpa.
+
+### 58.5 Alamat kanonik dan UI
+
+- Origin kanonik `https://soniv.my.id`; halaman penerima di `/connect`. `connect.soniv.my.id` dialihkan ke origin kanonik sambil mempertahankan `?code=` (dan token LAN bila ada).
+- `VITE_CONNECT_PUBLIC_URL` tetap dipakai; nilai berakhiran `/connect` dinormalisasi agar tidak pernah menjadi `/connect/connect`.
+- QR/panel Connect pada mode cloud memakai URL kanonik tanpa token dan tanpa alamat IP lokal. Panel menampilkan status tautan (`connecting`/`connected`/`fallback`), RTT, status TURN, notifikasi, dan tombol ganti kode.
+- Lagu lokal hanya bisa didengar lintas jaringan lewat WebRTC; saat jatuh ke HTTP, UI menjelaskan bahwa lagu lokal butuh Wi-Fi yang sama.
+
+### 58.6 Aturan Firestore (cuplikan mergeable)
+
+`firestore.connect.rules` disediakan sebagai cuplikan untuk digabung ke rules yang sudah ada (repo tidak memiliki file rules deployable agar aturan `users`/`listening_events` tidak tertimpa). Isi utama:
+
+- `connect_sessions/{code}`: wajib `request.auth != null`, `allow list: if false` (anti enumerasi), `get/create/update` untuk kode 6 digit, `expiresAt` maksimal 2 jam dari waktu server.
+- `hostCandidates/{id}` dan `receiverCandidates/{id}`: baca/tulis hanya untuk pengguna login dengan kode valid.
+
+Urutan operasional sebelum push produksi: aktifkan Anonymous Sign-in → gabungkan + deploy rules → buat TTL policy pada field `expiresAt`.
+
+### 58.7 CSP
+
+- `src-tauri/tauri.conf.json` menambahkan `https://soniv.my.id`, `https://www.soniv.my.id`, dan `https://connect.soniv.my.id` ke `connect-src` pada CSP produksi dan `devCsp`. Tidak ada origin dev baru di CSP produksi, dan `mediastream:` tidak ditambahkan.
+
+### 58.8 Verifikasi
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run typecheck` | 0 error |
+| `npm test` | 34 file, **210 test lulus** |
+| `npx vitest run --sequence.shuffle` | 34 file, 210 test lulus |
+| `npm run build` | lulus, 0 error/0 warning; `index-*.js` 38,24 KB (13,70 KB gzip); `firebase` chunk terpisah 551 KB |
+| `npm run backend:build` | lulus |
+| `cargo check --manifest-path src-tauri/Cargo.toml` | lulus |
+| `cargo test --manifest-path src-tauri/Cargo.toml` | 10 test lulus |
+
+Test baru: `audioEngine.connect.test.ts`, `connectCloud.test.ts`, `connectCommands.test.ts`, `connectTransport.test.ts`, `connectWebRtc.test.ts`, `connectAddress.test.ts`, `iceServers.test.ts` (klien dan server), `api/_lib/iceServers.test.ts`.
+
+### 58.9 Matriks uji manual E2E
+
+| Skenario | Langkah | Ekspektasi |
+| --- | --- | --- |
+| Satu Wi-Fi | PC buka panel Connect → ponsel pindai QR | WebRTC `connected`, suara di ponsel, PC senyap, volume terpisah |
+| Ponsel data seluler | Buka `soniv.my.id/connect?code=...` dari seluler | Tersambung lewat STUN; bila NAT ketat dan TURN aktif, audio tetap lewat relay |
+| iOS Safari | Tekan "Mulai dengar" sekali | Audio berbunyi, slider volume disembunyikan + petunjuk tombol fisik |
+| Android Chrome | Pindai QR, pilih "Suara di ponsel" | Audio langsung, kontrol putar/jeda/seek berfungsi |
+| Putus di tengah lagu | Matikan data ponsel saat memutar | Ponsel fallback/berhenti; PC memulihkan suara dan memberi notifikasi |
+| Kedaluwarsa 2 jam | Diamkan sesi melewati TTL | Dokumen terhapus TTL; ponsel menampilkan sesi ditutup, kode baru dibuat dengan "Ganti kode" |
+| Lagu lokal lintas jaringan | Putar lagu lokal saat ponsel di seluler | Audio tetap lewat WebRTC; bila fallback HTTP muncul pesan lagu lokal butuh Wi-Fi sama |
+| Anonymous auth mati | Nonaktifkan Anonymous di Console | Pesan jelas untuk mengaktifkan Anonymous Sign-in, tanpa crash |
+| Login Google setelah anonim | Connect lalu login Google | Sesi anonim keluar, akun Google masuk, profil `users/{uid}` normal |
+| Ganti kode | Tekan "Ganti kode" di panel | Kode baru, host lama berhenti, ponsel lama terputus, QR diperbarui |
+
+Catatan: tidak ada git tag, tag push, atau GitHub Release. Artefak rilis lokal (`release/soniv.exe`, `release/soniv-setup.exe`, `release/soniv-portable.zip`, `release/SHA256SUMS.txt`) dibangun ulang setelah commit.

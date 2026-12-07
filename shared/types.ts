@@ -288,6 +288,9 @@ export interface ResolvedTrack {
 /** Output suara sesi sambung perangkat: komputer atau ponsel. */
 export type ConnectOutputTarget = 'host' | 'phone'
 
+/** Status tautan audio langsung (WebRTC) antara desktop dan ponsel. */
+export type ConnectLinkState = 'idle' | 'connecting' | 'connected' | 'fallback' | 'disconnected'
+
 /** Mode ulang yang bisa dikendalikan dari ponsel maupun desktop. */
 export type ConnectRepeatMode = 'off' | 'all' | 'one'
 
@@ -343,6 +346,8 @@ export interface ConnectSessionTrack {
   artist: string
   coverUrl: string
   duration: number
+  /** Asal audio; lagu lokal tidak bisa diputar lewat HTTP lintas jaringan. */
+  source?: 'local' | 'offline' | 'online'
 }
 
 /** Ringkasan playlist desktop agar bisa dipilih dari ponsel. */
@@ -373,6 +378,16 @@ export interface ConnectSession {
   repeat?: ConnectRepeatMode
   volume?: number
   command?: ConnectSessionCommand | null
+  /** Detak terakhir host/penerima; dipakai untuk liveness. */
+  lastSeenAt?: number
+  receiverLastSeenAt?: number
+  /** Waktu kedaluwarsa sesi (epoch ms). */
+  expiresAt?: number
+  /** Transport audio yang sedang dipakai. */
+  transport?: 'webrtc' | 'http'
+  linkState?: ConnectLinkState
+  /** Apakah server menyediakan relay TURN untuk sesi ini. */
+  hasTurn?: boolean
 }
 
 export interface ConnectSessionResponse {

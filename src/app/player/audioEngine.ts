@@ -232,7 +232,14 @@ export class AudioEngine {
   }
 
   private ctx: AudioContext | null = null
-  private master: GainNode | null = null
+  /** Faktor timer tidur; berlaku ke speaker komputer dan stream ponsel. */
+  private sleepGain: GainNode | null = null
+  /** Volume komputer × mute × status output ponsel. */
+  private localGain: GainNode | null = null
+  /** Stream khusus ponsel; tidak terpengaruh volume/mute komputer. */
+  private phoneGain: GainNode | null = null
+  private phoneDest: MediaStreamAudioDestinationNode | null = null
+  private remotePlaybackActive = false
   private analyser: AnalyserNode | null = null
   private filters: BiquadFilterNode[] = []
   private sources = new WeakMap<HTMLAudioElement, MediaElementAudioSourceNode>()
@@ -390,6 +397,60 @@ export class AudioEngine {
     return this.analyser
   }
 
+  /**
+   * Siapkan cabang audio khusus ponsel. Idempoten: pemanggilan berulang
+   * mengembalikan stream yang sama dan tidak pernah membuat
+   * `MediaElementAudioSourceNode` kedua untuk elemen yang sama.
+   */
+  prepareRemoteAudioStream(): MediaStream | null {
+    const ctx = this.ensureContext(true)
+    if (!ctx || !this.phoneGain) return null
+    if (!this.phoneDest) {
+      try {
+        const dest = ctx.createMediaStreamDestination()
+        try {
+          this.phoneGain.disconnect()
+        } catch {
+          // Belum tersambung ke apa pun; aman diabaikan.
+        }
+        this.phoneGain.connect(dest)
+        this.phoneDest = dest
+      } catch {
+        this.phoneDest = null
+        return null
+      }
+    }
+    this.applyVolume()
+    return this.phoneDest.stream
+  }
+
+  getRemoteAudioStream(): MediaStream | null {
+    return this.phoneDest?.stream ?? null
+  }
+
+  /** Ponsel baru dianggap berbunyi setelah peer WebRTC benar-benar tersambung. */
+  setRemotePlaybackActive(active: boolean): void {
+    if (this.remotePlaybackActive === active) return
+    this.remotePlaybackActive = active
+    this.applyVolume()
+  }
+
+  /**
+   * Jaring aman saat ponsel hilang di tengah lagu: hentikan pemutaran lebih
+   * dulu, kembalikan output ke komputer, lalu beri tahu pengguna.
+   */
+  handleRemoteDisconnectFailsafe(): void {
+    const state = usePlayerStore.getState()
+    state.setPlaying(false)
+    if (this.audio && !this.audio.paused) this.audio.pause()
+    state.setConnectOutputHold(false)
+    state.setConnectOutputTarget('host')
+    this.remotePlaybackActive = false
+    this.applyVolume()
+    state.setConnectLinkState('disconnected')
+    state.setConnectNotice('Ponsel terputus. Suara dikembalikan ke speaker komputer.')
+  }
+
   /** Dipanggil bila resolve gagal/timeout: tahan lagu, tampilkan Coba Lagi. */
   notifyUnplayable(trackId: string): void {
     const state = usePlayerStore.getState()
@@ -521,6 +582,15 @@ export class AudioEngine {
     this.sleepTimer = null
     for (const cleanup of this.cleanups.splice(0)) cleanup()
     removeMediaActions()
+    this.remotePlaybackActive = false
+    if (this.phoneGain) {
+      try {
+        this.phoneGain.disconnect()
+      } catch {
+        // Sudah terlepas; aman diabaikan.
+      }
+    }
+    this.phoneDest = null
     if (this.ctx?.state === 'running') void this.ctx.suspend().catch(() => {})
     if (stop) {
       for (const element of [this.audio, this.partner]) {
@@ -1211,31 +1281,60 @@ export class AudioEngine {
     }, FAILURE_BACKOFF_MS)
   }
 
-  /** Arahkan kedua elemen audio ke perangkat keluaran yang dipilih pengguna. */
+  /** Arahkan graf audio ke perangkat keluaran yang dipilih pengguna. */
   async applyOutputSink(): Promise<void> {
     const deviceId = usePlayerStore.getState().connectSinkId
     if (!deviceId) return
+    // Elemen <audio> sudah dirutekan lewat Web Audio, sehingga setSinkId pada
+    // elemen tidak lagi mengubah keluaran. AudioContext.setSinkId adalah jalur
+    // yang benar di Chromium/WebView2; elemen tetap dicoba sebagai fallback.
+    type SinkableContext = AudioContext & { setSinkId?: (sinkId: string) => Promise<void> }
+    const sinkContext = this.ctx as SinkableContext | null
+    if (sinkContext && typeof sinkContext.setSinkId === 'function') {
+      try {
+        await sinkContext.setSinkId(deviceId)
+        return
+      } catch {
+        // WebView bisa menolak; lanjut ke fallback elemen.
+      }
+    }
     type SinkElement = HTMLAudioElement & { setSinkId?: (sinkId: string) => Promise<void> }
+    let supported = false
     for (const element of [this.audio, this.partner]) {
       if (!element) continue
       const setSinkId = (element as SinkElement).setSinkId
       if (typeof setSinkId !== 'function') continue
+      supported = true
       try {
         await setSinkId.call(element, deviceId)
       } catch {
         // Perangkat bisa dicabut atau browser bisa menolak pilihan keluaran.
       }
     }
+    if (!supported) {
+      usePlayerStore.getState().setConnectNotice('Pemilihan speaker belum didukung di webview ini.')
+    }
   }
 
   applyVolume(): void {
     const state = usePlayerStore.getState()
-    const phoneSpeaker = state.connectOutputTarget === 'phone' || state.connectOutputHold
-    const base = phoneSpeaker || state.muted
+    // Ponsel hanya berbunyi saat output memang di ponsel dan WebRTC sudah aktif.
+    // Volume dan mute komputer tidak boleh ikut memengaruhi stream ponsel.
+    const phoneTarget = state.connectOutputTarget === 'phone'
+      && this.phoneDest
+      && this.remotePlaybackActive
+      ? this.sleepFactor
+      : 0
+    const localTarget = state.muted
+      || state.connectOutputTarget === 'phone'
+      || state.connectOutputHold
       ? 0
       : Math.max(0, Math.min(1, state.volume)) * this.sleepFactor
-    if (this.ctx && this.master) {
-      this.master.gain.setTargetAtTime(base, this.ctx.currentTime, 0.02)
+    if (this.ctx && this.localGain) {
+      const now = this.ctx.currentTime
+      this.localGain.gain.setTargetAtTime(localTarget, now, 0.02)
+      this.phoneGain?.gain.setTargetAtTime(phoneTarget, now, 0.02)
+      this.sleepGain?.gain.setTargetAtTime(this.sleepFactor, now, 0.02)
       for (const element of [this.audio, this.partner]) {
         if (!element) continue
         element.volume = 1
@@ -1243,6 +1342,7 @@ export class AudioEngine {
       }
       return
     }
+    const base = localTarget
     const progress = this.transition
       ? Math.max(0, Math.min(1, (Date.now() - this.transition.startedAt) / this.transition.durationMs))
       : 0
@@ -1273,8 +1373,12 @@ export class AudioEngine {
       if (!AudioContextClass) return null
       try {
         const ctx = new AudioContextClass()
-        const master = ctx.createGain()
-        master.gain.value = 0
+        const sleepGain = ctx.createGain()
+        sleepGain.gain.value = 1
+        const localGain = ctx.createGain()
+        localGain.gain.value = 0
+        const phoneGain = ctx.createGain()
+        phoneGain.gain.value = 0
 
         const filters: BiquadFilterNode[] = []
         for (const frequency of EQ_BAND_FREQUENCIES) {
@@ -1287,23 +1391,40 @@ export class AudioEngine {
           filters.push(filter)
         }
         // Analyser disisipkan setelah EQ agar visualizer mengikuti warna suara
-        // pengguna, tetapi tetap sebelum master volume.
+        // pengguna, tetapi tetap sebelum pembagi volume.
         const analyser = ctx.createAnalyser()
         analyser.fftSize = 2048
         analyser.smoothingTimeConstant = 0.78
         filters[filters.length - 1]?.connect(analyser)
-        analyser.connect(master)
-        master.connect(ctx.destination)
+        // Timer tidur membungkus kedua keluaran, sehingga fade juga terdengar
+        // di ponsel. Setelah itu sinyal bercabang: speaker PC dan stream ponsel.
+        analyser.connect(sleepGain)
+        sleepGain.connect(localGain)
+        localGain.connect(ctx.destination)
+        sleepGain.connect(phoneGain)
 
         this.ctx = ctx
-        this.master = master
+        this.sleepGain = sleepGain
+        this.localGain = localGain
+        this.phoneGain = phoneGain
         this.analyser = analyser
         this.filters = filters
+        // Stream ponsel lama (jika ada) harus ikut memakai graf yang baru.
+        if (this.phoneDest) {
+          try {
+            phoneGain.connect(this.phoneDest)
+          } catch {
+            this.phoneDest = null
+          }
+        }
         this.applyEq()
         this.applyVolume()
       } catch {
         this.ctx = null
-        this.master = null
+        this.sleepGain = null
+        this.localGain = null
+        this.phoneGain = null
+        this.phoneDest = null
         this.analyser = null
         this.filters = []
         return null
@@ -1325,7 +1446,7 @@ export class AudioEngine {
       const gain = this.ctx.createGain()
       gain.gain.value = element === this.partner ? 0 : 1
       source.connect(gain)
-      gain.connect(this.filters[0] ?? this.master!)
+      gain.connect(this.filters[0] ?? this.sleepGain!)
       this.sources.set(element, source)
       this.gains.set(element, gain)
     } catch {

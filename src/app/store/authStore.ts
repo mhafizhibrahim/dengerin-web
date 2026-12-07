@@ -242,7 +242,9 @@ export const useAuthStore = create<AuthState>()(
   (set, get) => {
       const applyUser = async (user: User | null) => {
         const version = ++authApplyVersion
-        if (!user) {
+        // Sesi anonim hanya dipakai untuk signaling Connect. Akun ini bukan
+        // pengguna Google: jangan buat profil `users/{uid}` atau unggah aktivitas.
+        if (!user || user.isAnonymous) {
           set({ ...blankState() })
           return
         }
@@ -294,6 +296,11 @@ export const useAuthStore = create<AuthState>()(
           const auth = getFirebaseAuth()
           if (!auth) return { error: 'Firebase belum dikonfigurasi. Mode lokal tetap aktif.' }
           try {
+            // Sesi anonim dari Connect tidak boleh "ditingkatkan" menjadi akun
+            // Google; keluarkan dulu agar login memakai akun Google yang benar.
+            if (auth.currentUser?.isAnonymous) {
+              try { await firebaseSignOut(auth) } catch { /* lanjutkan login */ }
+            }
             if (isDesktopApp) {
               desktopAbort?.abort()
               desktopAbort = new AbortController()

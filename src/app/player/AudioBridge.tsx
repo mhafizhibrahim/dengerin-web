@@ -1,20 +1,23 @@
 ﻿import { useEffect, useRef, useState } from 'react'
-import type { ConnectSpotifyImport, SpotifyPlaylist } from '../../../shared/types'
-import { clearConnectCommand, fetchConnectSession, importSpotifyPlaylist, isDesktopApp, isOffline, isOfflineLikeError, updateConnectSession, warmStreamMetadata } from '../lib/api'
+import { clearConnectCommand, fetchConnectSession, isDesktopApp, isOffline, isOfflineLikeError, updateConnectSession, warmStreamMetadata } from '../lib/api'
 import { discordArtworkFor } from '../lib/artwork'
 import { clearDiscordPresence, updateDiscordPresence } from '../lib/discord'
-import { importedTracks, trackNeedsResolve } from '../lib/spotify'
+import { trackNeedsResolve } from '../lib/spotify'
 import { recordListeningEvent } from '../store/activityStore'
 import { shouldRecordListening } from '../lib/activityEvents'
 import { flushPlayerPersistence, selectCurrentTrack, usePlayerStore } from '../store/playerStore'
 import { audioEngine } from './audioEngine'
 import { connectPollDelayMs, resetConnectPollingStatus, setConnectPollingStatus } from './connectPolling'
 import { resetResolveFailures, tryResolve } from './resolveTrack'
+import { applyConnectCommand, sessionSnapshot } from '../lib/connectCommands'
+import { resolveConnectTransport } from '../lib/connectTransport'
 
 const SAVE_MS = 12_000
 const DISCORD_SEEK_DEBOUNCE_MS = 800
 const DISCORD_IDLE_MS = 120_000
 const CHANNEL_NAME = 'soniv-playback-sync'
+/** Ditentukan sekali saat boot: cloud (Firestore+WebRTC) atau LAN lama. */
+const CONNECT_TRANSPORT = resolveConnectTransport()
 
 function saveResumePosition(): void {
   const state = usePlayerStore.getState()
@@ -93,6 +96,8 @@ export default function AudioBridge() {
   const connectOutputTarget = usePlayerStore((state) => state.connectOutputTarget)
   const connectOutputHold = usePlayerStore((state) => state.connectOutputHold)
   const connectSinkId = usePlayerStore((state) => state.connectSinkId)
+  const panelOpen = usePlayerStore((state) => state.panelOpen)
+  const panelMode = usePlayerStore((state) => state.panelMode)
   const [networkToken, setNetworkToken] = useState(0)
   const listenRef = useRef({ sessionId: '', trackId: '', listenedSec: 0, lastAt: 0, recorded: false, startedAt: '' })
   const resolvedTrackRef = useRef('')
@@ -262,6 +267,11 @@ export default function AudioBridge() {
   }, [])
 
   useEffect(() => {
+    if (CONNECT_TRANSPORT === 'cloud') {
+      // Cloud memakai Firestore untuk sesi/kontrol; polling HTTP hanya jalur LAN.
+      resetConnectPollingStatus()
+      return
+    }
     if (!/^\d{6}$/.test(connectCode)) {
       resetConnectPollingStatus()
       return
@@ -276,80 +286,6 @@ export default function AudioBridge() {
     const receiverActive = () => Boolean(usePlayerStore.getState().connectReceiverName)
     const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden'
 
-    const applyCommand = (command: {
-      id: string
-      type: string
-      value?: number
-      track?: { id: string; videoId: string; title: string; artist: string; coverUrl: string; duration: number } | null
-      playlistId?: string
-      shuffle?: boolean
-      repeat?: 'off' | 'all' | 'one'
-      output?: 'host' | 'phone'
-      spotify?: ConnectSpotifyImport
-    }) => {
-      const state = usePlayerStore.getState()
-      if (command.type === 'play') state.setPlaying(true)
-      else if (command.type === 'pause') state.setPlaying(false)
-      else if (command.type === 'next') state.next()
-      else if (command.type === 'prev') state.previous()
-      else if (command.type === 'seek') state.seek(command.value ?? 0)
-      else if (command.type === 'shuffle' && typeof command.shuffle === 'boolean') state.setShuffle(command.shuffle)
-      else if (command.type === 'repeat' && command.repeat) state.setRepeat(command.repeat)
-      else if (command.type === 'volume' && typeof command.value === 'number') state.setVolume(command.value)
-      else if (command.type === 'output' && command.output) {
-        // Posisi ikut dikirim saat pindah output supaya suara lanjut di detik yang sama.
-        if (typeof command.value === 'number' && Number.isFinite(command.value)) state.seek(command.value)
-        // Ponsel sudah berhenti lebih dulu sebelum mengirim perintah ini.
-        state.setConnectOutputHold(false)
-        state.setConnectOutputTarget(command.output)
-      }
-      else if (command.type === 'playTrack' && command.track) {
-        const track = command.track
-        state.playTrack({
-          id: track.id || track.videoId,
-          title: track.title,
-          artist: track.artist,
-          artists: [track.artist],
-          duration: track.duration,
-          thumbnail: track.coverUrl,
-          coverUrl: track.coverUrl,
-          videoId: track.videoId || undefined,
-        })
-      } else if (command.type === 'playPlaylist' && command.playlistId) {
-        const playlist = state.playlists.find((item) => item.id === command.playlistId)
-        if (playlist?.tracks.length) {
-          state.playQueue(playlist.tracks, 0, { name: playlist.name, path: `/app/playlist/${playlist.id}` })
-        }
-      } else if (command.type === 'importPlaylist' && command.spotify) {
-        const spotify = command.spotify
-        const save = (playlist: SpotifyPlaylist) => {
-          usePlayerStore.getState().addImportedPlaylist({
-            id: `spotify-${playlist.id}`,
-            name: playlist.name,
-            tracks: importedTracks(playlist),
-            createdAt: Date.now(),
-            source: 'spotify_import',
-            spotifyId: playlist.id,
-            coverUrl: playlist.coverUrl,
-            description: playlist.description,
-          })
-        }
-        if (spotify.url) {
-          // Payload tetap kecil: desktop yang mengunduh detail playlist dari tautan.
-          void importSpotifyPlaylist(spotify.url).then(save).catch(() => {})
-        } else if (spotify.id && spotify.name && spotify.tracks?.length) {
-          save({
-            id: spotify.id,
-            name: spotify.name,
-            coverUrl: spotify.coverUrl ?? '',
-            description: spotify.description,
-            source: 'spotify_import',
-            tracks: spotify.tracks,
-          })
-        }
-      }
-    }
-
     function schedule(delay: number): void {
       window.clearTimeout(timer)
       timer = window.setTimeout(() => { void publish() }, delay)
@@ -359,44 +295,9 @@ export default function AudioBridge() {
       if (cancelled || inFlight) return
       inFlight = true
       try {
-        const state = usePlayerStore.getState()
-        const track = selectCurrentTrack(state)
-        const engineTime = audioEngine.getCurrentTime()
-        const positionSec = Number.isFinite(engineTime) ? engineTime : state.currentTime
         // Payload sesi dijaga ringkas: backend menolak body di atas 64 KB.
-        const toSessionTrack = (item: (typeof state.queue)[number]) => ({
-          id: item.id.slice(0, 120),
-          videoId: (item.videoId ?? '').slice(0, 60),
-          title: item.title.slice(0, 140),
-          artist: item.artist.slice(0, 100),
-          coverUrl: (item.coverUrl || item.thumbnail || '').slice(0, 240),
-          duration: item.duration || 0,
-        })
-        await updateConnectSession({
-          code: connectCode,
-          hostName: state.connectHostName,
-          outputTarget: state.connectOutputTarget,
-          positionSec,
-          isPlaying: state.isPlaying,
-          shuffle: state.shuffle,
-          repeat: state.repeat,
-          volume: state.volume,
-          queue: state.queue.slice(0, 40).map(toSessionTrack),
-          playlists: state.playlists.slice(0, 20).map((playlist) => ({
-            id: playlist.id.slice(0, 120),
-            name: playlist.name.slice(0, 140),
-            coverUrl: (playlist.coverUrl || playlist.tracks[0]?.coverUrl || playlist.tracks[0]?.thumbnail || '').slice(0, 240),
-            trackCount: playlist.tracks.length,
-          })),
-          track: track ? {
-            id: track.id,
-            videoId: track.videoId ?? '',
-            title: track.title,
-            artist: track.artist,
-            coverUrl: track.coverUrl || track.thumbnail || '',
-            duration: track.duration || state.duration || 0,
-          } : null,
-        })
+        const snapshot = sessionSnapshot()
+        await updateConnectSession({ code: connectCode, ...snapshot })
 
         const response = await fetchConnectSession(connectCode)
         const session = response.session
@@ -415,7 +316,7 @@ export default function AudioBridge() {
         const command = session.command
         if (command && command.id !== lastCommandId) {
           lastCommandId = command.id
-          applyCommand(command)
+          applyConnectCommand(command)
           void clearConnectCommand(connectCode).catch(() => {})
         }
         failures = 0
@@ -490,6 +391,37 @@ export default function AudioBridge() {
       resetConnectPollingStatus()
     }
   }, [connectCode])
+
+  useEffect(() => {
+    if (CONNECT_TRANSPORT !== 'cloud') return
+    // Login anonim & host cloud hanya aktif saat panel Connect dibuka.
+    if (!panelOpen || panelMode !== 'connect') return
+    if (!/^\d{6}$/.test(connectCode)) return
+    let cancelled = false
+    let handle: { stop(): void } | null = null
+    void import('../lib/connectHost')
+      .then(({ startCloudHost }) => startCloudHost({
+        code: connectCode,
+        hostName: usePlayerStore.getState().connectHostName,
+      }))
+      .then((next) => {
+        if (cancelled) next.stop()
+        else handle = next
+      })
+      .catch((error: unknown) => {
+        if (cancelled) return
+        usePlayerStore.getState().setConnectNotice(
+          error instanceof Error ? error.message : 'Sambung cloud gagal dimulai.',
+        )
+      })
+    return () => {
+      cancelled = true
+      handle?.stop()
+      // Efek dibersihkan saat panel ditutup/ganti kode: putuskan penerima lama.
+      usePlayerStore.getState().setConnectOutputHold(false)
+      usePlayerStore.getState().setConnectOutputTarget('host')
+    }
+  }, [panelOpen, panelMode, connectCode])
 
   useEffect(() => {
     if (!isPlaying) return

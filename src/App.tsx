@@ -1,7 +1,8 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import ErrorBoundary from './components/ErrorBoundary'
 import { isLyricsOverlayWindow } from './app/lib/lyricsOverlay'
+import { connectSubdomainRedirect } from './app/lib/connectAddress'
 import Layout from './components/Layout'
 
 const DesktopOnlyGuard = lazy(() => import('./app/DesktopOnlyGuard'))
@@ -23,6 +24,14 @@ function RouteFallback() {
 
 export default function App() {
   const isDesktopApp = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
+  // Alias lama `connect.soniv.my.id` selalu menuju origin kanonik, kode dipertahankan.
+  const [redirecting] = useState(() => {
+    if (typeof window === 'undefined') return false
+    const target = connectSubdomainRedirect(window.location.href)
+    if (!target) return false
+    window.location.replace(target)
+    return true
+  })
   // Web player ditutup dulu (Coming Soon). Setel VITE_ENABLE_WEB_PLAYER=true untuk membuka.
   const isWebPlayerEnabled = import.meta.env.VITE_ENABLE_WEB_PLAYER === 'true'
   const redirectToPlayer = <Navigate to="/app" replace />
@@ -31,6 +40,10 @@ export default function App() {
     (typeof window !== 'undefined' &&
       (window.location.pathname === '/lyrics-overlay' ||
         new URLSearchParams(window.location.search).get('overlay') === 'lyrics'))
+
+  if (redirecting) {
+    return <RouteFallback />
+  }
 
   if (isLyricsOverlay) {
     return (

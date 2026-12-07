@@ -19,7 +19,10 @@ import {
   setLanToken,
   updateConnectSession,
 } from '../lib/api'
-import { DEFAULT_PUBLIC_CONNECT_URL, buildConnectUrl, isConnectBackendHost, normalizeComputerAddress, resolveScannedConnectTarget } from '../lib/connectAddress'
+import { DEFAULT_PUBLIC_CONNECT_URL, buildConnectUrl, canonicalConnectUrl, isConnectBackendHost, normalizeComputerAddress, resolveScannedConnectTarget } from '../lib/connectAddress'
+import { resolveConnectTransport } from '../lib/connectTransport'
+import { updateReceiverSession } from '../lib/connectCloud'
+import { useConnectReceiverCloud } from '../hooks/useConnectReceiverCloud'
 import { fetchLyrics, type LyricLine } from '../lib/lyrics'
 import { formatTime } from '../lib/format'
 import { DESKTOP_RELEASES_PAGE_URL } from '../../config/desktopRelease'
@@ -50,6 +53,9 @@ const POLL_MS = 900
 const RESYNC_SECONDS = 2.5
 const TOKEN_STORAGE_KEY = 'dengerin-lan-token'
 const SESSION_STORAGE_KEY = 'dengerin-connect-code'
+/** Ditentukan sekali saat boot: cloud (Firestore+WebRTC) atau LAN lama. */
+const CONNECT_TRANSPORT = resolveConnectTransport()
+const RECEIVER_NAME = 'Ponsel ini'
 const TABS = [
   { id: 'play', label: 'Putar', icon: ConnectDeviceIcon },
   { id: 'lyrics', label: 'Lirik', icon: LyricsIcon },
@@ -126,8 +132,8 @@ export default function ConnectReceiverPage() {
   const [token, setToken] = useState(queryToken || readStoredToken())
   const [code, setCode] = useState(/^\d{6}$/.test(queryCode) ? queryCode : readStoredCode())
   const [draft, setDraft] = useState(queryCode.slice(0, 6).replace(/\D/g, ''))
-  const [session, setSession] = useState<ConnectSession | null>(null)
-  const [connected, setConnected] = useState(false)
+  const [legacySession, setLegacySession] = useState<ConnectSession | null>(null)
+  const [legacyConnected, setLegacyConnected] = useState(false)
   const [error, setError] = useState('')
   const [unlocked, setUnlocked] = useState(false)
   const [tab, setTab] = useState<TabId>('play')
@@ -163,11 +169,32 @@ export default function ConnectReceiverPage() {
   const hostVolumeTouchedAt = useRef(0)
   const localSeekAt = useRef(0)
 
+  const cloudEnabled = CONNECT_TRANSPORT === 'cloud'
+  const cloud = useConnectReceiverCloud({
+    code,
+    enabled: cloudEnabled,
+    receiverName: RECEIVER_NAME,
+  })
+  const session = cloudEnabled ? cloud.session : legacySession
+  const connected = cloudEnabled ? cloud.connected : legacyConnected
+  const cloudTransport = cloudEnabled ? cloud.transport : 'http' as const
+  const linkState = cloudEnabled ? cloud.linkState : null
+  const linkNotice = cloudEnabled ? (cloud.error || cloud.notice) : ''
+
   const track = session?.track ?? null
+  const localTrackBlocked = Boolean(
+    track?.source === 'local'
+    && cloudEnabled
+    && cloudTransport !== 'webrtc',
+  )
+  const isIos = typeof navigator !== 'undefined' && /iPad|iPhone|iPod/.test(navigator.userAgent)
+  // WebRTC mengirim stream langsung, sehingga `audio.currentTime` bukan posisi
+  // lagu. Untuk jalur itu, jam sesi dari desktop yang menjadi acuan.
+  const usesRemoteClock = cloudEnabled && cloudTransport === 'webrtc'
   const trackKey = track ? `${track.videoId}:${track.id}:${track.title}` : ''
   const phoneOutput = session?.outputTarget === 'phone'
   const activeDuration = audioRef.current?.duration || track?.duration || 0
-  const shownTime = phoneOutput && unlocked ? localTime : session?.positionSec ?? 0
+  const shownTime = phoneOutput && unlocked && !usesRemoteClock ? localTime : session?.positionSec ?? 0
   const progress = activeDuration > 0 ? Math.max(0, Math.min(100, (shownTime / activeDuration) * 100)) : 0
   const activeLyric = useMemo(() => activeLyricIndex(lyrics, shownTime), [lyrics, shownTime])
   const volume = phoneOutput ? phoneVolume : hostVolume
@@ -197,6 +224,10 @@ export default function ConnectReceiverPage() {
     if (next) {
       setDraft(next)
       if (!onLocalAddress) {
+        if (cloudEnabled) {
+          window.location.replace(canonicalConnectUrl(next))
+          return
+        }
         const base = normalizeComputerAddress(computerAddress) || publicConnectBase
         if (base) window.location.replace(buildConnectUrl(base, next))
         return
@@ -204,10 +235,11 @@ export default function ConnectReceiverPage() {
       setCode(next)
       storeCode(next)
     }
-  }, [queryCode, onLocalAddress, computerAddress, publicConnectBase])
+  }, [queryCode, onLocalAddress, computerAddress, publicConnectBase, cloudEnabled])
 
   /* Polling sesi: satu sumber kebenaran untuk kedua perangkat. */
   useEffect(() => {
+    if (cloudEnabled) return
     if (!/^\d{6}$/.test(code)) return
     if (!onLocalAddress) return
     let cancelled = false
@@ -240,8 +272,8 @@ export default function ConnectReceiverPage() {
             }
           }
         }
-        setSession(response.session)
-        setConnected(Boolean(response.session))
+        setLegacySession(response.session)
+        setLegacyConnected(Boolean(response.session))
         setError('')
         delay = response.session ? POLL_MS : POLL_MS * 3
         // Daftarkan ponsel setiap kali ruang belum mengenal perangkat ini, supaya
@@ -254,7 +286,7 @@ export default function ConnectReceiverPage() {
         }
       } catch (cause) {
         if (cancelled) return
-        setConnected(false)
+        setLegacyConnected(false)
         const message = cause instanceof Error ? cause.message : 'Ruang sambung belum tersedia.'
         setError(message)
         // Kode yang tidak ditemukan tetap menghabiskan kuota 10 gagal/menit,
@@ -277,10 +309,49 @@ export default function ConnectReceiverPage() {
     }
   }, [code])
 
+  /* WebRTC: elemen audio memutar MediaStream langsung dari desktop. */
+  useEffect(() => {
+    const audio = audioRef.current
+    if (!audio) return
+    if (!cloudEnabled || cloudTransport !== 'webrtc' || !cloud.remoteStream) return
+    if (audio.srcObject !== cloud.remoteStream) {
+      audio.srcObject = cloud.remoteStream
+      audio.load()
+    }
+    delete audio.dataset.src
+    const shouldPlay = phoneOutput && unlocked && Boolean(session?.isPlaying)
+    audio.muted = !shouldPlay
+    audio.volume = phoneVolume
+    if (shouldPlay) {
+      void audio.play().catch(() => {
+        setUnlocked(false)
+        setError('Tekan Mulai dengar agar browser mengizinkan audio di ponsel.')
+      })
+    } else {
+      audio.pause()
+    }
+  }, [cloudEnabled, cloudTransport, cloud.remoteStream, phoneOutput, unlocked, session?.isPlaying, phoneVolume])
+
+  /* Kembali dari WebRTC ke HTTP: lepaskan stream agar sumber <audio> bisa dipakai. */
+  useEffect(() => {
+    const audio = audioRef.current
+    if (!audio) return
+    if (cloudTransport === 'webrtc') return
+    if (audio.srcObject) audio.srcObject = null
+  }, [cloudTransport])
+
   /* Output ponsel: putar hanya setelah desktop melepas output dan pengguna menekan Mulai dengar. */
   useEffect(() => {
     const audio = audioRef.current
     if (!audio) return
+    if (cloudEnabled && cloudTransport === 'webrtc') return
+    if (localTrackBlocked) {
+      audio.pause()
+      audio.removeAttribute('src')
+      delete audio.dataset.src
+      audio.load()
+      return
+    }
     if (!track?.videoId) {
       audio.pause()
       audio.removeAttribute('src')
@@ -318,7 +389,7 @@ export default function ConnectReceiverPage() {
     } else {
       audio.pause()
     }
-  }, [track?.videoId, session?.positionSec, session?.isPlaying, phoneOutput, unlocked, phoneVolume, token])
+  }, [track?.videoId, session?.positionSec, session?.isPlaying, phoneOutput, unlocked, phoneVolume, token, cloudEnabled, cloudTransport, localTrackBlocked])
 
   /* Setiap kali output kembali ke komputer, tombol Mulai dengar harus muncul lagi. */
   useEffect(() => {
@@ -343,11 +414,17 @@ export default function ConnectReceiverPage() {
      ini untuk menahan suaranya sampai ponsel benar-benar berhenti. */
   useEffect(() => {
     if (!/^\d{6}$/.test(code)) return
+    // Di cloud, dokumen sesi bisa belum ada; jangan mencoba membuatnya dari sisi
+    // penerima (aturan Firestore menolak create tanpa offer host).
+    if (cloudEnabled && !session) return
     const actual: ConnectOutputTarget = phoneOutput && unlocked ? 'phone' : 'host'
     if (reportedOutputRef.current === actual) return
     reportedOutputRef.current = actual
-    void updateConnectSession({ code, receiverOutput: actual }).catch(() => {})
-  }, [code, phoneOutput, unlocked])
+    const report = cloudEnabled
+      ? updateReceiverSession(code, { receiverOutput: actual })
+      : updateConnectSession({ code, receiverOutput: actual })
+    void report.catch(() => {})
+  }, [code, phoneOutput, unlocked, cloudEnabled, session])
 
   /* Lirik mengikuti lagu aktif. */
   useEffect(() => {
@@ -484,7 +561,7 @@ export default function ConnectReceiverPage() {
         // Token tetap dipakai dari state.
       }
     }
-    setSession(null)
+    setLegacySession(null)
     setDraft(nextCode)
     setCode(nextCode)
     storeCode(nextCode)
@@ -499,6 +576,12 @@ export default function ConnectReceiverPage() {
       return
     }
     if (!onLocalAddress) {
+      // Mode cloud selalu memakai URL kanonik; alamat LAN hanya relevan untuk
+      // jalur lama (tanpa Firebase).
+      if (cloudEnabled) {
+        window.location.assign(canonicalConnectUrl(value))
+        return
+      }
       const base = normalizeComputerAddress(computerAddress) || publicConnectBase
       if (!base) {
         setError('Masukkan alamat komputer, misalnya 192.168.1.10:3001.')
@@ -515,12 +598,13 @@ export default function ConnectReceiverPage() {
   }
 
   const disconnect = () => {
-    if (code && onLocalAddress) {
+    if (code && cloudEnabled) cloud.disconnect()
+    else if (code && onLocalAddress) {
       void updateConnectSession({ code, receiverName: null, receiverOutput: 'host' }).catch(() => {})
     }
     setCode('')
-    setSession(null)
-    setConnected(false)
+    setLegacySession(null)
+    setLegacyConnected(false)
     setUnlocked(false)
     setPendingOutput(null)
     storeCode('')
@@ -532,7 +616,11 @@ export default function ConnectReceiverPage() {
     extras?: Parameters<typeof sendConnectCommand>[4],
   ) => {
     if (!/^\d{6}$/.test(code)) return
-    void sendConnectCommand(code, type, value, 'Ponsel ini', extras).catch(() => {
+    if (cloudEnabled) {
+      cloud.sendCommand(type, value, extras)
+      return
+    }
+    void sendConnectCommand(code, type, value, RECEIVER_NAME, extras).catch(() => {
       setError('Perintah belum terkirim. Periksa jaringan dan coba lagi.')
     })
   }
@@ -541,7 +629,7 @@ export default function ConnectReceiverPage() {
     if (!/^\d{6}$/.test(code)) return
     // Posisi saat ini ikut dikirim supaya sumber suara baru lanjut di detik yang sama.
     // Bila output ponsel belum pernah berbunyi, pakai posisi terakhir dari komputer.
-    const resumeAt = phoneOutput && unlocked ? localTime : session?.positionSec ?? 0
+    const resumeAt = phoneOutput && unlocked && !usesRemoteClock ? localTime : session?.positionSec ?? 0
     if (target === 'phone') {
       setPendingOutput('phone')
       command('output', resumeAt, { output: 'phone' })
@@ -585,7 +673,7 @@ export default function ConnectReceiverPage() {
     const value = Math.max(0, Math.min(duration, seconds))
     setLocalTime(value)
     localSeekAt.current = Date.now()
-    if (phoneOutput) {
+    if (phoneOutput && !usesRemoteClock) {
       const audio = audioRef.current
       if (audio) {
         try {
@@ -708,7 +796,10 @@ export default function ConnectReceiverPage() {
         {!code && (
           <section className="mt-6 rounded-3xl bg-canvas p-5">
             <p className="text-xs leading-relaxed text-secondary">
-              Buka soniv di komputer, lalu sambungkan lewat kode atau QR. Pastikan HP dan PC berada di Wi-Fi yang sama.
+              Buka soniv di komputer, lalu sambungkan lewat kode atau QR.
+              {cloudEnabled
+                ? ' Lagu online bisa diputar lintas jaringan; lagu lokal tetap butuh Wi-Fi yang sama.'
+                : ' Pastikan HP dan PC berada di Wi-Fi yang sama.'}
             </p>
             <a
               href={DESKTOP_RELEASES_PAGE_URL}
@@ -726,7 +817,7 @@ export default function ConnectReceiverPage() {
                 </span>
               </span>
             </a>
-            {!onLocalAddress && (
+            {!onLocalAddress && !cloudEnabled && (
               <div className="mt-4 rounded-2xl bg-[#1B1B1B] p-4">
                 <p className="text-[11px] leading-relaxed text-secondary">
                   {openedFromTunnel && !token
@@ -825,10 +916,25 @@ export default function ConnectReceiverPage() {
               <div className="flex items-center gap-2">
                 <span className={`h-2 w-2 rounded-full ${connected ? 'bg-accent' : 'bg-[#727272]'}`} />
                 <p className="min-w-0 flex-1 truncate text-xs font-bold text-ink">
-                  {session?.hostName || 'Komputer'} Â· {phoneOutput ? 'suara di ponsel' : 'suara di komputer'}
+                  {session?.hostName || 'Komputer'} · {phoneOutput ? 'suara di ponsel' : 'suara di komputer'}
                 </p>
                 <span className="text-[10px] tabular-nums text-secondary">{code.slice(0, 3)} {code.slice(3)}</span>
               </div>
+              {cloudEnabled && (
+                <p className="mt-2 text-[10px] leading-relaxed text-secondary">
+                  {linkState === 'connected'
+                    ? `Audio langsung WebRTC${cloud.hasTurn ? ' lewat relay TURN' : ' (P2P)'}`
+                    : linkState === 'fallback'
+                      ? 'Audio lewat HTTP; lagu online tetap tersinkron.'
+                      : 'Menyambungkan audio langsung...'}
+                </p>
+              )}
+              {linkNotice && <p className="mt-1 text-[10px] leading-relaxed text-secondary">{linkNotice}</p>}
+              {localTrackBlocked && (
+                <p className="mt-1 text-[10px] leading-relaxed text-accent">
+                  Lagu lokal hanya bisa diputar saat ponsel di Wi-Fi yang sama. Pilih lagu online untuk lintas jaringan.
+                </p>
+              )}
 
               <div className="mt-3 grid grid-cols-2 gap-2">
                 <button
@@ -956,19 +1062,25 @@ export default function ConnectReceiverPage() {
                       </button>
                     </div>
 
-                    <div className="mt-5 flex items-center gap-3">
-                      <VolumeLevelIcon className="h-4 w-4 shrink-0 text-secondary" level={volume === 0 ? 0 : volume < 0.34 ? 1 : volume < 0.67 ? 2 : 3} />
-                      <input
-                        type="range"
-                        min={0}
-                        max={1}
-                        step={0.01}
-                        value={volume}
-                        onChange={(event) => changeVolume(Number(event.target.value))}
-                        aria-label={phoneOutput ? 'Volume ponsel' : 'Volume komputer'}
-                        className="h-1 flex-1 accent-[#25F16B]"
-                      />
-                    </div>
+                    {isIos && phoneOutput ? (
+                      <p className="mt-5 text-[11px] leading-relaxed text-secondary">
+                        Atur volume lewat tombol fisik ponsel; iOS mengunci volume elemen audio.
+                      </p>
+                    ) : (
+                      <div className="mt-5 flex items-center gap-3">
+                        <VolumeLevelIcon className="h-4 w-4 shrink-0 text-secondary" level={volume === 0 ? 0 : volume < 0.34 ? 1 : volume < 0.67 ? 2 : 3} />
+                        <input
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.01}
+                          value={volume}
+                          onChange={(event) => changeVolume(Number(event.target.value))}
+                          aria-label={phoneOutput ? 'Volume ponsel' : 'Volume komputer'}
+                          className="h-1 flex-1 accent-[#25F16B]"
+                        />
+                      </div>
+                    )}
 
                     {phoneOutput && !unlocked && (
                       <button
@@ -981,7 +1093,7 @@ export default function ConnectReceiverPage() {
                     )}
                     {phoneOutput && unlocked && (
                       <p className="mt-4 flex items-center justify-center gap-2 text-[11px] font-semibold text-accent">
-                        <CheckIcon className="h-3.5 w-3.5" /> Speaker ponsel aktif Â· komputer dibisukan
+                        <CheckIcon className="h-3.5 w-3.5" /> Speaker ponsel aktif · komputer dibisukan
                       </p>
                     )}
                   </>
@@ -1001,7 +1113,7 @@ export default function ConnectReceiverPage() {
               <section className="mt-3 rounded-3xl bg-canvas p-5">
                 <div className="flex items-center justify-between gap-3">
                   <p className="text-xs font-bold text-ink">Lirik</p>
-                  <span className="truncate text-[10px] text-secondary">{track ? `${track.title} Â· ${track.artist}` : 'Belum ada lagu'}</span>
+                  <span className="truncate text-[10px] text-secondary">{track ? `${track.title} · ${track.artist}` : 'Belum ada lagu'}</span>
                 </div>
                 {lyricsLoading && <p className="mt-4 text-xs text-secondary">Memuat lirik...</p>}
                 {lyricsError && <p className="mt-4 text-xs leading-relaxed text-secondary">{lyricsError}</p>}
@@ -1042,7 +1154,7 @@ export default function ConnectReceiverPage() {
                 </div>
                 {searching && <p className="mt-4 text-xs text-secondary">Mencari...</p>}
                 {searchQuery && !searching && searchResult?.songs.length === 0 && (
-                  <p className="mt-4 text-xs text-secondary">Tidak ada lagu untuk â€œ{searchQuery}â€.</p>
+                  <p className="mt-4 text-xs text-secondary">Tidak ada lagu untuk “{searchQuery}”.</p>
                 )}
                 <div className="mt-3 space-y-1.5">
                   {searchResult?.songs.map((item) => (

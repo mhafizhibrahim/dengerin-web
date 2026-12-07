@@ -1,0 +1,59 @@
+/*
+ * Soniv Connect — cuplikan aturan Firestore (gabungkan ke `firestore.rules`).
+ *
+ * Sebelum push produksi:
+ *   1. Firebase Console → Authentication → Sign-in method → aktifkan Anonymous.
+ *   2. Tempel blok `match /connect_sessions/...` di bawah ke rules yang sudah ada.
+ *   3. Buat TTL policy untuk field `expiresAt` pada koleksi `connect_sessions`.
+ *   4. Deploy: firebase deploy --only firestore:rules
+ *
+ * Catatan:
+ *   - `allow list: if false` mencegah enumerasi kode. Klien hanya membaca
+ *     dokumen yang kodenya sudah diketahui (get/onSnapshot pada doc).
+ *   - Kode wajib 6 digit; masa berlaku maksimal 2 jam dari waktu server.
+ *   - Relay TURN tidak pernah disimpan di klien; endpoint /api/ice-servers
+ *     menerbitkan kredensial sementara.
+ */
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function validConnectCode(code) {
+      return code.matches('^[0-9]{6}$');
+    }
+
+    function validExpiry(data) {
+      return data.expiresAt is int
+        && data.expiresAt > request.time.toMillis()
+        && data.expiresAt <= request.time.toMillis() + 7200000;
+    }
+
+    // --- Soniv Connect (signaling WebRTC + kontrol sesi) -----------------
+    match /connect_sessions/{code} {
+      // Jangan izinkan query/enumerasi; hanya get dokumen dengan kode tepat.
+      allow list: if false;
+      allow get: if signedIn() && validConnectCode(code);
+      allow create: if signedIn()
+        && validConnectCode(code)
+        && validExpiry(request.resource.data)
+        && request.resource.data.hostName is string
+        && request.resource.data.hostName.size() <= 80;
+      allow update: if signedIn()
+        && validConnectCode(code)
+        && validExpiry(request.resource.data);
+      allow delete: if signedIn() && validConnectCode(code);
+
+      // Trickle ICE: kandidat host dan penerima disimpan terpisah.
+      match /hostCandidates/{candidateId} {
+        allow read, create, update, delete: if signedIn() && validConnectCode(code);
+      }
+      match /receiverCandidates/{candidateId} {
+        allow read, create, update, delete: if signedIn() && validConnectCode(code);
+      }
+    }
+  }
+}

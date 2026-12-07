@@ -8,6 +8,7 @@ import {
 import type {
   ApiTrack as Track,
   AudioQuality,
+  ConnectLinkState,
   ConnectOutputTarget,
   EqBands,
   EqPreset,
@@ -106,6 +107,12 @@ interface PlayerState {
   connectOutputHold: boolean
   connectSinkId: string
   connectSinkLabel: string
+  /** Status audio langsung dari desktop ke ponsel. */
+  connectLinkState: ConnectLinkState
+  connectRttMs: number | null
+  connectHasTurn: boolean
+  /** Pesan singkat (mis. ponsel terputus) yang ditampilkan di panel Connect. */
+  connectNotice: string
   panelMode: PanelMode
   panelOpen: boolean
   sidebarCollapsed: boolean
@@ -197,6 +204,12 @@ interface PlayerState {
   setConnectOutputTarget: (target: ConnectOutputTarget) => void
   setConnectOutputHold: (value: boolean) => void
   setConnectSink: (deviceId: string, label: string) => void
+  setConnectLinkState: (value: ConnectLinkState) => void
+  setConnectRtt: (value: number | null) => void
+  setConnectHasTurn: (value: boolean) => void
+  setConnectNotice: (message: string) => void
+  /** Buat kode baru dan putuskan penerima lama. */
+  regenerateConnectCode: () => void
 }
 
 function pushHistory(history: Track[], track: Track): Track[] {
@@ -364,6 +377,10 @@ function normalizeConnectSettings(state: Partial<PlayerState>): Partial<PlayerSt
     connectOutputTarget: state.connectOutputTarget === 'phone' ? 'phone' : 'host',
     connectSinkId: typeof state.connectSinkId === 'string' ? state.connectSinkId : '',
     connectSinkLabel: typeof state.connectSinkLabel === 'string' ? state.connectSinkLabel : '',
+    connectLinkState: 'idle',
+    connectRttMs: null,
+    connectHasTurn: false,
+    connectNotice: '',
   }
 }
 
@@ -598,6 +615,10 @@ export const usePlayerStore = create<PlayerState>()(
       connectOutputHold: false,
       connectSinkId: '',
       connectSinkLabel: '',
+      connectLinkState: 'idle',
+      connectRttMs: null,
+      connectHasTurn: false,
+      connectNotice: '',
       panelMode: 'info',
       panelOpen: true,
       sidebarCollapsed: false,
@@ -1140,6 +1161,23 @@ export const usePlayerStore = create<PlayerState>()(
       setConnectSink: (deviceId, label) => set({
         connectSinkId: deviceId,
         connectSinkLabel: label.slice(0, 80),
+      }),
+      setConnectLinkState: (value) => set({ connectLinkState: value }),
+      setConnectRtt: (value) => set({
+        connectRttMs: typeof value === 'number' && Number.isFinite(value)
+          ? Math.max(0, Math.round(value))
+          : null,
+      }),
+      setConnectHasTurn: (value) => set({ connectHasTurn: Boolean(value) }),
+      setConnectNotice: (message) => set({ connectNotice: message.slice(0, 160) }),
+      regenerateConnectCode: () => set({
+        connectCode: makeConnectCode(),
+        connectReceiverName: null,
+        connectOutputTarget: 'host',
+        connectOutputHold: false,
+        connectLinkState: 'idle',
+        connectRttMs: null,
+        connectNotice: '',
       }),
     }),
     {
