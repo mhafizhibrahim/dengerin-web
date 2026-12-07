@@ -62,6 +62,7 @@ export async function startCloudHost(input: StartCloudHostInput): Promise<CloudH
   let heartbeatTimer: ReturnType<typeof setInterval> | null = null
   let rttTimer: ReturnType<typeof setInterval> | null = null
   let publishInFlight = false
+  let publishFailures = 0
   let unsubscribeSession: (() => void) | null = null
   let unsubscribeCandidates: (() => void) | null = null
 
@@ -75,8 +76,16 @@ export async function startCloudHost(input: StartCloudHostInput): Promise<CloudH
         lastSeenAt: Date.now(),
         ...patch,
       })
+      publishFailures = 0
     } catch {
-      // Sesi bisa kedaluwarsa/dihapus; UI tetap memberi tahu lewat status.
+      publishFailures += 1
+      // Jangan diam: bila publikasi terus gagal (izin/rules/jaringan), pengguna
+      // perlu tahu kenapa ponsel tidak menemukan ruang sambung.
+      if (publishFailures === 3 && !stopped) {
+        usePlayerStore.getState().setConnectNotice(
+          'Sesi cloud gagal diperbarui. Periksa internet, login, dan aturan Firestore.',
+        )
+      }
     } finally {
       publishInFlight = false
     }

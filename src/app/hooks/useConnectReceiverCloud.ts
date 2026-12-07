@@ -20,6 +20,8 @@ import { createConnectCommand, type ConnectCommandExtras } from '../lib/connectC
 import { createReceiverPeer, type ConnectPeer } from '../lib/connectWebRtc'
 
 const HEARTBEAT_MS = 15_000
+/** Batas tunggu sebelum penerima diberi tahu bahwa ruang belum ada. */
+const ROOM_WAIT_MS = 12_000
 
 export interface CloudReceiverApi {
   session: ConnectSession | null
@@ -84,6 +86,7 @@ export function useConnectReceiverCloud({ code, enabled, receiverName }: CloudRe
     let unsubscribeSession: (() => void) | null = null
     let unsubscribeCandidates: (() => void) | null = null
     let heartbeat: ReturnType<typeof setInterval> | null = null
+    let roomTimer: ReturnType<typeof setTimeout> | null = null
     let seenSession = false
 
     setReady(false)
@@ -114,6 +117,10 @@ export function useConnectReceiverCloud({ code, enabled, receiverName }: CloudRe
 
       unsubscribeSession = subscribeSession(code, (raw) => {
         if (cancelled) return
+        if (raw && roomTimer) {
+          globalThis.clearTimeout(roomTimer)
+          roomTimer = null
+        }
         if (!raw) {
           if (seenSession) {
             setError('Komputer menutup sesi sambung.')
@@ -182,6 +189,11 @@ export function useConnectReceiverCloud({ code, enabled, receiverName }: CloudRe
           setLinkState('disconnected')
         }
       })
+
+      roomTimer = globalThis.setTimeout(() => {
+        if (cancelled || seenSession) return
+        setError('Ruang sambung belum ditemukan. Pastikan panel Sambung ponsel di komputer sudah terbuka dengan kode yang sama.')
+      }, ROOM_WAIT_MS)
     }
 
     void start()
@@ -194,6 +206,7 @@ export function useConnectReceiverCloud({ code, enabled, receiverName }: CloudRe
     return () => {
       cancelled = true
       if (heartbeat) globalThis.clearInterval(heartbeat)
+      if (roomTimer) globalThis.clearTimeout(roomTimer)
       unsubscribeSession?.()
       unsubscribeCandidates?.()
       try {

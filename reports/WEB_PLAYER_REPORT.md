@@ -5573,6 +5573,13 @@ Perbaikan deployment Vercel 7 Desember 2026:
 - `/api/ice-servers` sekarang dilayani oleh `api/connect-session.ts` lewat rewrite `vercel.json` (`/api/connect-session?__soniv=ice-servers`), sehingga URL publik tidak berubah dan jumlah fungsi kembali 12.
 - `api/_lib/functionCount.test.ts` menjaga batas 12 fungsi agar rute ke-13 tidak lolos lagi, dan `api/_lib/connectRoutes.test.ts` menguji deteksi rewrite ICE.
 
+Perbaikan "ruang sambung tidak ditemukan" 7 Desember 2026:
+- Penyebab: build produksi tidak menerima env `VITE_FIREBASE_*`, sehingga `firebaseConfigured` bernilai `false` dan web memilih transport LAN lama. Sesi yang dibuat host cloud (desktop) tidak pernah ada di memori serverless Vercel, jadi penerima selalu mendapat "tidak ditemukan".
+- Konfigurasi web Firebase publik sekarang ditanam sebagai cadangan di `src/app/lib/firebaseConfig.ts` (env tetap menang). Kunci web Firebase memang publik; keamanan data tetap dijaga Firestore Rules. Build tanpa env otomatis memakai cloud.
+- Host cloud memberi notifikasi bila publikasi sesi gagal tiga kali berturut-turut, alih-alih gagal diam-diam.
+- Penerima cloud menampilkan pesan jelas setelah 12 detik bila ruang belum juga muncul, dan berhenti mencari tanpa batas.
+- `src/app/lib/firebaseConfig.test.ts` memastikan cadangan selalu lengkap dan transport default adalah cloud.
+
 ### 58.7 CSP
 
 - `src-tauri/tauri.conf.json` menambahkan `https://soniv.my.id`, `https://www.soniv.my.id`, dan `https://connect.soniv.my.id` ke `connect-src` pada CSP produksi dan `devCsp`. Tidak ada origin dev baru di CSP produksi, dan `mediastream:` tidak ditambahkan.
