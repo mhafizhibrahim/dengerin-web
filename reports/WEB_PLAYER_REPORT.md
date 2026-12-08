@@ -5614,3 +5614,20 @@ Test baru: `audioEngine.connect.test.ts`, `connectCloud.test.ts`, `connectComman
 | Ganti kode | Tekan "Ganti kode" di panel | Kode baru, host lama berhenti, ponsel lama terputus, QR diperbarui |
 
 Catatan: tidak ada git tag, tag push, atau GitHub Release. Artefak rilis lokal (`release/soniv.exe`, `release/soniv-setup.exe`, `release/soniv-portable.zip`, `release/SHA256SUMS.txt`) dibangun ulang setelah commit.
+
+### 58.10 Revisi handoff PC -> HP (8 Desember 2026)
+
+Gejala revisi: kontrol Connect dua arah tetap jalan, tetapi saat output dipindah dari PC ke HP lalu user menekan **Mulai dengar**, PC sudah mute (sesuai desain) sementara HP juga tidak bunyi.
+
+Root cause audio-plane yang diperbaiki:
+- `useConnectReceiverCloud` menerima `remoteStream` pada event `onTrack`, tetapi `transport` baru diset ke `webrtc` pada `onConnected`. Ada window `remoteStream ada, transport masih null`.
+- `ConnectReceiverPage` hanya menjalankan effect playback WebRTC saat `cloudTransport === 'webrtc'`, sedangkan effect HTTP fallback berjalan saat `cloudTransport !== 'webrtc'` (termasuk `null`). Akibatnya jalur HTTP bisa mengambil alih saat WebRTC sedang connecting, dan/atau play() dipanggil dari effect non-gesture setelah gesture user sudah terpakai.
+- `primePhoneAudio()` (gesture) belum memasang `srcObject` bila `remoteStream` belum tiba, tetapi sudah mencoba `play()`/membuat state error; ini membuat handoff tidak deterministik saat track datang sedikit terlambat.
+
+Perbaikan minimal:
+- `src/app/hooks/useConnectReceiverCloud.ts`: saat `onTrack` menerima stream, set `transport` ke `webrtc` lebih awal (kecuali sudah fallback HTTP eksplisit), lalu `onConnected` tetap mengunci status connected.
+- `src/app/pages/ConnectReceiverPage.tsx`: effect WebRTC memakai `remoteStream` sebagai sumber kebenaran (selama bukan fallback HTTP eksplisit), membersihkan `src` HTTP saat stream WebRTC dipakai, mencegah effect HTTP mengambil alih ketika `remoteStream` WebRTC ada, dan `primePhoneAudio()` tidak lagi mencoba memutar sumber kosong saat WebRTC masih connecting; user diminta ketuk lagi saat audio siap.
+
+Yang tidak diubah: desain satu-output (PC mute saat output HP aktif), WebRTC/HTTP fallback, UI/layout, kontrak Firestore.
+
+Validasi: `npm run typecheck` lulus, `npm test` lulus (37 file, 217 test), `npm run build` lulus, `npm run backend:build` lulus. Pengujian audio fisik HP/Desktop nyata belum dilakukan di environment ini (perlu verifikasi manual).

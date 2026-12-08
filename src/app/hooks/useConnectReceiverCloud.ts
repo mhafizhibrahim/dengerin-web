@@ -149,6 +149,10 @@ export function useConnectReceiverCloud({ code, enabled, receiverName }: CloudRe
             onTrack(stream) {
               if (cancelled) return
               setRemoteStream(stream)
+              // Tandai WebRTC siap menerima audio segera saat track datang.
+              // onConnected akan mengunci status connected; ini mencegah UI/effect
+              // terjebak menunggu flag transport padahal stream sudah ada.
+              setTransport((prev) => (prev === 'http' ? prev : 'webrtc'))
             },
             onConnected() {
               if (cancelled) return

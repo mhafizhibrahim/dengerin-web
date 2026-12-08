@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import type {
   ApiTrack,
@@ -314,10 +314,15 @@ export default function ConnectReceiverPage() {
   useEffect(() => {
     const audio = audioRef.current
     if (!audio) return
-    if (!cloudEnabled || cloudTransport !== 'webrtc' || !cloud.remoteStream) return
+    // Pakai remoteStream sebagai sumber kebenaran: onTrack bisa datang sebelum
+    // status transport berubah menjadi 'connected'. Tapi hormati fallback HTTP eksplisit.
+    if (!cloudEnabled || !cloud.remoteStream) return
+    if (cloudTransport === 'http') return
+    const useWebRtc = cloudTransport === 'webrtc' || cloudTransport === null || cloudTransport === undefined
+    if (!useWebRtc) return
     if (audio.srcObject !== cloud.remoteStream) {
       audio.srcObject = cloud.remoteStream
-      audio.load()
+      // Untuk MediaStream, load() tidak diperlukan dan bisa mengganggu di beberapa browser.
     }
     delete audio.dataset.src
     const shouldPlay = phoneOutput && unlocked && Boolean(session?.isPlaying)
@@ -338,15 +343,18 @@ export default function ConnectReceiverPage() {
   useEffect(() => {
     const audio = audioRef.current
     if (!audio) return
-    if (cloudTransport === 'webrtc') return
+    // Jangan lepas srcObject saat remoteStream WebRTC ada, kecuali fallback HTTP eksplisit.
+    if (cloudTransport === 'webrtc' || (cloudEnabled && cloud.remoteStream && cloudTransport !== 'http')) return
     if (audio.srcObject) audio.srcObject = null
-  }, [cloudTransport])
+  }, [cloudTransport, cloudEnabled, cloud.remoteStream])
 
   /* Output ponsel: putar hanya setelah desktop melepas output dan pengguna menekan Mulai dengar. */
   useEffect(() => {
     const audio = audioRef.current
     if (!audio) return
-    if (cloudEnabled && cloudTransport === 'webrtc') return
+    // Bila remote WebRTC stream sudah ada (dan bukan fallback HTTP eksplisit),
+    // biarkan effect WebRTC yang mengelola.
+    if (cloudEnabled && cloudTransport !== 'http' && (cloudTransport === 'webrtc' || cloud.remoteStream)) return
     if (localTrackBlocked) {
       audio.pause()
       audio.removeAttribute('src')
@@ -633,14 +641,16 @@ export default function ConnectReceiverPage() {
     audio.muted = false
     audio.volume = phoneVolume
     pendingGesturePlayRef.current = true
+    let hasSource = false
     // Panggil play() langsung dari gesture klik agar browser mobile mengizinkan audio.
-    if (cloudEnabled && cloudTransport === 'webrtc' && cloud.remoteStream) {
+    if (cloudEnabled && cloud.remoteStream) {
       if (audio.srcObject !== cloud.remoteStream) {
         audio.srcObject = cloud.remoteStream
-        audio.load()
       }
+      audio.removeAttribute('src')
       delete audio.dataset.src
-    } else if (!cloudEnabled || cloudTransport !== 'webrtc') {
+      hasSource = true
+    } else if (!cloudEnabled || cloudTransport === 'http') {
       if (track?.videoId && !localTrackBlocked) {
         const src = apiUrl(`/api/stream?id=${encodeURIComponent(track.videoId)}`)
         if (audio.dataset.src !== src) {
@@ -648,14 +658,28 @@ export default function ConnectReceiverPage() {
           audio.src = src
           audio.load()
         }
+        hasSource = true
       }
+    } else {
+      // WebRTC dipilih/connecting tapi remoteStream belum tiba: jangan putar src HTTP.
+      // Biarkan elemen siap; effect akan memasang srcObject saat track datang.
+      audio.pause()
+      audio.removeAttribute('src')
+      delete audio.dataset.src
+      hasSource = false
     }
+
+    if (!hasSource) {
+      pendingGesturePlayRef.current = false
+      setError('Audio sedang disiapkan. Ketuk Mulai dengar lagi saat status siap.')
+      return
+    }
+
     void audio.play().then(() => {
       pendingGesturePlayRef.current = false
       setError('')
     }).catch(() => {
-      // Stream WebRTC bisa belum siap saat gesture pertama; effect akan coba lagi
-      // setelah remoteStream/isPlaying siap, dan tombol tetap bisa ditekan ulang.
+      // Stream bisa belum benar-benar siap; effect akan coba lagi setelah state siap.
       setError('Audio belum siap. Coba ketuk Mulai dengar sekali lagi.')
     })
   }
@@ -1123,7 +1147,7 @@ export default function ConnectReceiverPage() {
                         onClick={startListening}
                         className="mt-5 w-full rounded-full bg-white px-5 py-3.5 text-sm font-bold text-black transition-transform hover:scale-[1.01]"
                       >
-                        {cloudEnabled && cloudTransport === 'webrtc' && !cloud.remoteStream
+                        {cloudEnabled && cloudTransport !== 'http' && !cloud.remoteStream
                           ? 'Mulai dengar (menyiapkan audio...)'
                           : 'Mulai dengar'}
                       </button>
