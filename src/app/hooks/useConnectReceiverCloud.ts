@@ -162,6 +162,8 @@ export function useConnectReceiverCloud({ code, enabled, receiverName }: CloudRe
             },
             onFallback(reason) {
               if (cancelled) return
+              // Hapus stream WebRTC stale agar receiver jatuh ke fallback HTTP.
+              setRemoteStream(null)
               setLinkState('fallback')
               setTransport('http')
               setNotice(fallbackMessage(reason))
@@ -183,7 +185,9 @@ export function useConnectReceiverCloud({ code, enabled, receiverName }: CloudRe
             })
         }
 
-        if (raw.status === 'fallback' && !peerRef.current) {
+        if (raw.status === 'fallback') {
+          // Bersihkan stream WebRTC stale saat sesi sudah dinyatakan fallback.
+          setRemoteStream(null)
           setLinkState('fallback')
           setTransport('http')
         }

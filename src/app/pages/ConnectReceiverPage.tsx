@@ -324,6 +324,7 @@ export default function ConnectReceiverPage() {
       audio.srcObject = cloud.remoteStream
       // Untuk MediaStream, load() tidak diperlukan dan bisa mengganggu di beberapa browser.
     }
+    audio.removeAttribute('src')
     delete audio.dataset.src
     const shouldPlay = phoneOutput && unlocked && Boolean(session?.isPlaying)
     audio.muted = !shouldPlay
@@ -642,10 +643,13 @@ export default function ConnectReceiverPage() {
     audio.volume = phoneVolume
     pendingGesturePlayRef.current = true
     let hasSource = false
+    const webrtcStream = cloudEnabled && cloudTransport !== 'http' ? cloud.remoteStream : null
+
     // Panggil play() langsung dari gesture klik agar browser mobile mengizinkan audio.
-    if (cloudEnabled && cloud.remoteStream) {
-      if (audio.srcObject !== cloud.remoteStream) {
-        audio.srcObject = cloud.remoteStream
+    // Jika fallback HTTP aktif, HTTP harus diprioritaskan (stream WebRTC bisa stale).
+    if (webrtcStream) {
+      if (audio.srcObject !== webrtcStream) {
+        audio.srcObject = webrtcStream
       }
       audio.removeAttribute('src')
       delete audio.dataset.src
@@ -659,6 +663,8 @@ export default function ConnectReceiverPage() {
           audio.load()
         }
         hasSource = true
+      } else if (localTrackBlocked) {
+        setError('Lagu lokal tidak bisa diputar lewat HTTP fallback. Sambungkan ulang WebRTC atau gunakan lagu online.')
       }
     } else {
       // WebRTC dipilih/connecting tapi remoteStream belum tiba: jangan putar src HTTP.
@@ -666,12 +672,29 @@ export default function ConnectReceiverPage() {
       audio.pause()
       audio.removeAttribute('src')
       delete audio.dataset.src
+      if (audio.srcObject) audio.srcObject = null
       hasSource = false
     }
 
     if (!hasSource) {
+      // Tetap coba unlock elemen audio saat gesture agar play() berikutnya
+      // (saat stream siap) punya peluang lebih besar di browser mobile.
+      if (cloudEnabled && cloudTransport !== 'http') {
+        try {
+          const silent = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEARKwAAIhYAQACABAAZGF0YQAAAAA='
+          audio.srcObject = null
+          if (audio.dataset.src !== silent) {
+            audio.dataset.src = silent
+            audio.src = silent
+            audio.load()
+          }
+          void audio.play().then(() => { audio.pause() }).catch(() => {})
+        } catch {
+          // ignore
+        }
+        setError('Audio sedang disiapkan. Ketuk Mulai dengar lagi saat status siap.')
+      }
       pendingGesturePlayRef.current = false
-      setError('Audio sedang disiapkan. Ketuk Mulai dengar lagi saat status siap.')
       return
     }
 
