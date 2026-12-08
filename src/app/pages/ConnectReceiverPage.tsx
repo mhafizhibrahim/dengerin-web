@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import type {
   ApiTrack,
@@ -168,6 +168,7 @@ export default function ConnectReceiverPage() {
   const volumeTimerRef = useRef(0)
   const hostVolumeTouchedAt = useRef(0)
   const localSeekAt = useRef(0)
+  const pendingGesturePlayRef = useRef(false)
 
   const cloudEnabled = CONNECT_TRANSPORT === 'cloud'
   const cloud = useConnectReceiverCloud({
@@ -324,8 +325,9 @@ export default function ConnectReceiverPage() {
     audio.volume = phoneVolume
     if (shouldPlay) {
       void audio.play().catch(() => {
-        setUnlocked(false)
-        setError('Tekan Mulai dengar agar browser mengizinkan audio di ponsel.')
+        // Jangan reset unlocked: kegagalan sering karena bukan user-gesture.
+        // Pengguna bisa menekan "Mulai dengar" lagi untuk memberi gesture.
+        setError('Ketuk Mulai dengar sekali lagi agar browser mengizinkan audio di ponsel.')
       })
     } else {
       audio.pause()
@@ -383,8 +385,8 @@ export default function ConnectReceiverPage() {
     audio.volume = phoneVolume
     if (shouldPlay) {
       void audio.play().catch(() => {
-        setUnlocked(false)
-        setError('Tekan Mulai dengar agar browser mengizinkan audio di ponsel.')
+        // Jangan reset unlocked: kegagalan sering karena bukan user-gesture.
+        setError('Ketuk Mulai dengar sekali lagi agar browser mengizinkan audio di ponsel.')
       })
     } else {
       audio.pause()
@@ -625,13 +627,47 @@ export default function ConnectReceiverPage() {
     })
   }
 
+  const primePhoneAudio = () => {
+    const audio = audioRef.current
+    if (!audio) return
+    audio.muted = false
+    audio.volume = phoneVolume
+    pendingGesturePlayRef.current = true
+    // Panggil play() langsung dari gesture klik agar browser mobile mengizinkan audio.
+    if (cloudEnabled && cloudTransport === 'webrtc' && cloud.remoteStream) {
+      if (audio.srcObject !== cloud.remoteStream) {
+        audio.srcObject = cloud.remoteStream
+        audio.load()
+      }
+      delete audio.dataset.src
+    } else if (!cloudEnabled || cloudTransport !== 'webrtc') {
+      if (track?.videoId && !localTrackBlocked) {
+        const src = apiUrl(`/api/stream?id=${encodeURIComponent(track.videoId)}`)
+        if (audio.dataset.src !== src) {
+          audio.dataset.src = src
+          audio.src = src
+          audio.load()
+        }
+      }
+    }
+    void audio.play().then(() => {
+      pendingGesturePlayRef.current = false
+      setError('')
+    }).catch(() => {
+      // Stream WebRTC bisa belum siap saat gesture pertama; effect akan coba lagi
+      // setelah remoteStream/isPlaying siap, dan tombol tetap bisa ditekan ulang.
+      setError('Audio belum siap. Coba ketuk Mulai dengar sekali lagi.')
+    })
+  }
   const chooseOutput = (target: ConnectOutputTarget) => {
     if (!/^\d{6}$/.test(code)) return
     // Posisi saat ini ikut dikirim supaya sumber suara baru lanjut di detik yang sama.
     // Bila output ponsel belum pernah berbunyi, pakai posisi terakhir dari komputer.
     const resumeAt = phoneOutput && unlocked && !usesRemoteClock ? localTime : session?.positionSec ?? 0
     if (target === 'phone') {
+      setUnlocked(true)
       setPendingOutput('phone')
+      primePhoneAudio()
       command('output', resumeAt, { output: 'phone' })
       return
     }
@@ -644,6 +680,7 @@ export default function ConnectReceiverPage() {
   const togglePlayback = () => {
     if (!unlocked && phoneOutput) {
       setUnlocked(true)
+      primePhoneAudio()
       command('play')
       return
     }
@@ -653,17 +690,15 @@ export default function ConnectReceiverPage() {
     } else {
       command('play')
       if (phoneOutput) {
-        const audio = audioRef.current
-        if (audio) {
-          audio.muted = false
-          void audio.play().catch(() => {})
-        }
+        primePhoneAudio()
       }
     }
   }
 
   const startListening = () => {
+    setError('')
     setUnlocked(true)
+    primePhoneAudio()
     command('play')
   }
 
@@ -1088,13 +1123,24 @@ export default function ConnectReceiverPage() {
                         onClick={startListening}
                         className="mt-5 w-full rounded-full bg-white px-5 py-3.5 text-sm font-bold text-black transition-transform hover:scale-[1.01]"
                       >
-                        Mulai dengar
+                        {cloudEnabled && cloudTransport === 'webrtc' && !cloud.remoteStream
+                          ? 'Mulai dengar (menyiapkan audio...)'
+                          : 'Mulai dengar'}
                       </button>
                     )}
                     {phoneOutput && unlocked && (
-                      <p className="mt-4 flex items-center justify-center gap-2 text-[11px] font-semibold text-accent">
-                        <CheckIcon className="h-3.5 w-3.5" /> Speaker ponsel aktif · komputer dibisukan
-                      </p>
+                      <div className="mt-4 space-y-2">
+                        <p className="flex items-center justify-center gap-2 text-[11px] font-semibold text-accent">
+                          <CheckIcon className="h-3.5 w-3.5" /> {session?.isPlaying ? 'Speaker ponsel aktif — komputer dibisukan' : 'Siap diputar — tekan Play jika belum mulai'}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={startListening}
+                          className="w-full rounded-full bg-[#222222] px-4 py-2.5 text-xs font-bold text-secondary transition-colors hover:bg-[#2A2A2A] hover:text-ink"
+                        >
+                          Bunyi tidak keluar? Ketuk lagi
+                        </button>
+                      </div>
                     )}
                   </>
                 ) : (
