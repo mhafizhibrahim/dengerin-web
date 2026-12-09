@@ -269,6 +269,18 @@ export interface ConnectSessionPlaylist {
   trackCount: number
 }
 
+/** Ponsel yang meminta atau sudah mendapat izin dari desktop. */
+export interface ConnectDevice {
+  id: string
+  name: string
+  ip: string
+  requestedAt?: number
+  approvedAt?: number
+  lastSeenAt?: number
+}
+
+export type ConnectPairStatus = 'pending' | 'approved' | 'denied'
+
 /** State sinkronisasi ringan untuk satu ruang sambung perangkat. */
 export interface ConnectSession {
   code: string
@@ -289,11 +301,20 @@ export interface ConnectSession {
   repeat?: ConnectRepeatMode
   volume?: number
   command?: ConnectSessionCommand | null
+  pendingReceivers?: ConnectDevice[]
+  approvedReceivers?: ConnectDevice[]
 }
 
 export interface ConnectSessionResponse {
   session: ConnectSession | null
   url?: string
-  /** Token LAN untuk ponsel yang pairing lewat kode manual (bukan loopback). */
+  /** Token perangkat ponsel yang sudah diizinkan desktop. */
   token?: string
+}
+
+/** Respons endpoint pairing QR-only. */
+export interface ConnectPairResponse {
+  status: ConnectPairStatus
+  token?: string
+  session?: ConnectSession | null
 }

@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { Readable } from 'node:stream'
 import type { ReadableStream as WebReadableStream } from 'node:stream/web'
@@ -10,7 +11,9 @@ import type {
   AudioQuality,
   BrowseCategoriesResponse,
   ConnectCommandType,
+  ConnectDevice,
   ConnectOutputTarget,
+  ConnectPairResponse,
   ConnectRepeatMode,
   ConnectSession,
   ConnectSessionPlaylist,
@@ -2553,6 +2556,20 @@ function sendApiError(
 const connectSessions = new Map<string, ConnectSession>()
 
 /**
+ * Registry perangkat QR-only. Ponsel yang memindai QR hanya memegang token
+ * pairing; token perangkat baru diterbitkan setelah desktop menekan Izinkan.
+ */
+type PendingConnectDevice = ConnectDevice & { code: string; status: 'pending' | 'denied' }
+type ApprovedConnectDevice = ConnectDevice & { code: string; token: string }
+
+const connectPendingDevices = new Map<string, PendingConnectDevice>()
+const connectApprovedDevices = new Map<string, ApprovedConnectDevice>()
+/** Token perangkat -> id perangkat, agar pencabutan tidak perlu memindai semua entri. */
+const connectDeviceTokens = new Map<string, string>()
+/** Permintaan izin yang tidak dijawab desktop tidak boleh menumpuk selamanya. */
+const CONNECT_PENDING_TTL = 15 * 60 * 1000
+
+/**
  * Batas percobaan kode sambung per IP: sepuluh kegagalan per menit.
  * Penghitung hanya di memori dan tidak menyimpan identitas pengguna.
  */
@@ -2609,22 +2626,6 @@ function isLoopbackClient(req: IncomingMessage): boolean {
     && loopbackHost
 }
 
-let lanAccessToken = ''
-
-/**
- * Token LAN proses backend standalone. Ponsel yang masuk lewat kode manual
- * belum punya token, jadi respons pairing memberikannya setelah kode cocok.
- */
-export function setLanAccessToken(token: string): void {
-  const next = token.trim()
-  lanAccessToken = /^[a-f0-9]{32,128}$/i.test(next) ? next : ''
-}
-
-function pairingToken(req: IncomingMessage): string | undefined {
-  if (!lanAccessToken || isLoopbackClient(req)) return undefined
-  return lanAccessToken
-}
-
 function connectRateStatus(req: IncomingMessage): { limited: boolean; retryAfter: number } {
   const key = connectClientKey(req)
   const now = Date.now()
@@ -2638,6 +2639,9 @@ function connectRateStatus(req: IncomingMessage): { limited: boolean; retryAfter
 }
 
 function recordConnectFailure(req: IncomingMessage): void {
+  // Desktop loopback sudah tepercaya; jangan sampai polling panel menghabiskan
+  // kuota percobaan yang ditujukan untuk ponsel di LAN.
+  if (isLoopbackClient(req)) return
   const key = connectClientKey(req)
   const now = Date.now()
   if (connectFailures.size > 500) {
@@ -2658,6 +2662,54 @@ function cleanConnectSessions(): void {
   for (const [code, session] of connectSessions) {
     if (session.updatedAt + CONNECT_TTL <= now) connectSessions.delete(code)
   }
+}
+
+function cleanConnectDevices(): void {
+  const now = Date.now()
+  for (const [deviceId, entry] of connectPendingDevices) {
+    if (now - (entry.requestedAt ?? now) > CONNECT_PENDING_TTL) connectPendingDevices.delete(deviceId)
+  }
+  for (const [token, deviceId] of connectDeviceTokens) {
+    if (!connectApprovedDevices.has(deviceId)) connectDeviceTokens.delete(token)
+  }
+}
+
+/** Token perangkat hanya sah bila desktop sudah menyetujui perangkat tersebut. */
+export function isValidDeviceAccessToken(token: string): boolean {
+  const clean = token.trim()
+  if (!clean) return false
+  const deviceId = connectDeviceTokens.get(clean)
+  if (!deviceId) return false
+  const device = connectApprovedDevices.get(deviceId)
+  if (!device) {
+    connectDeviceTokens.delete(clean)
+    return false
+  }
+  device.lastSeenAt = Date.now()
+  return true
+}
+
+function publicConnectDevice(device: ConnectDevice): ConnectDevice {
+  return {
+    id: device.id,
+    name: device.name,
+    ip: device.ip,
+    requestedAt: device.requestedAt,
+    approvedAt: device.approvedAt,
+    lastSeenAt: device.lastSeenAt,
+  }
+}
+
+function pendingReceiversFor(code: string): ConnectDevice[] {
+  return [...connectPendingDevices.values()]
+    .filter((device) => device.code === code && device.status === 'pending')
+    .map(publicConnectDevice)
+}
+
+function approvedReceiversFor(code: string): ConnectDevice[] {
+  return [...connectApprovedDevices.values()]
+    .filter((device) => device.code === code)
+    .map(publicConnectDevice)
 }
 
 function allocateConnectCode(): string {
@@ -2797,6 +2849,8 @@ function publicConnectSession(session: ConnectSession): ConnectSession {
     ...session,
     code: session.code,
     updatedAt: session.updatedAt,
+    pendingReceivers: pendingReceiversFor(session.code),
+    approvedReceivers: approvedReceiversFor(session.code),
   }
 }
 
@@ -3633,7 +3687,7 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
           sendJson(res, 404, { session: null, url: connectUrl(code), error: 'Ruang sambung tidak ditemukan', code: 'CONNECT_SESSION_NOT_FOUND' })
           return
         }
-        sendJson(res, 200, { session: publicConnectSession(session), url: connectUrl(code), token: pairingToken(req) })
+        sendJson(res, 200, { session: publicConnectSession(session), url: connectUrl(code) })
         return
       }
 
@@ -3722,12 +3776,172 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
 
         session.updatedAt = now
         connectSessions.set(code, session)
-        sendJson(res, 200, { session: publicConnectSession(session), url: connectUrl(code), token: pairingToken(req) })
+        sendJson(res, 200, { session: publicConnectSession(session), url: connectUrl(code) })
         return
       }
 
       res.setHeader('Allow', 'GET, POST')
       sendJson(res, 405, { error: 'Metode tidak didukung', code: 'METHOD_NOT_ALLOWED' })
+      return
+    }
+
+    if (pathname === '/api/connect-pair') {
+      cleanConnectSessions()
+      cleanConnectDevices()
+
+      if (req.method === 'GET' || req.method === 'POST') {
+        let body: LooseItem = {}
+        if (req.method === 'POST') {
+          try {
+            body = await readConnectBody(req)
+          } catch (error) {
+            sendJson(res, 400, {
+              error: error instanceof Error ? error.message : 'Body pairing tidak sah',
+              code: 'BAD_CONNECT_BODY',
+            })
+            return
+          }
+        }
+        const deviceId = textField(body.deviceId, url.searchParams.get('deviceId') ?? '').trim()
+        const deviceName = (textField(body.deviceName, 'Ponsel').trim() || 'Ponsel').slice(0, 60)
+        const code = textField(body.code, url.searchParams.get('code') ?? '').trim()
+        if (!/^[a-zA-Z0-9_-]{8,80}$/.test(deviceId)) {
+          sendJson(res, 400, { error: 'ID perangkat tidak sah', code: 'INVALID_DEVICE_ID' })
+          return
+        }
+        if (!CONNECT_CODE.test(code)) {
+          sendJson(res, 400, { error: 'Kode sambung harus enam angka', code: 'INVALID_CONNECT_CODE' })
+          return
+        }
+        const session = connectSessions.get(code)
+        if (!session) {
+          sendJson(res, 404, {
+            status: 'pending',
+            session: null,
+            error: 'Ruang sambung tidak ditemukan. Pastikan panel Sambung Perangkat terbuka di komputer.',
+            code: 'CONNECT_SESSION_NOT_FOUND',
+          })
+          return
+        }
+
+        const approved = connectApprovedDevices.get(deviceId)
+        if (approved && approved.code === code) {
+          approved.lastSeenAt = Date.now()
+          const response: ConnectPairResponse = {
+            status: 'approved',
+            token: approved.token,
+            session: publicConnectSession(session),
+          }
+          sendJson(res, 200, response)
+          return
+        }
+
+        // "Coba lagi" setelah ditolak harus bisa membuat permintaan baru.
+        if (body.retry === true) connectPendingDevices.delete(deviceId)
+        const existing = connectPendingDevices.get(deviceId)
+        if (existing?.status === 'denied' && existing.code === code) {
+          const response: ConnectPairResponse = { status: 'denied' }
+          sendJson(res, 200, response)
+          return
+        }
+
+        const now = Date.now()
+        connectPendingDevices.set(deviceId, {
+          id: deviceId,
+          name: deviceName,
+          ip: connectClientKey(req),
+          code,
+          status: 'pending',
+          requestedAt: existing?.code === code ? existing.requestedAt ?? now : now,
+          lastSeenAt: now,
+        })
+        const response: ConnectPairResponse = { status: 'pending' }
+        sendJson(res, 200, response)
+        return
+      }
+
+      res.setHeader('Allow', 'GET, POST')
+      sendJson(res, 405, { error: 'Metode tidak didukung', code: 'METHOD_NOT_ALLOWED' })
+      return
+    }
+
+    if (pathname === '/api/connect-approve') {
+      if (req.method !== 'POST') {
+        res.setHeader('Allow', 'POST')
+        sendJson(res, 405, { error: 'Metode tidak didukung', code: 'METHOD_NOT_ALLOWED' })
+        return
+      }
+      const body = await readConnectBody(req).catch(() => null)
+      const deviceId = body ? textField(body.deviceId).trim() : ''
+      const pending = connectPendingDevices.get(deviceId)
+      if (!pending) {
+        sendJson(res, 404, { error: 'Permintaan perangkat tidak ditemukan', code: 'CONNECT_DEVICE_NOT_FOUND' })
+        return
+      }
+      const now = Date.now()
+      if (body?.approve === false) {
+        pending.status = 'denied'
+        pending.lastSeenAt = now
+        sendJson(res, 200, { ok: true, approved: false })
+        return
+      }
+      const token = randomBytes(24).toString('hex')
+      connectApprovedDevices.set(deviceId, {
+        id: pending.id,
+        name: pending.name,
+        ip: pending.ip,
+        code: pending.code,
+        token,
+        requestedAt: pending.requestedAt,
+        approvedAt: now,
+        lastSeenAt: now,
+      })
+      connectDeviceTokens.set(token, deviceId)
+      connectPendingDevices.delete(deviceId)
+      const session = connectSessions.get(pending.code)
+      if (session) {
+        session.receiverName = pending.name
+        session.updatedAt = now
+      }
+      sendJson(res, 200, { ok: true, approved: true })
+      return
+    }
+
+    if (pathname === '/api/connect-revoke') {
+      if (req.method !== 'POST') {
+        res.setHeader('Allow', 'POST')
+        sendJson(res, 405, { error: 'Metode tidak didukung', code: 'METHOD_NOT_ALLOWED' })
+        return
+      }
+      const body = await readConnectBody(req).catch(() => null)
+      const removeDevice = (deviceId: string): boolean => {
+        const device = connectApprovedDevices.get(deviceId)
+        if (!device) return false
+        connectDeviceTokens.delete(device.token)
+        connectApprovedDevices.delete(deviceId)
+        const session = connectSessions.get(device.code)
+        if (session && session.receiverName === device.name) {
+          session.receiverName = null
+          session.updatedAt = Date.now()
+        }
+        return true
+      }
+      let revoked = 0
+      if (body?.all === true) {
+        const code = typeof body.code === 'string' ? body.code.trim() : ''
+        for (const [deviceId, device] of [...connectApprovedDevices]) {
+          if (!code || device.code === code) {
+            if (removeDevice(deviceId)) revoked += 1
+          }
+        }
+        for (const [deviceId, device] of [...connectPendingDevices]) {
+          if (!code || device.code === code) connectPendingDevices.delete(deviceId)
+        }
+      } else {
+        const deviceId = body ? textField(body.deviceId).trim() : ''
+        if (deviceId && removeDevice(deviceId)) revoked += 1
+      }
+      sendJson(res, 200, { ok: true, revoked })
       return
     }
 
@@ -4045,6 +4259,7 @@ export function sweepApiCaches(): void {
   for (const [key, entry] of upstreamChunkHints) if (entry.expiresAt <= now) upstreamChunkHints.delete(key)
   if (homeCacheEntry && homeCacheEntry.expiresAt <= now) homeCacheEntry = null
   cleanConnectSessions()
+  cleanConnectDevices()
   for (const [key, entry] of connectFailures) {
     if (entry.resetAt <= now) connectFailures.delete(key)
   }

@@ -78,12 +78,16 @@ export function isDesktopAuthPath(pathname: string): boolean {
 }
 
 /**
- * Ruang sambung boleh dibuka dari LAN tanpa token: kode enam angka adalah
- * kunci pairing, dan responsnya memberikan token LAN untuk rute lain.
- * Ini yang membuat input kode manual di ponsel tetap bisa dipakai.
+ * Hanya endpoint pairing QR-only yang menerima token QR. Token itu tidak
+ * memberi akses kontrol; desktop tetap harus menyetujui perangkat.
  */
 export function isPairingPath(pathname: string): boolean {
-  return pathname === '/api/connect-session'
+  return pathname === '/api/connect-pair'
+}
+
+/** Rute persetujuan perangkat wajib loopback (hanya desktop). */
+export function isConnectAdminPath(pathname: string): boolean {
+  return pathname === '/api/connect-approve' || pathname === '/api/connect-revoke'
 }
 
 export function isHealthPath(pathname: string, method: string): boolean {
@@ -101,6 +105,7 @@ export function isNetworkInfoPath(pathname: string, method: string): boolean {
  */
 export function isLoopbackOnlyRequest(pathname: string, method = 'GET'): boolean {
   return isDesktopAuthPath(pathname)
+    || isConnectAdminPath(pathname)
     || isHealthPath(pathname, method)
     || isNetworkInfoPath(pathname, method)
     || isLocalOnlyPath(pathname)

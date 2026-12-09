@@ -6,6 +6,7 @@ import type {
   CategoryTracksResponse,
   ConnectCommandType,
   ConnectOutputTarget,
+  ConnectPairResponse,
   ConnectRepeatMode,
   ConnectSessionCommand,
   ConnectSessionPlaylist,
@@ -478,6 +479,44 @@ export function sendConnectCommand(
 
 export function clearConnectCommand(code: string) {
   return postJson<ConnectSessionResponse>('/api/connect-session', { code, clearCommand: true }, undefined, CONNECT_REQUEST_TIMEOUT_MS)
+}
+
+/* ------------------------------------------------------------------ *
+ * Pairing QR-only: ponsel meminta izin, desktop menyetujui.
+ * ------------------------------------------------------------------ */
+
+/** Ponsel meminta izin; status `pending` berarti menunggu desktop. */
+export function pairConnectDevice(input: {
+  code: string
+  deviceId: string
+  deviceName: string
+  retry?: boolean
+}, signal?: AbortSignal) {
+  return postJson<ConnectPairResponse>('/api/connect-pair', input, signal, CONNECT_REQUEST_TIMEOUT_MS)
+}
+
+/** Desktop (loopback) menyetujui atau menolak permintaan perangkat. */
+export function approveConnectDevice(deviceId: string, approve = true, signal?: AbortSignal) {
+  return postJson<{ ok: boolean; approved: boolean }>(
+    '/api/connect-approve',
+    { deviceId, approve },
+    signal,
+    CONNECT_REQUEST_TIMEOUT_MS,
+  )
+}
+
+/** Desktop (loopback) memutus satu perangkat atau semua perangkat pada kode ini. */
+export function revokeConnectDevice(input: {
+  deviceId?: string
+  code?: string
+  all?: boolean
+}, signal?: AbortSignal) {
+  return postJson<{ ok: boolean; revoked: number }>(
+    '/api/connect-revoke',
+    input,
+    signal,
+    CONNECT_REQUEST_TIMEOUT_MS,
+  )
 }
 
 /* ------------------------------------------------------------------ *

@@ -2,9 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { QRCodeSVG } from 'qrcode.react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
-import type { ApiArtistDetail, ApiTrack as Track, ConnectOutputTarget } from '../../../shared/types'
-import { fetchNetworkInfo, fetchArtist, isDesktopApp, updateConnectSession } from '../lib/api'
-import { DEFAULT_PUBLIC_CONNECT_URL, buildConnectUrl, canonicalConnectUrl } from '../lib/connectAddress'
+import type { ApiArtistDetail, ApiTrack as Track, ConnectDevice, ConnectOutputTarget } from '../../../shared/types'
+import { approveConnectDevice, fetchConnectSession, fetchNetworkInfo, fetchArtist, isDesktopApp, revokeConnectDevice, updateConnectSession } from '../lib/api'
+import { buildConnectUrl, canonicalConnectUrl } from '../lib/connectAddress'
 import { resolveConnectTransport } from '../lib/connectTransport'
 import { lookupItunesArtwork, safeArtworkUrl, squareCropClass } from '../lib/artwork'
 import { openExternalUrl } from '../lib/external'
@@ -78,12 +78,11 @@ function ConnectView() {
   const [connectLinkError, setConnectLinkError] = useState('')
   const [copied, setCopied] = useState(false)
   const [modal, setModal] = useState<'about' | 'help' | null>(null)
-  const [publicConnectBase, setPublicConnectBase] = useState(() => DEFAULT_PUBLIC_CONNECT_URL || 'https://connect.soniv.my.id')
   const [lanConnectBase, setLanConnectBase] = useState(() => (isDesktopApp ? 'http://127.0.0.1:3001' : window.location.origin))
   const [lanToken, setLanTokenValue] = useState('')
-  const [connectMode, setConnectMode] = useState<'lan' | 'tunnel'>(() => {
-    try { return window.localStorage.getItem('soniv-connect-mode') === 'tunnel' ? 'tunnel' : 'lan' } catch { return 'lan' }
-  })
+  const [pendingDevices, setPendingDevices] = useState<ConnectDevice[]>([])
+  const [approvedDevices, setApprovedDevices] = useState<ConnectDevice[]>([])
+  const [approvalBusy, setApprovalBusy] = useState('')
 
   useEffect(() => {
     if (!isDesktopApp) return
@@ -92,20 +91,65 @@ function ConnectView() {
       .then((info) => {
         if (cancelled) return
         if (info.baseUrl) setLanConnectBase(info.baseUrl)
-        if (info.publicConnectUrl) setPublicConnectBase(info.publicConnectUrl)
         if (info.lanToken) setLanTokenValue(info.lanToken)
       })
       .catch(() => {})
     return () => { cancelled = true }
   }, [])
 
+  /* Desktop memantau permintaan perangkat dari ponsel yang memindai QR. */
+  useEffect(() => {
+    if (!isDesktopApp || isCloud) return
+    if (!/^\d{6}$/.test(code)) return
+    let cancelled = false
+    let timer = 0
+
+    const poll = async () => {
+      try {
+        const response = await fetchConnectSession(code)
+        if (cancelled) return
+        setPendingDevices(response.session?.pendingReceivers ?? [])
+        setApprovedDevices(response.session?.approvedReceivers ?? [])
+      } catch {
+        // Panel tetap tenang saat backend sesaat tidak tersedia.
+      } finally {
+        if (!cancelled) timer = window.setTimeout(() => { void poll() }, 2200)
+      }
+    }
+
+    void poll()
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [code, isCloud])
+
   const lanUrl = buildConnectUrl(lanConnectBase, code, lanToken)
-  const tunnelUrl = buildConnectUrl(publicConnectBase, code, lanToken)
   const cloudUrl = canonicalConnectUrl(code)
-  const shownConnectUrl = isCloud ? cloudUrl : connectMode === 'tunnel' ? tunnelUrl : lanUrl
-  const selectConnectMode = (mode: 'lan' | 'tunnel') => {
-    setConnectMode(mode)
-    try { window.localStorage.setItem('soniv-connect-mode', mode) } catch { /* noop */ }
+  const shownConnectUrl = isCloud ? cloudUrl : lanUrl
+  const resolveDevice = async (deviceId: string, approve: boolean) => {
+    if (approvalBusy) return
+    setApprovalBusy(deviceId)
+    try {
+      await approveConnectDevice(deviceId, approve)
+      setPendingDevices((current) => current.filter((device) => device.id !== deviceId))
+    } catch {
+      setError('Permintaan perangkat tidak dapat diproses. Coba lagi.')
+    } finally {
+      setApprovalBusy('')
+    }
+  }
+  const revokeDevice = async (deviceId: string) => {
+    if (approvalBusy) return
+    setApprovalBusy(deviceId)
+    try {
+      await revokeConnectDevice({ deviceId })
+      setApprovedDevices((current) => current.filter((device) => device.id !== deviceId))
+    } catch {
+      setError('Perangkat tidak dapat diputuskan. Coba lagi.')
+    } finally {
+      setApprovalBusy('')
+    }
   }
   const refreshDevices = useCallback(async () => {
     if (!navigator.mediaDevices?.enumerateDevices) return
@@ -310,26 +354,24 @@ function ConnectView() {
             <QRCodeSVG value={shownConnectUrl} className="block h-auto w-full max-w-full" level="M" bgColor="#FFFFFF" fgColor="#000000" />
           </div>
           <div className="min-w-0 flex-1">
-            <p className="text-[11px] leading-relaxed text-secondary">Pindai QR dengan kamera ponsel, atau buka tautan ini lalu masukkan kode.</p>
+            <p className="text-[11px] leading-relaxed text-secondary">Pindai QR dengan kamera ponsel. Ponsel akan meminta izin; tekan Izinkan di bawah.</p>
             <div className="mt-2 flex flex-wrap gap-1.5">
               {isCloud ? (
                 <span className="rounded-full bg-accent/15 px-2.5 py-1 text-[10px] font-semibold text-accent">
                   soniv.my.id · lintas jaringan
                 </span>
               ) : (
-                <>
-                  <button type="button" onClick={() => selectConnectMode('lan')} className={`rounded-full px-2.5 py-1 text-[10px] font-semibold transition-colors ${connectMode === 'lan' ? 'bg-accent text-[#0B1D12]' : 'bg-[#2A2A2A] text-secondary hover:bg-[#333333]'}`}>
-                    Jaringan Lokal (LAN)
-                  </button>
-                  <button type="button" onClick={() => selectConnectMode('tunnel')} className={`rounded-full px-2.5 py-1 text-[10px] font-semibold transition-colors ${connectMode === 'tunnel' ? 'bg-accent text-[#0B1D12]' : 'bg-[#2A2A2A] text-secondary hover:bg-[#333333]'}`}>
-                    Domain Tunnel
-                  </button>
-                </>
+                <span className="rounded-full bg-accent/15 px-2.5 py-1 text-[10px] font-semibold text-accent">
+                  Jaringan Lokal (LAN)
+                </span>
               )}
             </div>
             <p className="mt-2 truncate text-[10px] text-muted">{shownConnectUrl}</p>
-            {!isCloud && connectMode === 'tunnel' && lanUrl && <p className="mt-1 truncate text-[10px] text-muted">LAN: {lanUrl}</p>}
-            {!isCloud && connectMode === 'tunnel' && <p className="mt-1 text-[10px] leading-relaxed text-muted">Mode tunnel memakai HTTPS. Pastikan cloudflared dan aplikasi soniv sedang berjalan di komputer ini.</p>}
+            {!isCloud && (
+              <p className="mt-1 text-[10px] leading-relaxed text-muted">
+                HP dan PC harus di Wi-Fi yang sama. Token pada QR hanya untuk meminta izin, bukan kunci kontrol.
+              </p>
+            )}
             {isCloud && (
               <p className="mt-1 text-[10px] leading-relaxed text-muted">
                 Ponsel tidak perlu satu Wi-Fi. Lagu online tetap jalan lewat HTTP bila sambungan langsung gagal.
@@ -385,7 +427,7 @@ function ConnectView() {
             )}
           </div>
           <p className="mt-1 truncate text-xs font-bold text-ink">
-            {receiverName ? `${receiverName} tersambung` : 'Menunggu ponsel membuka kode'}
+            {receiverName ? `${receiverName} tersambung` : approvedDevices.length > 0 ? `${approvedDevices.length} perangkat diizinkan` : 'Menunggu ponsel memindai QR'}
           </p>
           {isCloud && (
             <p className="mt-1 text-[10px] leading-relaxed text-secondary">
@@ -404,6 +446,59 @@ function ConnectView() {
               Relay TURN belum aktif; jaringan seluler yang ketat bisa memakai fallback HTTP untuk lagu online.
             </p>
           )}
+
+          {pendingDevices.length > 0 && (
+            <div className="mt-3 space-y-2">
+              {pendingDevices.map((device) => (
+                <div key={device.id} className="rounded-lg bg-accent/10 p-2.5">
+                  <div className="flex items-center gap-2">
+                    <PhoneSpeakerIcon className="h-4 w-4 shrink-0 text-accent" />
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-[11px] font-bold text-ink">{device.name}</p>
+                      <p className="truncate text-[10px] text-secondary">{device.ip || 'Jaringan lokal'} ingin mengontrol</p>
+                    </div>
+                  </div>
+                  <div className="mt-2 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={() => { void resolveDevice(device.id, true) }}
+                      disabled={approvalBusy === device.id}
+                      className="flex-1 rounded-full bg-accent px-3 py-1.5 text-[10px] font-bold text-black disabled:opacity-50"
+                    >
+                      {approvalBusy === device.id ? 'Memproses...' : 'Izinkan'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => { void resolveDevice(device.id, false) }}
+                      disabled={approvalBusy === device.id}
+                      className="rounded-full bg-[#2A2A2A] px-3 py-1.5 text-[10px] font-bold text-secondary disabled:opacity-50"
+                    >
+                      Tolak
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {isDesktopApp && !isCloud && approvedDevices.length > 0 && (
+            <div className="mt-3 space-y-1.5">
+              {approvedDevices.map((device) => (
+                <div key={device.id} className="flex items-center gap-2 rounded-lg px-1">
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" />
+                  <span className="min-w-0 flex-1 truncate text-[10px] text-secondary">{device.name}</span>
+                  <button
+                    type="button"
+                    onClick={() => { void revokeDevice(device.id) }}
+                    disabled={approvalBusy === device.id}
+                    className="shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold text-secondary transition-colors hover:bg-ink/10 hover:text-ink disabled:opacity-50"
+                  >
+                    Putuskan
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       </section>
 
@@ -412,12 +507,12 @@ function ConnectView() {
         <ol className="mt-3 space-y-3">
           {(isCloud ? [
             'Pindai QR atau buka soniv.my.id/connect di ponsel.',
-            'Masukkan kode enam angka bila halaman memintanya.',
+            'Tekan Izinkan di kartu permintaan perangkat pada panel ini.',
             'Tekan Mulai dengar sekali agar audio ponsel siap diputar.',
             'Pilih Suara di ponsel, lalu kontrol putar dari mana saja.',
           ] : [
-            'Pindai QR atau buka alamat LAN di atas dari ponsel.',
-            'Masukkan kode enam angka bila halaman memintanya.',
+            'Pindai QR di atas dengan kamera ponsel (Wi-Fi sama).',
+            'Tekan Izinkan di kartu permintaan perangkat pada panel ini.',
             'Tekan Mulai dengar sekali agar audio ponsel siap diputar.',
             'Pilih Suara di ponsel, lalu kontrol putar dari mana saja.',
           ]).map((step, index) => (

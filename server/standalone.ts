@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { networkInterfaces } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { apiRuntimeStats, createApiMiddleware, createLocalApiMiddleware, setLanAccessToken, sweepApiCaches } from '../api/_lib/musicApi.js'
+import { apiRuntimeStats, createApiMiddleware, createLocalApiMiddleware, isValidDeviceAccessToken, sweepApiCaches } from '../api/_lib/musicApi.js'
 import {
   hasForwardedClientHeaders,
   isConnectTunnelHost,
@@ -47,10 +47,6 @@ function publicConnectUrl(): string {
     return DEFAULT_PUBLIC_CONNECT_URL
   }
 }
-// Ponsel yang pairing lewat kode manual menerima token ini sekali dari endpoint
-// connect-session, lalu memakainya untuk stream, lirik, pencarian, dan impor.
-setLanAccessToken(LAN_TOKEN)
-
 const localApi = createLocalApiMiddleware()
 const desktopRoutes = createDesktopLocalRoutes()
 const api = createApiMiddleware()
@@ -611,6 +607,12 @@ const server = createServer((req, res) => {
     return
   }
 
+  // Persetujuan/penolakan/pencabutan perangkat hanya boleh dari desktop.
+  if (!loopback && (pathname === '/api/connect-approve' || pathname === '/api/connect-revoke')) {
+    sendJson(res, 403, { error: 'Hanya tersedia dari perangkat ini', code: 'LOOPBACK_ONLY' })
+    return
+  }
+
   // Request tunnel publik harus memakai host yang eksplisit dan origin yang sah
   // untuk mencegah DNS rebinding / pemakaian tunnel sebagai proxy terbuka.
   if (publicTunnel) {
@@ -632,11 +634,19 @@ const server = createServer((req, res) => {
         sendJson(res, 200, { ok: true, service: 'soniv-connect' })
         return
       }
-      // Trafik tunnel publik wajib token untuk seluruh /api/* (termasuk connect-session/stream/img).
-      // LAN lokal tetap boleh pairing lewat kode tanpa token agar alur manual lama tidak rusak.
-      const needsLanToken = publicTunnel || !isPairingPath(pathname)
-      if (needsLanToken && !isValidLanToken(readLanToken(req, url))) {
-        sendJson(res, 401, { error: 'Akses LAN tidak diizinkan', code: 'LAN_TOKEN_REQUIRED' })
+      const token = readLanToken(req, url)
+      if (isPairingPath(pathname)) {
+        // Token QR hanya boleh dipakai untuk meminta izin. Token perangkat yang
+        // sudah disetujui desktop tetap diterima agar polling tetap mulus.
+        if (!isValidLanToken(token) && !isValidDeviceAccessToken(token)) {
+          sendJson(res, 401, { error: 'Akses LAN tidak diizinkan', code: 'LAN_TOKEN_REQUIRED' })
+          return
+        }
+      } else if (!isValidDeviceAccessToken(token)) {
+        sendJson(res, 401, {
+          error: 'Ponsel belum diizinkan di komputer. Pindai QR lagi, lalu tekan Izinkan di desktop.',
+          code: 'DEVICE_TOKEN_REQUIRED',
+        })
         return
       }
     } else if (!isPublicStaticPath(pathname)) {

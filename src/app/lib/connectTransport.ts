@@ -1,17 +1,15 @@
-import { firebaseConfigured } from './firebaseConfig'
-
 export type ConnectTransportMode = 'cloud' | 'lan'
 
 /**
- * `VITE_CONNECT_TRANSPORT` menang bila diisi valid. Tanpa flag, build dengan
- * Firebase memakai cloud dan build tanpa Firebase tetap memakai jalur LAN lama.
+ * Connect sekarang memakai LAN/IP secara bawaan. Cloud hanya bisa dipilih
+ * eksplisit lewat `VITE_CONNECT_TRANSPORT=cloud`; nilai lain selalu LAN.
+ * Parameter kedua tidak dipakai lagi, tetapi dipertahankan agar pemanggil
+ * dan test lama tetap kompatibel.
  */
 export function resolveConnectTransport(
   env?: string,
-  firebaseReady: boolean = firebaseConfigured,
+  _firebaseReady?: boolean,
 ): ConnectTransportMode {
   const value = (env ?? import.meta.env.VITE_CONNECT_TRANSPORT ?? '').trim().toLowerCase()
-  if (value === 'lan') return 'lan'
-  if (value === 'cloud') return 'cloud'
-  return firebaseReady ? 'cloud' : 'lan'
+  return value === 'cloud' ? 'cloud' : 'lan'
 }

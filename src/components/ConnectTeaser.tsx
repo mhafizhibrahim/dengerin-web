@@ -4,8 +4,8 @@ import { ArrowRightIcon, NoteIcon, PlayIcon, QrIcon } from './Icons'
 const points = [
   {
     icon: QrIcon,
-    title: 'Kode 6 angka atau QR',
-    description: 'Buka panel Connect di desktop, lalu pindai QR atau masukkan kodenya di ponsel.',
+    title: 'Pindai QR di Wi-Fi sama',
+    description: 'Buka panel Connect di desktop, lalu pindai QR. Ponsel masuk setelah kamu tekan Izinkan.',
   },
   {
     icon: PlayIcon,
@@ -37,8 +37,8 @@ export default function ConnectTeaser() {
               Ponsel jadi remote desktop.
             </h2>
             <p className="mt-4 max-w-xl text-sm leading-relaxed text-secondary sm:text-base">
-              Sambungkan ponsel ke aplikasi soniv di komputer. Tidak perlu akun, cukup kode dari
-              panel Connect di desktop atau pindai QR-nya.
+              Sambungkan ponsel ke aplikasi soniv di komputer lewat Wi-Fi yang sama. Tidak perlu
+              akun, cukup pindai QR dari panel Connect lalu setujui di desktop.
             </p>
 
             <div className="mt-8 flex flex-col gap-3 sm:flex-row sm:items-center">
@@ -58,7 +58,7 @@ export default function ConnectTeaser() {
             </div>
 
             <p className="mt-3 text-xs text-muted">
-              Aplikasi desktop soniv harus terbuka agar kode bisa dipakai.
+              Aplikasi desktop soniv harus terbuka dan HP berada di Wi-Fi yang sama.
             </p>
           </div>
 

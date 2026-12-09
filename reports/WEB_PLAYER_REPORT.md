@@ -5362,16 +5362,18 @@ Tidak ada tag Git maupun rilis publik yang dibuat pada revisi ini; pengujian man
 
 Revisi 57 membuka web player secara bawaan. Revisi ini mengembalikannya ke mode tertutup: `VITE_ENABLE_WEB_PLAYER` kini harus bernilai `true` agar `/app/*` tampil penuh di browser. Tanpa variabel tersebut, pengunjung web melihat halaman Coming Soon; aplikasi desktop (`__TAURI_INTERNALS__`) selalu mendapat pemutar penuh. `.env.example` diperbarui agar tidak lagi menyesatkan.
 
-Rute `/connect` tetap publik dan tidak memerlukan akun. Halaman ini menampilkan ajakan mengunduh aplikasi desktop lebih dulu, input kode enam angka, pemindai QR, dan panduan membuka alamat LAN komputer. Landing page kini punya pintu masuk Connect yang jelas: tautan **Connect** di navbar, tombol **Sambungkan Ponsel** di hero, bagian khusus **soniv Connect** di antara fitur dan unduhan, serta tautan di footer.
+Rute `/connect` tetap publik dan tidak memerlukan akun. Halaman ini menampilkan ajakan mengunduh aplikasi desktop lebih dulu, pemindai QR, dan panduan menyambung lewat Wi-Fi yang sama. Landing page kini punya pintu masuk Connect yang jelas: tautan **Connect** di navbar, tombol **Sambungkan Ponsel** di hero, bagian khusus **soniv Connect** di antara fitur dan unduhan, serta tautan di footer.
 
-### 55.2 Pairing kode dan QR
+### 55.2 Pairing QR dan izin desktop
 
-- `server/accessGuard.ts` menambah `isPairingPath('/api/connect-session')`; hanya endpoint ini yang boleh diakses dari LAN tanpa token.
-- Kode enam angka berlaku sebagai kunci pairing. Respons GET/POST yang kodenya sah mengirim token LAN proses backend (`pairingToken`) sehingga input kode manual di ponsel tetap berfungsi tanpa QR.
+- `resolveConnectTransport()` sekarang selalu memilih `lan`; jalur `cloud` hanya aktif bila `VITE_CONNECT_TRANSPORT=cloud` diminta eksplisit. UI cloud/Firestore dan mode tunnel lama disembunyikan.
+- `server/accessGuard.ts` menambah `isPairingPath('/api/connect-pair')`; hanya endpoint ini yang menerima token QR dari LAN. Token QR tidak memberi akses kontrol.
+- Ponsel yang memindai QR hanya membuat permintaan izin. `server/standalone.ts` menolak `/api/connect-approve` dan `/api/connect-revoke` dari non-loopback, sehingga persetujuan wajib dilakukan di desktop.
+- Setelah desktop menekan **Izinkan**, backend menerbitkan token perangkat 48 heksadesimal yang terikat ke ID perangkat. Token inilah yang dipakai untuk stream, pencarian, lirik, dan perintah kontrol.
 - Klien LAN tidak boleh membuat ruang sambung baru; POST tanpa kode sah atau dengan kode tak dikenal dibalas `404 CONNECT_SESSION_NOT_FOUND`.
 - Permintaan loopback tetap tidak menerima token. `/api/network-info` dan `/health` tetap loopback-only.
-- Batas 10 percobaan gagal per menit dan TTL sesi dua jam tidak berubah. Polling ponsel memakai jeda adaptif 900 ms, 7,2 detik saat kode belum ditemukan, 9 detik saat dibatasi, dan 2,7 detik untuk gangguan jaringan biasa.
-- QR di panel desktop memuat `http://<ip-lan>:3001/connect?code=...&token=...`. Ponsel menyimpan token di `sessionStorage` lalu menghapusnya dari address bar.
+- Batas 10 percobaan gagal per menit tetap berlaku untuk ponsel; kegagalan dari loopback desktop tidak dihitung. TTL sesi dua jam tidak berubah.
+- QR di panel desktop memuat `http://<ip-lan>:3001/connect?code=...&token=...`. Token QR hanya untuk pairing dan dihapus dari address bar setelah dipakai.
 
 ### 55.3 Remote ponsel
 
@@ -5631,3 +5633,49 @@ Perbaikan minimal:
 Yang tidak diubah: desain satu-output (PC mute saat output HP aktif), WebRTC/HTTP fallback, UI/layout, kontrak Firestore.
 
 Validasi: `npm run typecheck` lulus, `npm test` lulus (37 file, 217 test), `npm run build` lulus, `npm run backend:build` lulus. Pengujian audio fisik HP/Desktop nyata belum dilakukan di environment ini (perlu verifikasi manual).
+
+---
+
+## 59. Revisi 62 - Kembali ke LAN QR-only dengan izin desktop (9 Desember 2026)
+
+### 59.1 Keputusan
+
+Jalur cloud (Firestore + WebRTC) dimatikan sebagai default. `resolveConnectTransport()` kini selalu mengembalikan `lan`; nilai `cloud` hanya dipakai bila `VITE_CONNECT_TRANSPORT=cloud` diminta eksplisit. Semua UI cloud, tombol mode tunnel, dan input kode manual di ponsel dihapus dari alur utama. Audio tetap memakai HTTP `/api/stream` seperti jalur LAN lama.
+
+### 59.2 Alur pairing
+
+1. Desktop membuka panel **Sambung Perangkat**; QR memuat `http://<ip-lan>:3001/connect?code=...&token=<LAN_TOKEN>`.
+2. Ponsel memindai QR (kamera ponsel atau tombol pindai di `soniv.my.id/connect`).
+3. Ponsel membuat ID perangkat stabil di `localStorage` dan memanggil `POST /api/connect-pair`. Selama belum disetujui, desktop menampilkan kartu **Izinkan/Tolak**.
+4. Desktop (loopback) memanggil `POST /api/connect-approve`. Backend menerbitkan token perangkat 24 byte; hanya token ini yang boleh mengakses `/api/connect-session`, `/api/stream`, pencarian, lirik, dan perintah kontrol.
+5. Desktop dapat memutus satu perangkat atau semua perangkat lewat `POST /api/connect-revoke` (loopback saja).
+
+### 59.3 Perubahan teknis
+
+- `shared/types.ts` dan `api/_lib/types.ts`: tipe `ConnectDevice`, `ConnectPairStatus`, `ConnectPairResponse`, serta `pendingReceivers`/`approvedReceivers` pada `ConnectSession`.
+- `api/_lib/musicApi.ts`: registry perangkat di memori, state machine pending/approved/denied, TTL permintaan 15 menit, `isValidDeviceAccessToken()`, dan rute `connect-pair`, `connect-approve`, `connect-revoke`. `setLanAccessToken()`/`pairingToken()` dihapus; `/api/connect-session` tidak lagi mengirim token LAN.
+- `server/accessGuard.ts`: `isPairingPath('/api/connect-pair')` dan `isConnectAdminPath()`; rute admin dimasukkan ke `isLoopbackOnlyRequest()`.
+- `server/standalone.ts`: rute admin diblokir untuk non-loopback; endpoint pairing menerima `LAN_TOKEN` atau token perangkat; rute `/api/*` lain wajib token perangkat (`DEVICE_TOKEN_REQUIRED`).
+- `src/app/lib/api.ts`: helper `pairConnectDevice()`, `approveConnectDevice()`, `revokeConnectDevice()`.
+- `ConnectReceiverPage.tsx`: tanpa input kode/cloud; pairing otomatis, menunggu izin, polling sesi, playback HTTP, dan tautan fallback saat QR dipindai dari halaman jembatan publik agar WebView tidak memblokir navigasi.
+- `RightPanel.tsx`: hanya menampilkan mode LAN, kartu izin perangkat, dan daftar perangkat yang diizinkan; QR memakai alamat LAN + token.
+- `AudioBridge.tsx`: host cloud tidak dimulai pada transport LAN; polling/snapshot LAN tetap menjadi sumber sinkronisasi.
+- Landing (`Hero.tsx`, `ConnectTeaser.tsx`) dan `.env.example` diperbarui ke narasi QR + Wi-Fi sama + izin desktop.
+
+### 59.4 Catatan perilaku
+
+- Token QR hanya berlaku untuk meminta izin, bukan untuk kontrol. Setelah disetujui, token perangkat menggantikannya dan disimpan di `localStorage` ponsel.
+- Perangkat yang sudah disetujui otomatis tersambung lagi selama proses backend desktop masih hidup. Setelah aplikasi desktop di-restart, registry di memori kosong dan ponsel harus disetujui ulang sekali (kode sesi tetap tersimpan sehingga tidak perlu memindai ulang bila panel memakai kode yang sama).
+- Sesi tetap kedaluwarsa setelah dua jam tanpa pembaruan. Batas 10 kegagalan pairing per menit per IP tetap berlaku; kegagalan dari loopback desktop tidak dihitung.
+- Halaman `soniv.my.id/connect` hanya jembatan: tidak bisa menemukan IP LAN sendiri, sehingga QR tetap harus membawa alamat komputer.
+
+### 59.5 Verifikasi
+
+| Pemeriksaan | Hasil |
+| --- | --- |
+| `npm run typecheck` | 0 error |
+| `npm test` | 37 file, 219 test lulus |
+| `npm run build` | lulus |
+| `server/accessGuard.test.ts` | pairing hanya `/api/connect-pair`; rute approve/revoke loopback-only |
+
+Belum diuji di perangkat fisik: iOS Safari, Android Chrome, dan WebView WhatsApp/Instagram setelah perubahan ini.

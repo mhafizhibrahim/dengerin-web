@@ -358,6 +358,22 @@ export interface ConnectSessionPlaylist {
   trackCount: number
 }
 
+/** Ponsel yang meminta atau sudah mendapat izin dari desktop. */
+export interface ConnectDevice {
+  id: string
+  name: string
+  ip: string
+  /** Waktu permintaan izin pertama (epoch ms). */
+  requestedAt?: number
+  /** Waktu desktop menyetujui perangkat (epoch ms). */
+  approvedAt?: number
+  /** Detak terakhir perangkat (epoch ms). */
+  lastSeenAt?: number
+}
+
+/** Status permintaan izin sebuah ponsel. */
+export type ConnectPairStatus = 'pending' | 'approved' | 'denied'
+
 /** State sinkronisasi ringan untuk satu ruang sambung perangkat. */
 export interface ConnectSession {
   code: string
@@ -388,11 +404,23 @@ export interface ConnectSession {
   linkState?: ConnectLinkState
   /** Apakah server menyediakan relay TURN untuk sesi ini. */
   hasTurn?: boolean
+  /** Ponsel yang menunggu tombol Izinkan di desktop. */
+  pendingReceivers?: ConnectDevice[]
+  /** Ponsel yang sudah diizinkan pada proses ini. */
+  approvedReceivers?: ConnectDevice[]
 }
 
 export interface ConnectSessionResponse {
   session: ConnectSession | null
   url?: string
-  /** Token LAN untuk ponsel yang pairing lewat kode manual (bukan loopback). */
+  /** Token perangkat ponsel yang sudah diizinkan desktop. */
   token?: string
+}
+
+/** Respons endpoint pairing QR-only. */
+export interface ConnectPairResponse {
+  status: ConnectPairStatus
+  /** Hanya diisi ketika status sudah `approved`. */
+  token?: string
+  session?: ConnectSession | null
 }

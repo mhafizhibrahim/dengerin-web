@@ -56,7 +56,7 @@ export default function Hero() {
           </div>
 
           <p className="mt-3 text-xs text-muted">
-            soniv Connect: kendalikan desktop dari ponsel lewat kode 6 angka atau QR.
+            soniv Connect: kendalikan desktop dari ponsel lewat QR di Wi-Fi yang sama.
           </p>
           <p className="mt-2 text-xs text-muted">Android 8.0+ • langsung pakai</p>
         </div>

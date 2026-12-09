@@ -71,10 +71,16 @@ describe('accessGuard', () => {
   })
 
   it('hanya endpoint pairing yang boleh tanpa token LAN', () => {
-    expect(isPairingPath('/api/connect-session')).toBe(true)
-    expect(isPairingPath('/api/connect-session/')).toBe(false)
+    expect(isPairingPath('/api/connect-pair')).toBe(true)
+    expect(isPairingPath('/api/connect-pair/')).toBe(false)
+    expect(isPairingPath('/api/connect-session')).toBe(false)
     expect(isPairingPath('/api/search')).toBe(false)
     expect(isPairingPath('/api/stream')).toBe(false)
     expect(isPairingPath('/api/connect-token')).toBe(false)
+  })
+
+  it('rute persetujuan hanya tersedia dari loopback', () => {
+    expect(isLoopbackOnlyRequest('/api/connect-approve', 'POST')).toBe(true)
+    expect(isLoopbackOnlyRequest('/api/connect-revoke', 'POST')).toBe(true)
   })
 })

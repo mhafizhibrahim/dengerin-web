@@ -2,19 +2,19 @@ import { describe, expect, it } from 'vitest'
 import { resolveConnectTransport } from './connectTransport'
 
 describe('transport Connect', () => {
-  it('flag eksplisit menang atas deteksi Firebase', () => {
-    expect(resolveConnectTransport('lan', true)).toBe('lan')
+  it('cloud hanya dipilih secara eksplisit', () => {
     expect(resolveConnectTransport('cloud', false)).toBe('cloud')
+    expect(resolveConnectTransport('cloud', true)).toBe('cloud')
   })
 
-  it('default cloud saat Firebase siap, LAN saat tidak', () => {
-    expect(resolveConnectTransport('', true)).toBe('cloud')
+  it('default selalu LAN, termasuk saat Firebase siap', () => {
+    expect(resolveConnectTransport('', true)).toBe('lan')
     expect(resolveConnectTransport('', false)).toBe('lan')
     expect(resolveConnectTransport(undefined, false)).toBe('lan')
   })
 
-  it('nilai tidak dikenal jatuh ke deteksi Firebase', () => {
-    expect(resolveConnectTransport('tunnel', true)).toBe('cloud')
+  it('nilai tidak dikenal jatuh ke LAN', () => {
+    expect(resolveConnectTransport('tunnel', true)).toBe('lan')
     expect(resolveConnectTransport('  ', false)).toBe('lan')
   })
 })

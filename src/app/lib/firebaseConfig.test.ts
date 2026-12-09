@@ -12,12 +12,16 @@ describe('konfigurasi Firebase cadangan', () => {
     expect(firebaseTarget()).not.toBe('belum')
   })
 
-  it('membuat build tanpa flag memakai jalur cloud', () => {
-    expect(resolveConnectTransport('', true)).toBe('cloud')
-    expect(resolveConnectTransport('', firebaseConfigured)).toBe('cloud')
+  it('membuat build tanpa flag memakai jalur LAN', () => {
+    expect(resolveConnectTransport('', true)).toBe('lan')
+    expect(resolveConnectTransport('', firebaseConfigured)).toBe('lan')
   })
 
   it('tetap menghormati pilihan LAN eksplisit', () => {
     expect(resolveConnectTransport('lan', true)).toBe('lan')
+  })
+
+  it('cloud hanya bila diminta eksplisit', () => {
+    expect(resolveConnectTransport('cloud', true)).toBe('cloud')
   })
 })
