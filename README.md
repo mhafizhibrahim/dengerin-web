@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  Pemutar musik desktop dan web yang ringan, cepat, dan fokus pada pengalaman mendengarkan.
+  Pemutar musik desktop dan web yang ringan, cepat, dan fokus pada pengalaman mendengarkan musik.
 </p>
 
 <p align="center">
