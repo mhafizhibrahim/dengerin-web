@@ -291,8 +291,21 @@ export default function ConnectReceiverPage() {
         setError('')
       } catch (cause) {
         if (cancelled) return
+        const message = cause instanceof Error ? cause.message : 'Gagal menghubungi komputer.'
+        // Token QR berputar setiap aplikasi desktop dijalankan ulang. Perangkat
+        // yang menyimpan token lama harus memindai QR baru agar bisa meminta izin.
+        if (/akses lan tidak diizinkan/i.test(message)) {
+          setPairStatus('idle')
+          setSession(null)
+          setConnected(false)
+          setUnlocked(false)
+          setCode('')
+          storeCode('')
+          setError('Sesi komputer sudah berubah. Pindai QR terbaru dari panel Sambung Perangkat di komputer.')
+          return
+        }
         setPairStatus('idle')
-        setError(cause instanceof Error ? cause.message : 'Gagal menghubungi komputer.')
+        setError(message)
       }
       if (!cancelled) timer = window.setTimeout(() => { void tick() }, PAIR_POLL_MS)
     }

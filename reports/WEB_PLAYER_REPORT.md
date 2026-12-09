@@ -5665,7 +5665,7 @@ Jalur cloud (Firestore + WebRTC) dimatikan sebagai default. `resolveConnectTrans
 ### 59.4 Catatan perilaku
 
 - Token QR hanya berlaku untuk meminta izin, bukan untuk kontrol. Setelah disetujui, token perangkat menggantikannya dan disimpan di `localStorage` ponsel.
-- Perangkat yang sudah disetujui otomatis tersambung lagi selama proses backend desktop masih hidup. Setelah aplikasi desktop di-restart, registry di memori kosong dan ponsel harus disetujui ulang sekali (kode sesi tetap tersimpan sehingga tidak perlu memindai ulang bila panel memakai kode yang sama).
+- Perangkat yang sudah disetujui otomatis tersambung lagi selama proses backend desktop masih hidup. Token QR berputar setiap kali aplikasi desktop dijalankan ulang, jadi setelah restart ponsel harus memindai QR terbaru lalu disetujui sekali lagi; token perangkat lama ditolak dengan pesan yang mengarahkan ke pemindaian ulang.
 - Sesi tetap kedaluwarsa setelah dua jam tanpa pembaruan. Batas 10 kegagalan pairing per menit per IP tetap berlaku; kegagalan dari loopback desktop tidak dihitung.
 - Halaman `soniv.my.id/connect` hanya jembatan: tidak bisa menemukan IP LAN sendiri, sehingga QR tetap harus membawa alamat komputer.
 
