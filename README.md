@@ -24,7 +24,7 @@
 - **EQ 5-Band & Crossfade** — equalizer lima band, preset, crossfade, dan sleep timer langsung di audio engine.
 - **Lirik Sinkron** — lirik dari LRCLIB dengan auto-scroll yang menghormati `prefers-reduced-motion`.
 - **Impor Playlist** — impor playlist Spotify/YouTube Music, pencarian, koleksi lokal, dan backup JSON.
-- **Discord Rich Presence** — status **Listening to soniv** dengan cover lagu, progress bar waktu, dan tombol unduh; memakai Application ID bawaan dan bisa dimatikan dari Pengaturan.
+- **Discord Rich Presence** — status **Listening to Soniv** dengan cover lagu, progress bar waktu, dan tombol unduh; memakai Application ID bawaan dan bisa dimatikan dari Pengaturan.
 - **Pembaruan Desktop** — pengecekan rilis GitHub untuk aplikasi desktop, terpisah dari kanal APK Android lama.
 
 ## Unduh
