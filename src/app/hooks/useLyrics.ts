@@ -2,6 +2,12 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import type { ApiTrack as Track } from '../../../shared/types'
 import { fetchLyrics, type LyricLine } from '../lib/lyrics'
 import {
+  customLyricResult,
+  readCustomLyrics,
+  removeCustomLyrics as clearStoredCustomLyrics,
+  writeCustomLyrics,
+} from '../lib/customLyrics'
+import {
   clampOffset,
   onLyricOffsetChange,
   readLyricOffset,
@@ -23,6 +29,7 @@ export function useLyrics(track: Track | null, autoScroll = true) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
   const [reloadToken, setReloadToken] = useState(0)
+  const [customLyrics, setCustomLyrics] = useState('')
   const [autoScrollPaused, setAutoScrollPaused] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const activeLineRef = useRef<HTMLButtonElement>(null)
@@ -58,6 +65,7 @@ export function useLyrics(track: Track | null, autoScroll = true) {
   useEffect(() => {
     refreshedTrackRef.current = ''
     setReloadToken(0)
+    setCustomLyrics(trackId ? readCustomLyrics(trackId) : '')
   }, [trackId])
 
   useEffect(() => {
@@ -76,6 +84,13 @@ export function useLyrics(track: Track | null, autoScroll = true) {
     setLines([])
     setHasTiming(false)
     setActive(-1)
+    if (customLyrics.trim()) {
+      const result = customLyricResult(customLyrics)
+      setLines(result.lines)
+      setHasTiming(result.hasTiming)
+      setLoading(false)
+      return
+    }
     // Durasi audio asli lebih akurat untuk memilih lirik yang tepat.
     const duration = audioDuration > 0 ? audioDuration : track.duration
     fetchLyrics(track, controller.signal, duration, reloadToken > 0)
@@ -95,7 +110,7 @@ export function useLyrics(track: Track | null, autoScroll = true) {
       cancelled = true
       controller.abort()
     }
-  }, [track?.id, reloadToken])
+  }, [track?.id, reloadToken, customLyrics])
 
   /**
    * Bila durasi audio ternyata beda jauh dari metadata, ambil ulang sekali
@@ -234,6 +249,20 @@ export function useLyrics(track: Track | null, autoScroll = true) {
     setReloadToken((value) => value + 1)
   }, [trackId])
 
+  const saveCustomLyrics = useCallback((text: string) => {
+    if (!trackId) return
+    const next = text.trim()
+    writeCustomLyrics(trackId, next)
+    setCustomLyrics(next)
+  }, [trackId])
+
+  const deleteCustomLyrics = useCallback(() => {
+    if (!trackId) return
+    clearStoredCustomLyrics(trackId)
+    setCustomLyrics('')
+    setReloadToken((value) => value + 1)
+  }, [trackId])
+
   const setOffset = useCallback((value: number | ((previous: number) => number)) => {
     const raw = typeof value === 'function' ? value(offsetRef.current) : value
     const next = clampOffset(Math.round(raw))
@@ -253,6 +282,9 @@ export function useLyrics(track: Track | null, autoScroll = true) {
     loading,
     error,
     reloadLyrics,
+    customLyrics,
+    saveCustomLyrics,
+    deleteCustomLyrics,
     containerRef,
     activeLineRef,
     autoScrollPaused,

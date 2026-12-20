@@ -2,6 +2,7 @@ import {
   type CSSProperties,
   type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
+  useState,
 } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { useNavigate } from 'react-router-dom'
@@ -325,8 +326,10 @@ function LyricsPanel({
 }) {
   const track = usePlayerStore(selectCurrentTrack)
   const seek = usePlayerStore((state) => state.seek)
-  const { lines, hasTiming, offset, setOffset, active, motion: lyricMotion, loading, error, reloadLyrics, containerRef, activeLineRef, autoScrollPaused, resumeAutoScroll } = useLyrics(track)
+  const { lines, hasTiming, offset, setOffset, active, motion: lyricMotion, loading, error, reloadLyrics, customLyrics, saveCustomLyrics, deleteCustomLyrics, containerRef, activeLineRef, autoScrollPaused, resumeAutoScroll } = useLyrics(track)
   const subtitle = offsetSubtitle(hasTiming, offset)
+  const [showLyricForm, setShowLyricForm] = useState(false)
+  const [lyricDraft, setLyricDraft] = useState('')
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
     const container = event.currentTarget
@@ -375,6 +378,19 @@ function LyricsPanel({
           )}
         </div>
         <LyricOffsetControl offset={offset} setOffset={setOffset} compact={variant === 'embedded'} hasTiming={hasTiming} />
+        {customLyrics && (
+          <button
+            type="button"
+            onClick={() => {
+              deleteCustomLyrics()
+              setLyricDraft('')
+              setShowLyricForm(false)
+            }}
+            className="self-start rounded-full px-3 py-1 text-[11px] font-semibold text-secondary transition-colors duration-200 hover:bg-ink/[0.08] hover:text-ink"
+          >
+            Lirik manual aktif · hapus
+          </button>
+        )}
       </div>
 
       <div
@@ -396,13 +412,48 @@ function LyricsPanel({
             <p className="text-sm text-secondary">
               {error || 'Lirik belum tersedia untuk lagu ini.'}
             </p>
-            <button
-              type="button"
-              onClick={reloadLyrics}
-              className="rounded-full bg-white/10 px-4 py-1.5 text-xs font-semibold text-white/80 transition-colors duration-200 hover:bg-white/20 hover:text-white"
-            >
-              Coba lagi
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={reloadLyrics}
+                className="rounded-full bg-white/10 px-4 py-1.5 text-xs font-semibold text-white/80 transition-colors duration-200 hover:bg-white/20 hover:text-white"
+              >
+                Coba lagi
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setLyricDraft(customLyrics)
+                  setShowLyricForm((value) => !value)
+                }}
+                className="rounded-full bg-white/10 px-4 py-1.5 text-xs font-semibold text-white/80 transition-colors duration-200 hover:bg-white/20 hover:text-white"
+              >
+                {showLyricForm ? 'Batal' : 'Tambah lirik'}
+              </button>
+            </div>
+            {showLyricForm && (
+              <div className="flex w-full max-w-xl flex-col items-stretch gap-2 text-left">
+                <textarea
+                  value={lyricDraft}
+                  onChange={(event) => setLyricDraft(event.target.value)}
+                  rows={8}
+                  aria-label="Lirik manual"
+                  placeholder="Tempel lirik polos atau LRC bertanda waktu di sini…"
+                  className="soniv-scroll w-full resize-y rounded-2xl border border-white/10 bg-white/[0.06] px-4 py-3 text-sm leading-relaxed text-white placeholder:text-white/40 focus:border-white/25 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={!lyricDraft.trim()}
+                  onClick={() => {
+                    saveCustomLyrics(lyricDraft)
+                    setShowLyricForm(false)
+                  }}
+                  className="self-center rounded-full bg-accent px-5 py-1.5 text-xs font-bold text-black transition-opacity duration-200 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  Simpan lirik
+                </button>
+              </div>
+            )}
           </div>
         )}
         {!loading && lines.map((line, index) => {

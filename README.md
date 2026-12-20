@@ -108,6 +108,7 @@ Prinsipnya:
 - **Tanpa biaya AI** — parameter `translate`, `romanize`, `word`, dan `syllabus` sengaja tidak dikirim.
 - **Cepat** — hasil ditemukan di-cache 6 jam di server dan di localStorage; hasil kosong hanya 5 menit di server.
 - **Jujur** — bila memang tidak ada lirik, UI menampilkan status belum tersedia dengan tombol **Coba lagi**, bukan lirik lagu lain.
+- **Manual tetap mungkin** — lirik polos atau LRC bisa ditempel dari panel lirik dan disimpan lokal per lagu; lirik manual selalu menang atas sumber otomatis.
 
 Lagu dengan jalur khusus disimpan sebagai metadata override, bukan salinan lirik penuh, supaya repo tetap kecil dan bersih.
 
