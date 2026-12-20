@@ -20,7 +20,7 @@ import {
   setLanToken,
   updateConnectSession,
 } from '../lib/api'
-import { isPrivateLanHost } from '../lib/connectAddress'
+import { CANONICAL_CONNECT_ORIGIN, CONNECT_PATH, isPrivateLanHost } from '../lib/connectAddress'
 import { fetchLyrics, type LyricLine } from '../lib/lyrics'
 import { formatTime } from '../lib/format'
 import { DESKTOP_RELEASES_PAGE_URL } from '../../config/desktopRelease'
@@ -130,15 +130,36 @@ function ensureDeviceId(): string {
 }
 
 /** Nama perangkat yang ditampilkan di kartu izin desktop. */
-function detectDeviceName(): string {
+function detectDeviceNameFallback(): string {
   const ua = typeof navigator === 'undefined' ? '' : navigator.userAgent
   if (/Android/i.test(ua)) {
     const match = ua.match(/Android[^;]*;\s*([^;)]+?)(?:\s+Build|\)|;)/i)
-    return (match?.[1]?.trim() || 'Ponsel Android').slice(0, 40)
+    const model = match?.[1]?.trim() ?? ''
+    if (model && model.toLowerCase() !== 'k' && !/^android/i.test(model)) return model.slice(0, 40)
+    return 'Ponsel Android'
   }
   if (/iPhone/i.test(ua)) return 'iPhone'
   if (/iPad/i.test(ua)) return 'iPad'
   return 'Ponsel'
+}
+
+async function detectDeviceName(): Promise<string> {
+  if (typeof navigator === 'undefined') return 'Ponsel'
+  try {
+    const nav = navigator as Navigator & {
+      userAgentData?: {
+        getHighEntropyValues?: (hints: string[]) => Promise<{ model?: string; platform?: string }>
+      }
+    }
+    const values = await nav.userAgentData?.getHighEntropyValues?.(['model', 'platform'])
+    const model = values?.model?.trim() ?? ''
+    const platform = values?.platform?.trim() ?? ''
+    if (model && model.toLowerCase() !== 'k') return model.slice(0, 40)
+    if (platform === 'Android' || platform === 'iOS') return detectDeviceNameFallback()
+  } catch {
+    // Fallback ke User-Agent.
+  }
+  return detectDeviceNameFallback()
 }
 
 function toApiTrack(track: ConnectSessionTrack): ApiTrack {
@@ -182,7 +203,7 @@ export default function ConnectReceiverPage() {
 
   const [code, setCode] = useState(/^\d{6}$/.test(queryCode) ? queryCode : readStoredCode())
   const [deviceId] = useState(ensureDeviceId)
-  const deviceName = useMemo(detectDeviceName, [])
+  const [deviceName, setDeviceName] = useState(detectDeviceNameFallback)
   const [token, setToken] = useState(() => {
     if (isHexToken(queryToken)) return queryToken
     return readStoredDeviceToken() || readStoredPairToken()
@@ -241,6 +262,14 @@ export default function ConnectReceiverPage() {
   useEffect(() => {
     setLanToken(token)
   }, [token])
+
+  useEffect(() => {
+    let cancelled = false
+    void detectDeviceName().then((name) => {
+      if (!cancelled && name) setDeviceName(name)
+    })
+    return () => { cancelled = true }
+  }, [])
 
   /* Token QR hanya untuk pairing; setelah desktop menyetujui, token perangkat
      menggantikannya. Token QR tidak perlu tertinggal di address bar. */
@@ -301,7 +330,13 @@ export default function ConnectReceiverPage() {
           setUnlocked(false)
           setCode('')
           storeCode('')
+          storePairToken('')
+          storeValue(DEVICE_TOKEN_STORAGE_KEY, '', () => false)
+          setLanToken(null)
           setError('Sesi komputer sudah berubah. Pindai QR terbaru dari panel Sambung Perangkat di komputer.')
+          if (onLanHost && typeof window !== 'undefined') {
+            window.location.assign(`${CANONICAL_CONNECT_ORIGIN}${CONNECT_PATH}`)
+          }
           return
         }
         setPairStatus('idle')
@@ -325,6 +360,25 @@ export default function ConnectReceiverPage() {
     let timer = 0
     let delay = POLL_MS
 
+    const resetToScan = (message: string) => {
+      setConnected(false)
+      setSession(null)
+      setPairStatus('idle')
+      setUnlocked(false)
+      setPendingOutput(null)
+      setCode('')
+      storeCode('')
+      setToken('')
+      setLanToken(null)
+      storeValue(DEVICE_TOKEN_STORAGE_KEY, '', () => false)
+      storePairToken('')
+      setError(message)
+      // Halaman LAN (HTTP) tidak bisa pakai scanner kamera; arahkan ke halaman publik.
+      if (onLanHost && typeof window !== 'undefined') {
+        window.location.assign(`${CANONICAL_CONNECT_ORIGIN}${CONNECT_PATH}`)
+      }
+    }
+
     const schedule = () => {
       if (cancelled) return
       timer = window.setTimeout(() => { void poll() }, delay)
@@ -347,14 +401,18 @@ export default function ConnectReceiverPage() {
         }
       } catch (cause) {
         if (cancelled) return
-        setConnected(false)
         const message = cause instanceof Error ? cause.message : 'Ruang sambung belum tersedia.'
+        // Desktop mencabut izin / token perangkat tidak berlaku lagi.
+        if (/belum diizinkan|DEVICE_TOKEN|tidak diizinkan/i.test(message)) {
+          resetToScan('Izin perangkat ini sudah tidak berlaku. Pindai QR lagi lalu minta izin dari komputer.')
+          return
+        }
+        setConnected(false)
         setError(message)
-        if (/belum diizinkan|DEVICE_TOKEN/i.test(message)) setPairStatus('idle')
         delay = POLL_MS * 3
       } finally {
         inFlight = false
-        schedule()
+        if (!cancelled) schedule()
       }
     }
 
@@ -599,8 +657,19 @@ export default function ConnectReceiverPage() {
     setPairStatus('idle')
     setUnlocked(false)
     setPendingOutput(null)
+    setError('')
+    setRedirectTarget('')
     storeCode('')
+    storeValue(DEVICE_TOKEN_STORAGE_KEY, '', () => false)
+    storePairToken('')
+    setToken('')
+    setLanToken(null)
     setParams({})
+    // Saat dibuka dari IP LAN (HTTP), scanner in-page tidak bisa dipakai.
+    // Kembalikan ke halaman connect publik agar user bisa scan QR lagi.
+    if (onLanHost && typeof window !== 'undefined') {
+      window.location.assign(`${CANONICAL_CONNECT_ORIGIN}${CONNECT_PATH}`)
+    }
   }
 
   const command = (

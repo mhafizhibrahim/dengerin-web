@@ -222,7 +222,7 @@ function ConnectView() {
       setCopied(true)
       window.setTimeout(() => setCopied(false), 1800)
     } catch {
-      setError('Tautan tidak dapat disalin. Ketik kode enam angka di ponsel.')
+      setError('Tautan tidak dapat disalin. Pindai QR atau buka halaman ponsel dari tautan di atas.')
     }
   }
 
@@ -377,9 +377,6 @@ function ConnectView() {
                 Ponsel tidak perlu satu Wi-Fi. Lagu online tetap jalan lewat HTTP bila sambungan langsung gagal.
               </p>
             )}
-            <p className="mt-2 whitespace-nowrap text-[clamp(1.15rem,6.2cqw,1.65rem)] font-extrabold tracking-[0.12em] text-ink tabular-nums @[320px]:tracking-[0.16em]">
-              {code.slice(0, 3)} {code.slice(3)}
-            </p>
             <button
               type="button"
               onClick={() => { void copyLink() }}
