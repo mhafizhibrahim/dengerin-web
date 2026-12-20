@@ -53,6 +53,11 @@ import {
   pickBestLyrics,
   type LyricsCandidate,
 } from './lyricsMatch.js'
+import {
+  lyricsOverrideStage,
+  lyricaRequestUrl,
+  parseLyricaPayload,
+} from './lyricsSources.js'
 
 type LooseItem = Record<string, any>
 
@@ -3533,7 +3538,8 @@ export function createLocalApiMiddleware() {
 
 /**
  * Lirik diambil dan dicocokkan di server agar klien tidak perlu tahu detail
- * lrclib. Hasil (termasuk "tidak ditemukan") di-cache per lagu+durasi.
+ * penyedia. Hasil ditemukan di-cache 6 jam; hasil kosong hanya 5 menit agar
+ * tidak mengunci lagu yang baru saja mendapat lirik.
  */
 interface LyricsPayload {
   syncedLyrics: string
@@ -3545,10 +3551,15 @@ interface LyricsPayload {
 }
 
 const LYRICS_CACHE_TTL = 6 * 60 * 60 * 1000
-const lyricsCache = new TtlCache<{ expiresAt: number; value: LyricsPayload }>(400, LYRICS_CACHE_TTL)
+const LYRICS_MISS_CACHE_TTL = 5 * 60 * 1000
+const LYRICA_FETCH_TIMEOUT = 3200
+const lyricsCache = new TtlCache<{ expiresAt: number; value: LyricsPayload | null }>(400, LYRICS_CACHE_TTL)
 const lyricsPending = new Map<string, Promise<LyricsPayload | null>>()
 
-function asLyricsCandidate(value: unknown): LyricsCandidate | null {
+function asLyricsCandidate(
+  value: unknown,
+  options: { trustDuration?: boolean } = {},
+): LyricsCandidate | null {
   if (!value || typeof value !== 'object') return null
   const node = value as LooseItem
   const trackName = asText(node.trackName) || asText(node.name)
@@ -3559,30 +3570,43 @@ function asLyricsCandidate(value: unknown): LyricsCandidate | null {
     trackName,
     artistName,
     albumName: asText(node.albumName) || undefined,
-    duration: Number(node.duration) > 0 ? Number(node.duration) : undefined,
+    // Override dan fallback memakai judul+artis sebagai kunci; selisih durasi
+    // tidak boleh menggugurkan lagu yang memang sudah dipastikan.
+    duration: options.trustDuration ? undefined : (Number(node.duration) > 0 ? Number(node.duration) : undefined),
     syncedLyrics: typeof node.syncedLyrics === 'string' ? node.syncedLyrics : null,
     plainLyrics: typeof node.plainLyrics === 'string' ? node.plainLyrics : null,
     instrumental: node.instrumental === true,
   }
 }
 
-async function fetchLrclib(path: string): Promise<unknown> {
+async function fetchLyricsJson(url: string, timeoutMs: number): Promise<unknown> {
   try {
     const response = await withTimeout(
-      fetch(`https://lrclib.net${path}`, {
+      fetch(url, {
         headers: {
           'User-Agent': 'soniv/1.0 (music player)',
           Accept: 'application/json',
         },
-        signal: AbortSignal.timeout(4500),
+        signal: AbortSignal.timeout(timeoutMs),
       }),
-      4500,
+      timeoutMs,
     )
     if (!response || !response.ok) return null
     return await response.json()
   } catch {
     return null
   }
+}
+
+async function fetchLrclib(path: string): Promise<unknown> {
+  return fetchLyricsJson(`https://lrclib.net${path}`, 4500)
+}
+
+async function fetchLyrica(query: { title: string; artist: string }): Promise<unknown> {
+  const url = lyricaRequestUrl(process.env.LYRICA_URL ?? '', query)
+  if (!url) return null
+  // Hanya endpoint lirik biasa. Tidak ada translate/word/syllabus.
+  return fetchLyricsJson(url, LYRICA_FETCH_TIMEOUT)
 }
 
 function toLyricsPayload(candidate: LyricsCandidate): LyricsPayload {
@@ -3596,10 +3620,15 @@ function toLyricsPayload(candidate: LyricsCandidate): LyricsPayload {
   }
 }
 
-async function lookupLyrics(query: { title: string; artist: string; duration?: number }): Promise<LyricsPayload | null> {
+async function lookupLyrics(
+  query: { title: string; artist: string; duration?: number },
+  forceRefresh = false,
+): Promise<LyricsPayload | null> {
   const key = `${normalizeText(query.artist)}|${normalizeText(query.title)}|${Math.round(query.duration ?? 0)}`
-  const cached = lyricsCache.get(key)
-  if (cached && cached.expiresAt > Date.now()) return cached.value
+  if (!forceRefresh) {
+    const cached = lyricsCache.get(key)
+    if (cached) return cached.value
+  }
   const pending = lyricsPending.get(key)
   if (pending) return pending
 
@@ -3612,6 +3641,14 @@ async function lookupLyrics(query: { title: string; artist: string; duration?: n
       if (seen.has(identity)) return
       seen.add(identity)
       candidates.push(candidate)
+    }
+
+    // Jalur khusus: judul kanonik + artis utama, tanpa gate durasi.
+    const override = lyricsOverrideStage(query)
+    if (override) {
+      const params = new URLSearchParams({ track_name: override.title, artist_name: override.artist })
+      if (override.duration) params.set('duration', String(override.duration))
+      add(asLyricsCandidate(await fetchLrclib(`/api/get?${params.toString()}`), { trustDuration: true }))
     }
 
     // Tahap 1: pencarian exact memakai judul bersih + artis penuh + durasi.
@@ -3635,8 +3672,20 @@ async function lookupLyrics(query: { title: string; artist: string; duration?: n
       }
     }
 
+    // Fallback terakhir: Lyrica hanya dipanggil bila belum ada lirik synced.
+    // Env kosong = tidak ada request tambahan sama sekali.
+    if (!pickBestLyrics(candidates, query)?.syncedLyrics?.trim()) {
+      const lyrica = await fetchLyrica(query)
+      for (const candidate of parseLyricaPayload(lyrica, query)) {
+        add(asLyricsCandidate(candidate, { trustDuration: true }))
+      }
+    }
+
     const best = pickBestLyrics(candidates, query)
-    if (!best) return null
+    if (!best) {
+      lyricsCache.set(key, { expiresAt: Date.now() + LYRICS_MISS_CACHE_TTL, value: null })
+      return null
+    }
     const payload = toLyricsPayload(best)
     lyricsCache.set(key, { expiresAt: Date.now() + LYRICS_CACHE_TTL, value: payload })
     return payload
@@ -3954,6 +4003,8 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
       const title = url.searchParams.get('title')?.trim() ?? ''
       const artist = url.searchParams.get('artist')?.trim() ?? ''
       const duration = Number(url.searchParams.get('duration') ?? 0)
+      const forceRefresh = ['1', 'true'].includes((url.searchParams.get('force') ?? '').toLowerCase())
+        || ['1', 'true'].includes((url.searchParams.get('refresh') ?? '').toLowerCase())
       if (!title) {
         sendJson(res, 400, { error: 'Parameter title wajib diisi', code: 'INVALID_QUERY' })
         return
@@ -3963,8 +4014,9 @@ export async function handleApiRequest(req: IncomingMessage, res: ServerResponse
           title,
           artist,
           duration: Number.isFinite(duration) && duration > 0 ? duration : undefined,
-        })
+        }, forceRefresh)
         if (!value) {
+          res.setHeader('Cache-Control', 'no-store')
           sendJson(res, 404, { error: 'Lirik tidak ditemukan untuk lagu ini', code: 'LYRICS_NOT_FOUND' })
           return
         }

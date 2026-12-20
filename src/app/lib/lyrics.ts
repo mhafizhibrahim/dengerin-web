@@ -72,15 +72,70 @@ interface LyricsResponse {
   found?: boolean
 }
 
+interface CachedLyrics extends LyricsResponse {
+  expiresAt: number
+}
+
+const CLIENT_LYRICS_TTL = 6 * 60 * 60 * 1000
+const CLIENT_LYRICS_KEY = 'soniv.lyrics.v1'
+
+function lyricsCacheKey(track: Track): string {
+  const identity = track.id || track.videoId || `${track.artist}\u0000${track.title}`
+  return `${CLIENT_LYRICS_KEY}.${encodeURIComponent(identity)}`
+}
+
+function readCachedLyrics(track: Track): LyricsResponse | null {
+  if (typeof window === 'undefined') return null
+  const key = lyricsCacheKey(track)
+  try {
+    const raw = window.localStorage.getItem(key)
+    if (!raw) return null
+    const value = JSON.parse(raw) as CachedLyrics
+    if (!value || typeof value.expiresAt !== 'number' || value.expiresAt <= Date.now()) {
+      window.localStorage.removeItem(key)
+      return null
+    }
+    if (!value.syncedLyrics?.trim() && !value.plainLyrics?.trim()) {
+      window.localStorage.removeItem(key)
+      return null
+    }
+    return { syncedLyrics: value.syncedLyrics, plainLyrics: value.plainLyrics }
+  } catch {
+    return null
+  }
+}
+
+function writeCachedLyrics(track: Track, data: LyricsResponse): void {
+  if (typeof window === 'undefined') return
+  if (!data.syncedLyrics?.trim() && !data.plainLyrics?.trim()) return
+  try {
+    const value: CachedLyrics = {
+      syncedLyrics: data.syncedLyrics,
+      plainLyrics: data.plainLyrics,
+      expiresAt: Date.now() + CLIENT_LYRICS_TTL,
+    }
+    window.localStorage.setItem(lyricsCacheKey(track), JSON.stringify(value))
+  } catch {
+    // localStorage penuh atau privat: lirik tetap tampil, hanya tidak di-cache.
+  }
+}
+
 /**
- * Lirik selalu diambil lewat backend (`/api/lyrics`) agar pencocokan bertahap
- * dan pemilihan synced terdekat terjadi di satu tempat yang teruji.
+ * Lirik selalu diambil lewat backend (`/api/lyrics`) agar pencocokan bertahap,
+ * override, dan fallback terjadi di satu tempat yang teruji. Cache lokal hanya
+ * menyimpan hasil ditemukan agar lagu yang sama tidak perlu request ulang.
  */
 export async function fetchLyrics(
   track: Track,
   signal?: AbortSignal,
   durationSeconds?: number,
+  forceRefresh = false,
 ): Promise<LyricResult> {
+  if (!forceRefresh) {
+    const cached = readCachedLyrics(track)
+    if (cached) return parseLyrics(cached.syncedLyrics, cached.plainLyrics)
+  }
+
   const params = new URLSearchParams({
     title: track.title,
     artist: track.artist,
@@ -89,6 +144,7 @@ export async function fetchLyrics(
   if (duration > 0) params.set('duration', String(Math.round(duration)))
   if (track.videoId) params.set('videoId', track.videoId)
   if (track.album) params.set('album', track.album)
+  if (forceRefresh) params.set('force', '1')
 
   const response = await fetch(apiUrl(`/api/lyrics?${params.toString()}`), { signal })
   if (response.status === 404) throw new Error('Lirik tidak ditemukan untuk lagu ini')
@@ -97,5 +153,6 @@ export async function fetchLyrics(
   if (!data.syncedLyrics?.trim() && !data.plainLyrics?.trim()) {
     throw new Error('Lirik tidak ditemukan untuk lagu ini')
   }
+  writeCachedLyrics(track, data)
   return parseLyrics(data.syncedLyrics, data.plainLyrics)
 }

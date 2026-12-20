@@ -22,6 +22,7 @@ export function useLyrics(track: Track | null, autoScroll = true) {
   const [active, setActive] = useState(-1)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [reloadToken, setReloadToken] = useState(0)
   const [autoScrollPaused, setAutoScrollPaused] = useState(false)
   const containerRef = useRef<HTMLDivElement>(null)
   const activeLineRef = useRef<HTMLButtonElement>(null)
@@ -56,6 +57,7 @@ export function useLyrics(track: Track | null, autoScroll = true) {
 
   useEffect(() => {
     refreshedTrackRef.current = ''
+    setReloadToken(0)
   }, [trackId])
 
   useEffect(() => {
@@ -76,7 +78,7 @@ export function useLyrics(track: Track | null, autoScroll = true) {
     setActive(-1)
     // Durasi audio asli lebih akurat untuk memilih lirik yang tepat.
     const duration = audioDuration > 0 ? audioDuration : track.duration
-    fetchLyrics(track, controller.signal, duration)
+    fetchLyrics(track, controller.signal, duration, reloadToken > 0)
       .then((result) => {
         if (cancelled) return
         setLines(result.lines)
@@ -93,7 +95,7 @@ export function useLyrics(track: Track | null, autoScroll = true) {
       cancelled = true
       controller.abort()
     }
-  }, [track?.id])
+  }, [track?.id, reloadToken])
 
   /**
    * Bila durasi audio ternyata beda jauh dari metadata, ambil ulang sekali
@@ -225,6 +227,13 @@ export function useLyrics(track: Track | null, autoScroll = true) {
     revealActiveLine()
   }, [revealActiveLine])
 
+  const reloadLyrics = useCallback(() => {
+    if (!trackId) return
+    setError('')
+    setLoading(true)
+    setReloadToken((value) => value + 1)
+  }, [trackId])
+
   const setOffset = useCallback((value: number | ((previous: number) => number)) => {
     const raw = typeof value === 'function' ? value(offsetRef.current) : value
     const next = clampOffset(Math.round(raw))
@@ -243,6 +252,7 @@ export function useLyrics(track: Track | null, autoScroll = true) {
     motion: lyricMotion,
     loading,
     error,
+    reloadLyrics,
     containerRef,
     activeLineRef,
     autoScrollPaused,

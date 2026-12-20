@@ -693,7 +693,7 @@ function ArtistCard({ track }: { track: Track }) {
 function LyricsCard({ track }: { track: Track }) {
   const navigate = useNavigate()
   const seek = usePlayerStore((state) => state.seek)
-  const { lines, hasTiming, offset, setOffset, active, motion: lyricMotion, loading, error, containerRef, activeLineRef, autoScrollPaused, resumeAutoScroll } = useLyrics(track, true)
+  const { lines, hasTiming, offset, setOffset, active, motion: lyricMotion, loading, error, reloadLyrics, containerRef, activeLineRef, autoScrollPaused, resumeAutoScroll } = useLyrics(track, true)
 
   if (!track) return null
 
@@ -728,9 +728,19 @@ function LyricsCard({ track }: { track: Track }) {
         }`}
       >
         {loading && <p className="py-4 text-xs text-white/60">Mencari lirik…</p>}
-        {!loading && error && <p className="py-4 text-xs text-white/60">{error}</p>}
-        {!loading && !error && !lines.length && (
-          <p className="py-4 text-xs text-white/60">Lirik tidak ditemukan untuk lagu ini.</p>
+        {!loading && (error || !lines.length) && (
+          <div className="flex flex-col items-center gap-2 py-4 text-center">
+            <p className="text-xs text-white/60">
+              {error || 'Lirik belum tersedia untuk lagu ini.'}
+            </p>
+            <button
+              type="button"
+              onClick={reloadLyrics}
+              className="rounded-full bg-white/10 px-3 py-1 text-[11px] font-semibold text-white/75 transition-colors duration-200 hover:bg-white/20 hover:text-white"
+            >
+              Coba lagi
+            </button>
+          </div>
         )}
         {!loading && lines.map((line, index) => {
           if (!hasTiming) {

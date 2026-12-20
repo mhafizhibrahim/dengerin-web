@@ -325,7 +325,7 @@ function LyricsPanel({
 }) {
   const track = usePlayerStore(selectCurrentTrack)
   const seek = usePlayerStore((state) => state.seek)
-  const { lines, hasTiming, offset, setOffset, active, motion: lyricMotion, loading, error, containerRef, activeLineRef, autoScrollPaused, resumeAutoScroll } = useLyrics(track)
+  const { lines, hasTiming, offset, setOffset, active, motion: lyricMotion, loading, error, reloadLyrics, containerRef, activeLineRef, autoScrollPaused, resumeAutoScroll } = useLyrics(track)
   const subtitle = offsetSubtitle(hasTiming, offset)
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
@@ -391,9 +391,19 @@ function LyricsPanel({
         style={hasTiming ? lyricMaskStyle : undefined}
       >
         {loading && <p className="py-10 text-center text-sm text-secondary">Mencari lirik…</p>}
-        {!loading && error && <p className="py-10 text-center text-sm text-secondary">{error}</p>}
-        {!loading && !error && !lines.length && (
-          <p className="py-10 text-center text-sm text-secondary">Lirik tidak ditemukan untuk lagu ini.</p>
+        {!loading && (error || !lines.length) && (
+          <div className="flex flex-col items-center gap-3 py-10 text-center">
+            <p className="text-sm text-secondary">
+              {error || 'Lirik belum tersedia untuk lagu ini.'}
+            </p>
+            <button
+              type="button"
+              onClick={reloadLyrics}
+              className="rounded-full bg-white/10 px-4 py-1.5 text-xs font-semibold text-white/80 transition-colors duration-200 hover:bg-white/20 hover:text-white"
+            >
+              Coba lagi
+            </button>
+          </div>
         )}
         {!loading && lines.map((line, index) => {
           const isActive = hasTiming && index === active
