@@ -1,183 +1,306 @@
+<div align="center">
+  <img src="assets/icon/icon.png" alt="soniv app icon" width="96">
+  <h1>soniv</h1>
+  <p><strong>YouTube Music in a fast, native desktop app.</strong></p>
+  <p>Built in Rust with egui and rodio. No Electron, no browser-based player, and around 130 MB of memory while playing.</p>
+  
+  <p>
+    <a href="https://github.com/mhafizhibrahim/dengerin-web/releases/latest"><img src="https://img.shields.io/github/v/release/mhafizhibrahim/dengerin-web?style=flat-square&color=ff4e45" alt="Latest release"></a>
+    <a href="https://github.com/mhafizhibrahim/dengerin-web/releases"><img src="https://img.shields.io/github/downloads/mhafizhibrahim/dengerin-web/total?style=flat-square&color=ff4e45" alt="Downloads"></a>
+    <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-333?style=flat-square" alt="Platforms">
+    <a href="LICENSE"><img src="https://img.shields.io/github/license/mhafizhibrahim/dengerin-web?style=flat-square&color=333" alt="License: GPL-3.0"></a>
+  </p>
+
+  <p>
+    <a href="https://soniv.my.id/">Website</a> ·
+    <a href="https://github.com/mhafizhibrahim/dengerin-web/releases/latest">Download</a> ·
+    <a href="#features">Features</a> ·
+    <a href="#installation">Installation</a> ·
+    <a href="#building-from-source">Build from source</a> ·
+    <a href="https://github.com/mhafizhibrahim/dengerin-web/discussions">Discussions</a> ·
+  </p>
+
+</div>
+
 <p align="center">
-  <img src="public/soniv-full.svg" alt="soniv" width="360" />
+  <img src="docs/readme/v3/hero.webp" alt="soniv playing the cure by Olivia Rodrigo with synced lyrics in the Apple Music theme, in front of the Home page, with the mini player floating over both" width="100%">
+</p>
+
+## Why soniv
+
+Most YouTube Music desktop apps are the website running in a hidden browser. soniv draws everything itself, so it starts quickly, stays light and leaves your memory for everything else.
+
+| | soniv | YouTube Music in Chrome | Pear Desktop |
+| --- | --- | --- | --- |
+| Memory with a song playing | **~130 MB** | 496 MB | 638 MB |
+| Windows download | **11 MB** | – | 107 MB |
+| Installed size | **36 MB** | – | 397 MB |
+| Runs a web browser inside | No | Yes | Yes |
+
+<sub>Memory with a song playing on the same Windows 11 PC: soniv 0.3.0, Chrome 155 with one tab and Pear Desktop 3.12.0. Sizes: soniv 0.3.0 and Pear Desktop 3.12.0.</sub>
+
+## Table of contents
+
+- [Why soniv](#why-soniv)
+- [Features](#features)
+- [Screenshots](#screenshots)
+- [Theme marketplace](#theme-marketplace)
+- [Installation](#installation)
+- [Usage](#usage)
+- [Building from source](#building-from-source)
+- [Notes](#notes)
+- [Contributing](#contributing)
+- [License](#license)
+- [Acknowledgements](#acknowledgements)
+- [Star History](#star-history)
+
+## Features
+
+**Listening**
+- **Your music feed:** Listen again, Quick picks, your mixes (My Supermix, Discover Mix and more) and mood filters, refreshed with the refresh button or F5.
+- **Explore and search:** new releases, charts, and search across songs, albums, artists and playlists. Paste a link from YouTube Music, YouTube or another music service, such as Spotify, to play that song or open that album.
+- **Your library:** liked songs, saved albums and playlists, history and uploads. Upload your own songs from the Uploads tab or by dropping files on the window. Edit your own playlists, with a picture of your own as the cover. Turn on podcasts to see shows and episodes too.
+- **Song lists:** drag songs to reorder the queue and your own playlists, or drop them on a playlist in the sidebar to add them. A find box narrows any list to the songs that match.
+- **Playback:** queue, song radio, shuffle and Smart shuffle (songs like the one playing mixed in), repeat, autoplay, gapless playback, and crossfade that starts where a song's music ends, with the next track prefetched for instant skips. A-B repeat from a seek bar's right-click menu, a sleep timer, Skip silence at the end of a song, and the screen can stay on while music plays.
+- **Sound:** volume normalization, a 10-band equalizer with presets, playback speed that keeps the pitch (or lets it go with the speed, like a record), and transpose.
+- **Play on:** this computer's speakers or headphones, or AirPlay and Chromecast speakers on your network.
+- **Sound quality:** songs play in Opus at about 256 kbps with YouTube Premium, the best stream YouTube offers, and Opus at about 130 kbps without it. Add audio sources of your own in **Settings › Playback › Sources**, and songs play from them when they have them, lossless included. soniv comes with none.
+- **Songs, not music videos:** an official music video plays as its album recording, without the intros and skits, or switch to the video itself in Now playing.
+- **Skip non-music parts:** jumps over talking, skits and sponsor breaks in music videos, as marked by SponsorBlock.
+- **Recognize song** (experimental): the headphones button in the search box finds the song playing in another app.
+- **Explicit songs:** marked with an E. Turn on Hide explicit songs to leave them out of lists, search, the queue and autoplay, and optionally use YouTube's Restricted Mode as well.
+- **Downloads:** save any song as a tagged `.m4a` (AAC) or `.opus` file with cover art: YouTube's own audio, not re-encoded, at the best quality your account gets, with its lyrics inside (timed as LRC where the source has them). Or have it converted to MP3, which plays everywhere but sounds a little worse. Albums and playlists can each go in their own folder, and a playlist kept downloaded downloads the songs added to it later too. Saved songs are marked in lists, listed in Library › Downloads and play offline.
+- **Comments:** turn on Show comments for a Comments tab in Now playing, with replies and animated GIFs. Signed in, you can comment, reply and like too.
+
+**Lyrics and looks**
+- **Karaoke lyrics:** word-by-word lyrics drawn the way the Better Lyrics extension draws them, from every Better Lyrics source, with automatic fallback, romanization, translations and per-song timing offsets.
+- **Sing:** turn the singer down and sing along to any song, taking out all the vocals or only the lead. It runs on your computer after a one-time download.
+- **Animated background:** the album art drifts and pulses with the music behind everything. Go full-screen, or hide the lyrics to see just the artwork. A visualizer can move along the bottom of Now playing.
+- **Dozens of themes:** the app comes with its own soniv and Classic looks, and **Settings › Themes** shows the most popular ones from the community, each a click to install. Many are rebuilt from the [Better Lyrics community themes](https://github.com/better-lyrics/themes), such as Apple Music, Spicy, Spinning Record, reCover and Material 3. Each one restyles the whole app, in light or dark mode, with real frosted glass where the theme has it. Use any bundled or installed font. Find more themes, or share your own, on the [theme marketplace](#theme-marketplace).
+- **Your colours:** the accent can follow the theme or your system, or be any colour you pick. A `theme.conf` file can set every colour in the app, for tools like wallust and pywal to write. Zoom makes everything bigger or smaller.
+
+**Together and across services**
+- **Listen together:** start a jam, share the code or link, and up to 16 people hear the same song at the same moment. The host decides whether guests can add songs or control playback.
+- **Transfer from Spotify:** bring playlists and Liked Songs over to YouTube Music in the background. soniv asks you when it isn't sure about a match and picks up where it left off if interrupted.
+- **Last.fm, ListenBrainz and Discord:** scrobbling and Rich Presence.
+
+**Desktop**
+- System media controls with a seekable timeline, taskbar thumbnail buttons, close to tray (Wayland too) with a setting for a click on the tray icon to play or pause, opening when you sign in (in a window, minimized or in the tray), song notifications while the window is in the background, a choice of page to open on, a collapsible sidebar and screen-reader-accessible controls.
+- **Command palette:** Ctrl+K finds pages, settings, playlists and actions, including ones for the song playing.
+- The app draws its own title bar on Windows, so the window is one surface, and on Linux desktops that draw none. On Windows 11, Mica or Acrylic can show behind the window.
+- **Your language:** the interface comes in 23 languages, and song titles, shelves and charts can follow your language and country.
+- **Touch screens:** swipe to scroll pages and lyrics, and swipe the player bar up to open Now playing.
+- **Mini player:** shrink the window to a small strip with the song and controls (Ctrl+M), or try the experimental pill that sits in a corner and opens on hover.
+  Turn on Settings › Mini player › Swipe to a corner, then swipe diagonally with two fingers over the mini player to send it to a screen corner. Swipe straight across to stay on the same row, or up and down to stay on the same side.
+  On Wayland, turn on Settings › Mini player › Keep on top on Wayland for corner swipes and pinning (it opens through XWayland).
+- **System-wide media shortcuts:** play/pause, next, previous, volume and Recognize song work while another app is in front or the window is in the tray. Change them in Settings › Keyboard shortcuts.
+- **Network:** your system's proxy or one of your own (HTTP, HTTPS or SOCKS5), and, signed in, a Backup stream for when YouTube stops songs on a VPN, both in Settings › Advanced.
+- Automatic updates in the background for both the installed and portable versions, with release notes when an update is ready. Pick the Nightly channel for builds of the newest changes.
+
+## Screenshots
+
+<p align="center">
+  <img src="docs/readme/v3/themes-grid.webp" alt="Nine themes in Now playing: soniv, Apple Music, Material 3, Spicy, Spinning Record, reCover, Apple Music Refine, Burn and Expressive, each with synced lyrics" width="100%">
 </p>
 
 <p align="center">
-  <strong>Pemutar musik desktop dan web yang ringan, cepat, dan fokus pada pengalaman mendengarkan.</strong>
+  <img src="docs/readme/v3/features.webp" alt="Light mode on the Home page, Listen together, comments, the Up next queue, the song menu with the sleep timer, the 10-band equalizer, the mini player, and the Discord Rich Presence preview" width="100%">
 </p>
 
-<p align="center">
-  <img alt="React" src="https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=111111" />
-  <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white" />
-  <img alt="Vite" src="https://img.shields.io/badge/Vite-7-646CFF?logo=vite&logoColor=white" />
-  <img alt="Node.js" src="https://img.shields.io/badge/Node.js-22-5FA04E?logo=node.js&logoColor=white" />
-  <img alt="Tauri" src="https://img.shields.io/badge/Tauri-v2-24C8DB?logo=tauri&logoColor=white" />
-  <img alt="Rust" src="https://img.shields.io/badge/Rust-stable-000000?logo=rust&logoColor=white" />
-  <img alt="License" src="https://img.shields.io/badge/license-MIT-22C55E?logo=github&logoColor=white" />
-</p>
+## Theme marketplace
 
-<p align="center">
-  <a href="#fitur">Fitur</a> ·
-  <a href="#unduh">Unduh</a> ·
-  <a href="#pengembangan">Pengembangan</a> ·
-  <a href="#lirik">Lirik</a> ·
-  <a href="#konfigurasi">Konfigurasi</a> ·
-  <a href="#struktur">Struktur</a>
-</p>
+Community themes live on [themes.soniv.my.id](https://themes.soniv.my.id), where you can find more looks for the app and share your own.
 
----
+- **Browse and try:** search the gallery, sort by most downloaded, top rated or newest, and try each theme on a working copy of the app in four views before you install it.
+- **Install:** open a theme and press **Install in soniv**. The app asks to confirm, then installs and applies it. You can also paste a link to a theme's page into the app, or pick a file with **Settings › Themes › Import theme file**. **Settings › Themes** also shows the top community themes and a **Browse all themes** button.
+- **Remove:** installed themes are listed under **Installed** in **Settings › Themes**; right-click one and choose **Remove**.
+- **Make your own:** sign in with GitHub to build a theme in the editor, which shows the app as you change it, or to remix someone else's. A moderator checks each upload before anyone else can see it. Themes can be rated and reported.
 
-## Fitur
+## Installation
 
-### Pemutaran & audio
+Downloads for every platform are on the [latest release](https://github.com/mhafizhibrahim/dengerin-web/releases/latest). Once installed, soniv keeps itself up to date; you can turn this off, or switch to nightly builds, in **Settings › About › Updates**.
 
-- **Zero-Copy Local Streaming** — backend lokal meneruskan audio dengan `Range`/`206`, normalisasi sesi, dan rotasi tail-probe tanpa menyalin berkas utuh.
-- **EQ 5-Band & Crossfade** — equalizer lima band, preset, crossfade, dan sleep timer langsung di audio engine.
-- **Visualizer & Automix** — visualizer ringan, automix cerdas, dan dukungan pustaka lokal lossless/offline.
-- **Media Keys Windows** — MediaSession lengkap untuk play/pause, previous/next, seek, metadata, artwork, dan posisi playback di pop-up volume Windows.
+File names below start with `soniv`. Each file is also there under the app's old name, starting with `soniv`, so that older versions can update; the two are the same. Releases from before the rename have only the old names.
 
-### Desktop & perangkat
+Update checks use GitHub's API, which allows 60 requests an hour without a token, shared by everyone on your IP address. Behind a busy VPN, proxy or shared network, that can run out. If Settings says GitHub is limiting update checks, create a [personal access token](https://github.com/settings/personal-access-tokens/new) (it needs no permissions; public repositories only) and set it as the `YTM_GITHUB_TOKEN` environment variable. soniv sends it only to `api.github.com`.
 
-- **Frameless Desktop UI & Tray** — jendela Tauri v2 tanpa title bar bawaan, tray menu, serta single-instance lock agar tidak ada backend atau jendela ganda.
-- **Pembaruan Desktop** — pengecekan rilis GitHub untuk aplikasi desktop, terpisah dari kanal APK Android lama.
-- **Discord Rich Presence** — status **Listening to Soniv** dengan cover lagu, progress bar waktu, dan tombol unduh; opt-in dari Pengaturan.
+soniv collects nothing about you; see [Privacy](PRIVACY.md) for every service it talks to and why.
 
-### Connect & lirik
+<details open>
+<summary><b>Windows</b></summary>
 
-- **LAN QR Connect yang aman** — koneksi ponsel memakai token per proses, `timingSafeEqual`, rate-limit `429`, CORS allowlist ketat tanpa `*`, dan URL guard di Rust.
-- **Lirik Sinkron & Ringan** — LRCLIB sebagai sumber utama, override per lagu, fallback opsional ke Lyrica, cache server/client, dan auto-scroll yang menghormati `prefers-reduced-motion`.
-- **Impor Playlist** — impor playlist Spotify/YouTube Music, pencarian, koleksi lokal, dan backup JSON.
+Download `soniv-setup-<version>.exe` and run it. Most PCs (Intel or AMD) need this one. The `-arm64` files are only for Windows on ARM PCs, such as Snapdragon laptops, and won't run on any other PC. It installs for the current user without administrator access, and adds a Start menu shortcut and an uninstall entry in Windows Settings.
 
----
+</details>
 
-## Unduh
+<details>
+<summary><b>macOS</b></summary>
 
-Rilis desktop terbaru tersedia di halaman GitHub Releases:
+Download `soniv-setup-<version>-macos-aarch64.dmg` (Apple silicon) or `-macos-x86_64.dmg` (Intel), open it, and drag the app to Applications. Requires macOS 11 or later.
 
-**[github.com/mhafizhibrahim/dengerin-web/releases/latest](https://github.com/mhafizhibrahim/dengerin-web/releases/latest)**
+The app isn't notarized, so macOS blocks it the first time you open it. To allow it:
 
-| Berkas | Kegunaan |
+- **macOS 15 or later:** open the app once and close the warning. Then go to **System Settings → Privacy & Security**, scroll down to **Security**, click **Open Anyway** next to the message about the app, and confirm with your password.
+- **macOS 14 or earlier:** right-click the app and pick **Open**.
+
+Or, on any version, run:
+```sh
+xattr -dr com.apple.quarantine /Applications/soniv.app
+```
+
+Sign-ins are kept in your login Keychain. Jam links don't open the app on macOS yet; type the code on the **Listen together** page instead.
+
+</details>
+
+<details>
+<summary><b>Linux</b></summary>
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/mhafizhibrahim/dengerin-web/main/linux/install.sh | sh
+```
+
+This installs soniv for your user (no root) in `~/.local/lib/soniv`, with a `soniv` command and an app menu entry. If WebKitGTK, other required libraries or desktop-file-utils (which lets the browser open jam links in the app) are missing, it installs them too (that step asks for your password). You can also download `soniv-<version>-linux-x86_64.tar.gz`, extract it and run `./install.sh`.
+
+On Debian, Ubuntu and their derivatives you can instead download `soniv_<version>_amd64.deb` and open it, or run `sudo apt install ./soniv_<version>_amd64.deb`. It doesn't update itself: when a new version is out, the app says so and links to the new `.deb`, which installs over the old one. To uninstall it, run `sudo apt remove soniv`.
+
+On Arch Linux and its derivatives you can instead download `soniv-<version>-1-x86_64.pkg.tar.zst` and run `sudo pacman -U ./soniv-<version>-1-x86_64.pkg.tar.zst`, which also installs the libraries it needs. It doesn't update itself either: when a new version is out, the app says so and links to the new package, which installs over the old one the same way. To uninstall it, run `sudo pacman -R soniv`.
+
+On Fedora, openSUSE and their derivatives you can instead download `soniv-<version>-1.x86_64.rpm` and run `sudo dnf install ./soniv-<version>-1.x86_64.rpm` (on openSUSE, `sudo zypper install --allow-unsigned-rpm ./soniv-<version>-1.x86_64.rpm`), which also installs the libraries it needs. It doesn't update itself either: when a new version is out, the app says so and links to the new `.rpm`, which installs over the old one the same way (on openSUSE, add `--oldpackage` to go back to an older version, such as the stable release after a nightly). To uninstall it, run `sudo rpm -e soniv`. On Fedora Atomic (Silverblue, Kinoite, Bazzite...), use the installer above instead.
+
+On other x86-64 distributions with glibc 2.35 or newer (Ubuntu 22.04's) you can also download `soniv-<version>-linux-x86_64.AppImage`, make it executable (`chmod +x`) and run it. It uses your system's libraries, so it needs GTK 3, WebKitGTK 4.1, GStreamer's good plugins (`gst-plugins-good` on Arch; without them sign-in freezes at Google's captcha) and the other libraries the installer would put in, and FUSE to start. It updates itself like the installed app: a new version downloads in the background and takes the AppImage file's place when the app closes, or at once with Restart to update. Where it can't replace the file (one that isn't yours, or in a folder you can't write to), it only says a new version is out and links to the new AppImage.
+
+Sign-ins are kept in your keyring (GNOME Keyring or KWallet). To uninstall, run `~/.local/lib/soniv/install.sh --uninstall`.
+
+</details>
+
+<details>
+<summary><b>Portable</b></summary>
+
+Every platform has a portable download that keeps its settings in a `data` folder beside the app and updates itself in place.
+
+| Platform | File | How to run |
+| --- | --- | --- |
+| Windows | `soniv-portable-<version>.zip`, or `-arm64.zip` only on a Windows on ARM PC | Unzip anywhere and run `soniv.exe`. It stays portable while `portable.txt` is beside it. |
+| macOS | `soniv-portable-<version>-macos-aarch64.zip` or `-macos-x86_64.zip` | Unzip, run `xattr -dr com.apple.quarantine` on the folder, then open `soniv.app` (Finder may show it as soniv). Without that step macOS runs it from a read-only copy and it uses the normal data location. |
+| Linux | `soniv-portable-<version>-linux-x86_64.tar.gz` | Extract anywhere and run `./soniv`. Like the AppImage, it needs GTK 3, WebKitGTK 4.1 and GStreamer's good plugins from your system. |
+
+Sign-ins are still kept by the system (Credential Manager, Keychain or your keyring), so on another computer you sign in again. Opening jam links needs the installed app; in the portable one, type the code on the **Listen together** page.
+
+</details>
+
+## Usage
+
+| To… | Do this |
 | --- | --- |
-| `soniv-setup.exe` | Installer Windows (NSIS); sudah menyertakan runtime Node dan backend lokal. |
-| `soniv-portable.zip` | Versi portabel tanpa instalasi. Ekstrak seluruh isi ZIP, lalu jalankan `soniv.exe`. |
+| **Sign in** | **Settings › Account › Sign in with Google.** Unlocks your feed, library, likes and history. Browsing and search work without it. If your account has more than one YouTube channel, pick one there too. |
+| **Listen together** | Click **Listen together** in the sidebar, start a jam and share the code or link. Songs guests add play next, marked with who added them. The host sets how many each guest can have waiting (5 by default). |
+| **Transfer from Spotify** | **Settings › Connections › Transfer from Spotify**, then sign in to Spotify to pick a playlist or Liked Songs, or paste a public playlist link without signing in. Matches soniv isn't sure about come to you for review before it creates a private playlist. |
+| **Upload music** | **Library › Uploads › Upload music**, or drop MP3, M4A, FLAC, OGG or WMA files on the window. Title, artist, album and cover come from the file's tags. |
+| **Download songs** | Open a song's menu and click **Download**. Files go to `Music\soniv`. Versions from before the app was renamed use `Music\soniv`; if you have songs there, the app asks once whether to move them, and keeps using that folder if you say no. Change the folder, the file format, the lyrics saved in the file and per-album or per-playlist folders in **Settings › Downloads**. |
+| **Scrobble to Last.fm** | **Settings › Connections**, click **Connect** next to Last.fm, then allow the app in your browser. Songs scrobble after half their length or four minutes. |
+| **Send listens to ListenBrainz** | Copy your user token from [listenbrainz.org/settings](https://listenbrainz.org/settings/), then in **Settings › Connections** paste it under ListenBrainz and click **Connect**. For another ListenBrainz-compatible server, also enter its API address under **Server**. Songs count after half their length or four minutes. |
+| **Change the theme** | **Settings › Themes**, click a theme card. Mode switches between light and dark, and Accent color sets the highlight colour. |
+| **Install a community theme** | Open a theme on [themes.soniv.my.id](https://themes.soniv.my.id) and press **Install in soniv**, or click one of the top themes in **Settings › Themes**. |
+| **Shape the sound** | **Settings › Equalizer** has the equalizer, **Settings › Sound** volume normalization and where the music plays, and **Settings › Playback** crossfade, gapless playback and the speed. |
+| **Tune the lyrics** | **Settings › Lyrics** sets the source order, translation language and timing offsets. |
 
-> Kanal APK Android tetap memakai repo rilis lama dan tidak diubah oleh rilis desktop ini.
+## Building from source
 
----
+You need the [Rust toolchain](https://rustup.rs/).
 
-## Pengembangan
+```sh
+git clone https://github.com/mhafizhibrahim/dengerin-web.git
+cd soniv
+```
 
-Prasyarat: Node.js 22+, Rust stable, dan toolchain Tauri v2 untuk Windows.
+<details open>
+<summary><b>Windows</b></summary>
+
+Install the MSVC C++ build tools, then:
 
 ```powershell
-npm install
-npm run backend:build
-npm run tauri:dev
+cargo build --release
 ```
 
-Perintah penting:
+The app is at `target\release\soniv.exe`.
 
-```powershell
-npm run dev           # web/Vite
-npm run build         # TypeScript check + build web
-npm test              # seluruh unit test
-npm run typecheck     # TypeScript check saja
-npm run backend:build
-npm run tauri:build   # build installer + salin artefak ke release/
-npm run package:local # buat soniv-portable.zip + SHA256SUMS.txt di release/
+</details>
+
+<details>
+<summary><b>Linux</b> (Debian/Ubuntu package names)</summary>
+
+```sh
+sudo apt install build-essential pkg-config perl libasound2-dev libgtk-3-dev \
+  libwebkit2gtk-4.1-dev libxdo-dev libdbus-1-dev
+cargo build --release
 ```
 
-Untuk uji lokal, setelah `npm run tauri:build` jalankan `npm run package:local`. Skrip itu membuat `release/soniv-portable.zip` (hanya satu `node.exe`), menyalin `THIRD_PARTY_LICENSES.txt`, dan menulis `release/SHA256SUMS.txt`.
+The app is at `target/release/soniv`.
 
----
+</details>
 
-## Lirik
+<details>
+<summary><b>macOS</b></summary>
 
-Lirik diambil lewat satu endpoint backend, `/api/lyrics`, agar pencocokan dan fallback tetap berada di satu tempat yang teruji.
+Install the Xcode command line tools (`xcode-select --install`), then build and wrap it in an app bundle:
 
-Urutan sumber:
-
-```text
-override per lagu → LRCLIB → Lyrica (opsional) → status kosong + tombol Coba lagi
+```sh
+cargo build --release
+sh macos/bundle.sh target/release/soniv "$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)" target/release
 ```
 
-Prinsipnya:
+The app is at `target/release/soniv.app`.
 
-- **Ringan** — tidak menjalankan Python/Docker di aplikasi; Lyrica hanya dipanggil bila LRCLIB belum punya lirik synced.
-- **Aman** — kandidat lirik tetap melewati validasi judul + artis utama, sehingga lirik lagu lain tidak pernah tampil.
-- **Tanpa biaya AI** — parameter `translate`, `romanize`, `word`, dan `syllabus` sengaja tidak dikirim.
-- **Cepat** — hasil ditemukan di-cache 6 jam di server dan di localStorage; hasil kosong hanya 5 menit di server.
-- **Jujur** — bila memang tidak ada lirik, UI menampilkan status belum tersedia dengan tombol **Coba lagi**, bukan lirik lagu lain.
-- **Manual tetap mungkin** — lirik polos atau LRC bisa ditempel dari panel lirik dan disimpan lokal per lagu; lirik manual selalu menang atas sumber otomatis.
+</details>
 
-Lagu dengan jalur khusus disimpan sebagai metadata override, bukan salinan lirik penuh, supaya repo tetap kecil dan bersih.
+Last.fm needs `YTM_LASTFM_API_KEY` and `YTM_LASTFM_API_SECRET` set at build time; without them it's off. Get a key at [last.fm/api](https://www.last.fm/api/account/create).
 
----
+### Listen together relay
 
-## Konfigurasi
+The relay in `server/` is a separate Cloudflare Worker, also in Rust ([workers-rs](https://github.com/cloudflare/workers-rs)). You don't need it to build or run the app, which connects to the hosted relay. To run it locally, start `npx wrangler dev --local` in `server/` and launch the app with `YTM_JAM_SERVER=ws://127.0.0.1:8787`.
 
-### Discord Rich Presence
+## Notes
 
-Presence memakai Application ID bawaan `1577622359832002571`; tidak perlu environment variable. Untuk memakai aplikasi Discord lain, timpa client ID saat build:
+- The interface and audio playback are native. Google and Spotify sign-in open temporary system webview windows (WebView2 on Windows).
+- Lyrics come from the providers Better Lyrics uses (Better Lyrics, Unison, LRCLib and others), so availability depends on the track. Translations come from the lyrics when included, otherwise from Unison or Google Translate; machine translations and romanization can be rough.
+- The first song after launch can take about 5 seconds to start while the app prepares YouTube's player. After that, songs start instantly.
+- Premium-only and age-restricted songs play through your signed-in account. With YouTube Premium they play natively; without it, age-restricted songs fall back to `yt-dlp`, which uses Node.js. If Node.js isn't installed, soniv downloads it once (about 35 MB) the first time it's needed.
+- No audio goes through the Listen together relay. It only passes along what's playing and where; every listener streams the song from YouTube Music themselves.
+- Themes are native translations of CSS themes, so some details differ from the originals. Fonts that can't be redistributed (SF Pro, Spotify's) are replaced with the closest open fonts.
+- soniv is an unofficial client. Changes to YouTube Music or third-party services can affect playback, sign-in or lyrics.
 
-```powershell
-$env:SONIV_DISCORD_CLIENT_ID = "123456789012345678"
-npm run tauri:build
-```
+## Contributing
 
-### Audio relay
 
-Backend lokal mendukung `SONIV_AUDIO_RELAY` untuk relay audio fallback. Default-nya memakai host relay pihak ketiga `yt.chocolatemoo53.com` agar akhir lagu tetap stabil saat URL googlevideo dibatasi. Relay hanya dipakai sebagai fallback, bukan jalur utama.
+## License
 
-```powershell
-$env:SONIV_AUDIO_RELAY = "none"
-```
+soniv is licensed under [GPL-3.0](LICENSE).
 
-Beberapa host dapat dipisah koma. `SONIV_DIST_DIR` tetap tersedia untuk menunjuk folder aset web lokal.
+## Acknowledgements
 
-### Lyrica (opsional)
+- [egui](https://github.com/emilk/egui) for the interface, [rodio](https://github.com/RustAudio/rodio) and Symphonia for audio.
+- Browsing, search and your library come straight from YouTube Music's own web API, the one music.youtube.com uses.
+- Signed-in stream URLs are decoded with yt-dlp's [EJS](https://github.com/yt-dlp/ejs) solver running in QuickJS.
+- Listen together runs on a small relay built with [workers-rs](https://github.com/cloudflare/workers-rs) on Cloudflare Durable Objects.
+- The animated background is based on Kawarp from [Better Lyrics](https://github.com/better-lyrics), and the theme presets are adapted from the Better Lyrics theme store, with credit to each theme's creators.
+- Recognize song fingerprints audio with code from [SongRec](https://github.com/marin-m/SongRec) (GPL-3.0).
+- Fonts: Inter, DM Sans, Google Sans Flex, Figtree and Instrument Sans (SIL OFL 1.1). Icons: Lucide.
 
-Lyrica dipakai sebagai fallback lirik terakhir. Siapkan instansinya sendiri, lalu set URL dasarnya:
+## Star History
 
-```powershell
-$env:LYRICA_URL = "https://lyrica.example.com"
-```
+<a href="https://www.star-history.com/?repos=mhafizhibrahim%2Fdengerin-web&type=date&legend=bottom-right">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=mhafizhibrahim/dengerin-web&type=date&theme=dark&legend=bottom-right" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=mhafizhibrahim/dengerin-web&type=date&legend=bottom-right" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=mhafizhibrahim/dengerin-web&type=date&legend=bottom-right" />
+ </picture>
+</a>
 
-Kosongkan variabel ini untuk menonaktifkan fallback. Permintaan hanya dikirim saat LRCLIB belum mengembalikan lirik synced, dengan timeout 3,2 detik.
+## Contributors
 
-### Cloudflare Tunnel (lokal)
+Thanks to everyone who has sent code, features and fixes to soniv.
 
-Untuk mode testing lokal tanpa Zero Trust Dashboard:
+<a href="https://github.com/mhafizhibrahim/dengerin-web/graphs/contributors">
+</a>
 
-```powershell
-npm run tunnel:connect
-```
-
-Mode diagnosa:
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/start-tunnel.ps1 -Diagnose
-```
-
-Skrip `scripts/start-tunnel.ps1` akan mengecek `cloudflared`, mengecek backend lokal `http://127.0.0.1:3001/health`, memverifikasi `~/.cloudflared/config.yml` (hostname `connect.soniv.my.id` → `http://127.0.0.1:3001`), memberi panduan setup sekali bila config/cert belum ada, lalu menjalankan tunnel.
-
-> Jangan menyimpan `cert.pem` atau file kredensial tunnel (`*.json`) ke repo.
-
----
-
-## Struktur
-
-```text
-api/                 API serverless + middleware musik dan lirik
-server/              backend lokal Node untuk desktop/LAN
-shared/              tipe bersama
-src/                 React web player, landing page, dan /connect
-src-tauri/           shell Tauri v2 (Rust, tray, sidecar, Discord RPC)
-reports/             laporan teknis revisi
-```
-
----
-
-## Lisensi
-
-MIT © 2026 huezastudios. Lihat [LICENSE](LICENSE).
+See everyone on the [contributors page](https://github.com/mhafizhibrahim/dengerin-web/graphs/contributors).

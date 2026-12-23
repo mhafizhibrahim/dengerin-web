@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=soniv
+GenericName=Music Player
+Comment=Native YouTube Music client
+Exec=soniv %u
+Icon=soniv
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=youtube;yt;music;player;soniv;
+StartupWMClass=soniv
+MimeType=x-scheme-handler/soniv;x-scheme-handler/dengerin;

@@ -1,0 +1,10 @@
+soniv
+Copyright (c) 2026 huezastudios
+
+This program is a modified version of ytm-rs (GPL-3.0-only),
+Copyright (c) grapedjuice et al. Modified in 2026 by huezastudios.
+Upstream source: https://github.com/grapedjuice/ytm-rs
+
+Licensed under the GNU General Public License, version 3 only.
+See LICENSE for the full license text. Third-party font, icon and
+library notices are kept alongside their files in assets/ and vendor/.

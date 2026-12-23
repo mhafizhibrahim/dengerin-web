@@ -1,30 +1,17 @@
-﻿node_modules
-dist
-dist-ssr
-.vercel/
-*.local
-*.log
-.DS_Store
-.env
-.env.*
-!.env.example
+/target
 
-# Biner APK tidak disimpan di repo; produksi memakai aset GitHub Releases.
-public/downloads/*.apk
+installer/Output/
+.claude/
 
-# Artefak build Rust Tauri tidak disimpan di repo.
-src-tauri/target/
-src-tauri/gen/schemas/
+server/target/
+server/smoke/target/
+server/build/
+server/.wrangler/
+server/node_modules/
+.playwright-cli/
+target-bisect/
+result
+/.wrangler/
 
-# Backend lokal dihasilkan oleh `npm run backend:build` sebelum tauri dev/build.
-src-tauri/resources/backend/*
-!src-tauri/resources/backend/.gitkeep
-
-# Salinan lisensi untuk bundel installer dihasilkan dari root THIRD_PARTY_LICENSES.txt.
-src-tauri/resources/THIRD_PARTY_LICENSES.txt
-
-# Runtime Node mandiri untuk installer dan executable portabel.
-src-tauri/binaries/
-
-# Folder rilis lokal diisi otomatis oleh scripts/copy-release.mjs.
+# Local release artifacts
 release/
