@@ -8,6 +8,8 @@ server/smoke/target/
 server/build/
 server/.wrangler/
 server/node_modules/
+themes-site/.wrangler/
+themes-site/node_modules/
 .playwright-cli/
 target-bisect/
 result

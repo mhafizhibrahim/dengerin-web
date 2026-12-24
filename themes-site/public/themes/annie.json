@@ -1,0 +1,351 @@
+{
+  "id": "annie",
+  "name": "Annie",
+  "creators": [
+    "TranDucKhai-0"
+  ],
+  "blurb": "A concept inspired by Apple’s iOS 26, featuring a refined interface centered on a \"liquid glass\"-style bar.",
+  "source": "soniv themes: https://themes.soniv.my.id/theme/annie v5",
+  "background": {
+    "solid": "#000000",
+    "saturation": 2.1,
+    "np_dim": 0.4
+  },
+  "accent": "system",
+  "lyrics": {
+    "font": "Segoe UI",
+    "font_rem": [
+      [
+        0,
+        4
+      ]
+    ],
+    "anchor": 0.28,
+    "past": [
+      [
+        0,
+        4
+      ]
+    ],
+    "upcoming": [
+      [
+        1,
+        1.5
+      ],
+      [
+        1,
+        3
+      ],
+      [
+        1,
+        5
+      ],
+      [
+        1,
+        8
+      ]
+    ],
+    "opacity_transition": {
+      "secs": 0.4
+    },
+    "blur_transition": {
+      "secs": 0.4
+    },
+    "line_ease": [
+      0,
+      0,
+      0.58,
+      1
+    ],
+    "past_opacity_transition": {
+      "secs": 0.6
+    },
+    "past_blur_transition": {},
+    "line_fade_secs": 0.4,
+    "letter_wave": {
+      "on": false
+    },
+    "wobble": false,
+    "word_rise_px": 3,
+    "word_rise_secs": 0.2,
+    "glow_alpha": 0.0001,
+    "long_glow_alpha": 1,
+    "word_rise_ratio": 1,
+    "scroll_secs": 0.4
+  },
+  "cover": {
+    "radius": 40,
+    "shadow": 0.25,
+    "shadow_blur": 48,
+    "shadow_offset": 24,
+    "outline": [
+      1,
+      0.08
+    ],
+    "shadow2": [
+      4,
+      8,
+      0.1
+    ],
+    "fullscreen": {
+      "max_px": 640,
+      "top_only": true
+    }
+  },
+  "now_playing": {
+    "title_align": "left",
+    "title_px": 19,
+    "artist_px": 14,
+    "no_lyrics_text": "No Lyrics",
+    "fullscreen_title_card": {
+      "fill": 0.04,
+      "stroke": 0.08,
+      "radius": 40,
+      "shadow": [
+        16,
+        32,
+        0.15
+      ],
+      "attached": true,
+      "pad": 24
+    }
+  },
+  "chrome": {
+    "glass": 0,
+    "player_bar": "floating",
+    "bar_height": 56,
+    "bar_radius": 40,
+    "bar_color": "#eef6ff",
+    "bar_margin": [
+      40,
+      18
+    ],
+    "progress_px": 2,
+    "progress_color": "#f756c8",
+    "play_button": "bare",
+    "thumb_px": 41,
+    "thumb_radius": 32,
+    "bar_title_px": 17.5,
+    "bar_byline_px": 15,
+    "bar_byline_alpha": 0.75,
+    "bar_shadow": [
+      0,
+      0,
+      0
+    ],
+    "bar_border_alpha": 0.066,
+    "icon_scale": 0.75,
+    "progress_track": 0,
+    "byline_marquee": true,
+    "bar_pad": [
+      -2,
+      0
+    ],
+    "transport_gap": 1.3,
+    "transport_scale": 1.1,
+    "play_scale": 1.1,
+    "time_at": "above_progress",
+    "like_on_hover": true,
+    "bar_edge_color": "#ffffff"
+  },
+  "app": {
+    "page_bg": "same",
+    "page_dim": 0.55,
+    "bar_alpha": 0,
+    "nav": "text",
+    "chip_radius": 20,
+    "card_radius": 12,
+    "thumb_radius": 6,
+    "panel_radius": 16,
+    "menu_radius": 16,
+    "menu_border": 0.08,
+    "menu_color": "#121212",
+    "text_dim": "#8c8c8c",
+    "search_radius": 100,
+    "search_alpha": 0.06,
+    "search_border": 0.16,
+    "hide_scrollbars": true,
+    "all_bold": true,
+    "controls": {
+      "ghost_outline": 0.12,
+      "press_scale": 0.95,
+      "hover_scale": 1.2,
+      "arrow_hover": [
+        1.3,
+        30
+      ],
+      "button_fill": 0.06,
+      "button_hover": 0.06,
+      "accent_primary": true,
+      "hover_border": 0.2,
+      "press_cards": 0.97,
+      "press_chips": 0.95,
+      "press_rows": 0.98
+    },
+    "nav_item": {
+      "radius": 10,
+      "slide": 6,
+      "rail": true,
+      "hide_divider": true,
+      "rail_height": 48,
+      "hover_zoom": 1.05
+    },
+    "chip_look": {
+      "fill": 0.1,
+      "hover": 0.1,
+      "selected_fill": "white",
+      "selected_text": "#000000",
+      "weight": "medium",
+      "border": 0.08,
+      "selected_weight": "semibold",
+      "hover_lift": 6
+    },
+    "card_look": {
+      "shadow": [
+        8,
+        24,
+        0.45
+      ],
+      "title_px": 14,
+      "subtitle_alpha": 0.7,
+      "image_outline": 0.12,
+      "play_alpha": 0,
+      "play_hover_accent": true,
+      "lift_px": 7,
+      "play_ring": 0.12,
+      "play_hover_scale": 1.08,
+      "menu_hover_accent": true
+    },
+    "row_look": {
+      "height": 52,
+      "radius": 10,
+      "hover": 0.06,
+      "current": 0.05,
+      "current_color": "accent",
+      "separator": 0.04,
+      "hover_menu": true,
+      "hover_scale": 1.02,
+      "thumb_radius": 10,
+      "pad": 8
+    },
+    "menu_look": {
+      "hover": 0.1,
+      "alpha": 0.2,
+      "shadow": [
+        0,
+        0,
+        0
+      ],
+      "pop": [
+        0,
+        0.25
+      ],
+      "row_slide": 6,
+      "dialog_alpha": 0.25
+    },
+    "search_look": {
+      "height": 40,
+      "max_px": 800,
+      "color": "#eef6ff",
+      "drop_radius": 12,
+      "drop_ring": 0.1
+    },
+    "top_bar": {
+      "capsule_px": 1400,
+      "capsule": [
+        0,
+        26
+      ],
+      "logo_color2": "#ffffff",
+      "logo_text": "Annie",
+      "logo_color": "accent"
+    },
+    "heading_px": 26,
+    "header_title_px": 32,
+    "glass": {
+      "top_bar": [
+        0,
+        1,
+        1
+      ],
+      "bar": [
+        3.5,
+        1,
+        1
+      ],
+      "menu": [
+        80,
+        2.5,
+        1
+      ],
+      "search_drop": [
+        60,
+        2.2,
+        1
+      ],
+      "toast": [
+        3.5,
+        1,
+        1
+      ],
+      "dialog": [
+        3.5,
+        1,
+        1
+      ],
+      "card_play": [
+        3.5,
+        1,
+        1
+      ],
+      "title_card": [
+        6,
+        1,
+        1
+      ],
+      "tabs": [
+        3.5,
+        1,
+        1
+      ],
+      "switch": [
+        3.5,
+        1,
+        1
+      ],
+      "resume": [
+        3.5,
+        1,
+        1
+      ],
+      "instrumental": [
+        3.5,
+        1,
+        1
+      ],
+      "search": [
+        8,
+        1.75,
+        1
+      ]
+    },
+    "heading_tracking_em": -0.015,
+    "header_title_weight": "extra_bold",
+    "queue_upper": true,
+    "tabular_digits": true,
+    "page_saturation": 2.1,
+    "np_open_secs": 1.1,
+    "ui_fade_secs": 0.42,
+    "header_art_shadow": [
+      20,
+      50,
+      0.6
+    ],
+    "header_art_hover": 1.03,
+    "header_play_shadow": [
+      8,
+      24,
+      0.45
+    ]
+  }
+}

@@ -1,0 +1,315 @@
+{
+  "id": "purple-power",
+  "name": "purple power",
+  "creators": [
+    "elqiwis"
+  ],
+  "blurb": "its purple with green and its cool i guess",
+  "source": "soniv themes: https://themes.soniv.my.id/theme/purple-power v1",
+  "background": {
+    "mode": "cover_fullbleed",
+    "solid": "#000000",
+    "solid_light": "white",
+    "saturation": 0.8,
+    "np_dim": 0.45,
+    "np_contrast": 1.1
+  },
+  "accent": "#50009f",
+  "lyrics": {
+    "agent_align": "only_v1_left",
+    "font": "Google Sans Flex",
+    "font_rem": [
+      [
+        0,
+        4.2
+      ]
+    ],
+    "fullscreen_scale": 1.2,
+    "dim_alpha": 0.2,
+    "sung_color": "#00ff80",
+    "past": [
+      [
+        0,
+        4
+      ]
+    ],
+    "upcoming": [
+      [
+        1,
+        1.5
+      ],
+      [
+        1,
+        3
+      ],
+      [
+        1,
+        5
+      ],
+      [
+        1,
+        8
+      ]
+    ],
+    "opacity_transition": {
+      "secs": 0.4
+    },
+    "blur_transition": {
+      "secs": 0.4
+    },
+    "line_ease": [
+      0,
+      0,
+      0.58,
+      1
+    ],
+    "past_opacity_transition": {
+      "secs": 0.6
+    },
+    "past_blur_transition": {},
+    "line_fade_secs": 0.4,
+    "letter_wave": {
+      "on": false
+    },
+    "wobble": false,
+    "word_rise_px": 3,
+    "word_rise_secs": 0.2,
+    "glow_color": "accent",
+    "glow_alpha": 0.85,
+    "long_glow_alpha": 1,
+    "word_rise_ratio": 1,
+    "scroll_secs": 0.4
+  },
+  "cover": {
+    "shape": "record",
+    "radius": 20,
+    "radius_pct": 1,
+    "size": 0.85,
+    "size_vh": 0.49,
+    "shadow_blur": 48,
+    "shadow_offset": 24,
+    "outline": [
+      1,
+      0.08
+    ],
+    "shadow2": [
+      4,
+      8,
+      0.1
+    ],
+    "fullscreen": {}
+  },
+  "now_playing": {
+    "title_px": 25,
+    "switch": {
+      "stroke": 0.3,
+      "back_black": true
+    },
+    "artist_alpha": 0.82,
+    "title_weight": "light",
+    "panel_frac": [
+      0.42,
+      0.5
+    ],
+    "fullscreen_title_card": {
+      "fill": 0.04,
+      "stroke": 0.08,
+      "radius": 20,
+      "shadow": [
+        16,
+        32,
+        0.15
+      ],
+      "attached": true,
+      "pad": 24
+    }
+  },
+  "chrome": {
+    "radius": 16,
+    "player_bar": "floating",
+    "bar_height": 63,
+    "bar_radius": 24,
+    "bar_color": "#310062",
+    "bar_margin": [
+      14,
+      20
+    ],
+    "bar_max_px": 1200,
+    "progress_px": 5,
+    "progress_color": "#008000",
+    "progress_radius": 3,
+    "play_button": "ghost",
+    "thumb_disc_secs": 8,
+    "thumb_px": 49,
+    "thumb_radius": 6,
+    "bar_title_px": 15.5,
+    "bar_title_weight": "light",
+    "bar_byline_alpha": 0.7,
+    "bar_shadow": [
+      8,
+      32,
+      0.4
+    ],
+    "bar_border_alpha": 0.5,
+    "icon_scale": 0.95,
+    "icon_alpha": 0.75,
+    "progress_track": 0.17,
+    "progress_gradient": [
+      "black"
+    ],
+    "bar_pad": [
+      24,
+      0
+    ],
+    "transport_gap": 1.05,
+    "transport_scale": 1.15,
+    "play_scale": 0.9,
+    "time_at": "under_transport",
+    "like_on_hover": true,
+    "progress_thumb_dot": true
+  },
+  "app": {
+    "font": "SF Pro Display",
+    "page_bg": "accent",
+    "sidebar": "glass",
+    "sidebar_alpha": 0.41,
+    "bar_alpha": 0.38,
+    "bar_border": true,
+    "nav": "text",
+    "chip": "tonal",
+    "chip_radius": 20,
+    "card_radius": 21,
+    "thumb_radius": 7,
+    "panel_radius": 17,
+    "menu_radius": 16,
+    "menu_border": 0.08,
+    "menu_color": "#121212",
+    "text_dim": "#008040",
+    "search_radius": 100,
+    "search_alpha": 0.5,
+    "hide_scrollbars": true,
+    "all_bold": true,
+    "controls": {
+      "ghost_outline": 0.12,
+      "press_scale": 0.95,
+      "button_fill": 0.06,
+      "button_hover": 0.06,
+      "accent_primary": true,
+      "hover_border": 0.2
+    },
+    "nav_item": {
+      "radius": 6,
+      "hover": 0.1,
+      "rail": true,
+      "rail_px": 125,
+      "rail_labels": true,
+      "hide_divider": true,
+      "rail_height": 72
+    },
+    "chip_look": {
+      "fill": 0.1,
+      "hover": 0.05,
+      "selected_fill": "white",
+      "selected_text": "#000000",
+      "weight": "medium",
+      "border": 0.08,
+      "selected_weight": "semibold"
+    },
+    "card_look": {
+      "hover_scale": 1.03,
+      "shadow": [
+        8,
+        24,
+        0.45
+      ],
+      "title_px": 14,
+      "subtitle_alpha": 0.7,
+      "image_outline": 0.12
+    },
+    "row_look": {
+      "height": 52,
+      "radius": 6,
+      "hover": 0.06,
+      "current": 0.08,
+      "current_color": "accent",
+      "separator": 0.04,
+      "hover_menu": true,
+      "thumb_radius": 10,
+      "pad": 8
+    },
+    "menu_look": {
+      "hover": 0.1,
+      "alpha": 0.3,
+      "icon_right": true,
+      "shadow": [
+        12,
+        40,
+        0.5
+      ]
+    },
+    "search_look": {
+      "height": 40,
+      "max_px": 800,
+      "color": "#141414",
+      "drop_radius": 12,
+      "drop_ring": 0.1
+    },
+    "top_bar": {
+      "capsule_px": 1170,
+      "capsule": [
+        0.7,
+        26
+      ],
+      "band_color": "#008040",
+      "logo_color2": "#008040",
+      "logo_in_bar": true,
+      "logo_text": "✞꧁(≧∇≦)/꧂✞",
+      "logo_color": "#008040"
+    },
+    "heading_px": 26,
+    "header_title_px": 32,
+    "glass": {
+      "top_bar": [
+        12,
+        1.8,
+        1
+      ],
+      "bar": [
+        30,
+        1.6,
+        1
+      ],
+      "menu": [
+        80,
+        2.5,
+        1
+      ],
+      "search_drop": [
+        60,
+        2.2,
+        1.1
+      ],
+      "title_card": [
+        6,
+        1,
+        1
+      ]
+    },
+    "heading_tracking_em": -0.015,
+    "header_title_weight": "extra_bold",
+    "queue_upper": true,
+    "tabular_digits": true,
+    "text_color": "#008040",
+    "header_art_shadow": [
+      20,
+      50,
+      0.6
+    ],
+    "header_art_hover": 1.03,
+    "header_play_shadow": [
+      8,
+      24,
+      0.45
+    ]
+  }
+}

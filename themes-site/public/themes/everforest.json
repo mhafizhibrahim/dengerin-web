@@ -1,0 +1,119 @@
+{
+  "id": "everforest",
+  "name": "Everforest",
+  "creators": [
+    "nmatic00"
+  ],
+  "blurb": "Theme that follows the everforest color-scheme. Solid background in home screen, and the animated album-art background in \"now playing\" view.",
+  "source": "soniv themes: https://themes.soniv.my.id/theme/everforest v3",
+  "background": {
+    "mode": "kawarp",
+    "solid": "#2d353b",
+    "solid_light": "#fdf6e3",
+    "np_dim": 0.85,
+    "scrim": 0.3
+  },
+  "accent": "#a7c080",
+  "lyrics": {
+    "font": "Figtree",
+    "rem": 16,
+    "sung_color": "#d3c6aa",
+    "agent_colors": [
+      "#d3c6aa",
+      "#83c092",
+      "#dbbc7f",
+      "#d699b6"
+    ],
+    "dim_from_agent": true,
+    "opacity_transition": {
+      "secs": 0.195
+    },
+    "blur_transition": {
+      "secs": 0.35
+    },
+    "glow_color": "#a7c080",
+    "roman_color": "#7fbbb3",
+    "trans_color": "#dbbc7f",
+    "pill_color": "#d3c6aa",
+    "pill_line_color": "#d3c6aa"
+  },
+  "cover": {
+    "radius": 12,
+    "shadow": 0.55
+  },
+  "now_playing": {
+    "title_align": "left",
+    "title_px": 28,
+    "artist_px": 17
+  },
+  "chrome": {
+    "radius": 6,
+    "player_bar": "floating",
+    "bar_height": 64,
+    "bar_radius": 16,
+    "bar_color": "#40474d",
+    "progress_px": 2,
+    "progress_color": "#a7c080",
+    "progress_radius": 100,
+    "play_button": "accent",
+    "thumb_disc_secs": 8,
+    "thumb_px": 47,
+    "bar_byline_px": 13,
+    "bar_shadow": [
+      0,
+      24,
+      0.45
+    ],
+    "volume_on_hover": true,
+    "transport_scale": 0.8,
+    "play_scale": 0.8,
+    "side_alpha": 0.75,
+    "progress_thumb_px": 6,
+    "tip_fill": "#3d484d",
+    "tip_text": "#d3c6aa",
+    "progress_thumb_pill": [
+      14,
+      8
+    ]
+  },
+  "app": {
+    "sidebar": "floating",
+    "sidebar_alpha": 0.2,
+    "sidebar_border": 0.17,
+    "bar_alpha": 0.33,
+    "bar_border": true,
+    "nav": "accent",
+    "chip": "accent",
+    "chip_radius": 16,
+    "card_radius": 16,
+    "panel_radius": 16,
+    "menu_radius": 16,
+    "menu_color": "#343f44",
+    "text_dim": "#9da9a0",
+    "search_radius": 21,
+    "accent_controls": true,
+    "controls": {
+      "accent_primary": true,
+      "press_cards": 1.1
+    },
+    "nav_item": {
+      "radius": 16,
+      "rail_px": 54
+    },
+    "card_look": {
+      "title_px": 14,
+      "play_hover_accent": true
+    },
+    "row_look": {
+      "thumb_px": 38,
+      "separator": 0.2,
+      "thumb_radius": 8
+    },
+    "menu_look": {
+      "alpha": 0.68
+    },
+    "squircle": true,
+    "scrollbar_color": "#859289",
+    "text_color": "#d3c6aa"
+  }
+}

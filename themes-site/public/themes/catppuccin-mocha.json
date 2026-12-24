@@ -1,0 +1,102 @@
+{
+  "id": "catppuccin-mocha",
+  "name": "Catppuccin Mocha",
+  "creators": [
+    "inventory69"
+  ],
+  "blurb": "Catppuccin Mocha for all of soniv: Base and Mantle surfaces, mauve accents, and lyrics that fill in mauve. In songs with several singers, each voice gets its own Catppuccin color. Unofficial, made with the Catppuccin palette.",
+  "source": "soniv themes: https://themes.soniv.my.id/theme/catppuccin-mocha v1",
+  "background": {
+    "mode": "solid",
+    "solid": "#1e1e2e",
+    "solid_light": "#eff1f5"
+  },
+  "accent": "#cba6f7",
+  "lyrics": {
+    "dim_alpha": 0.55,
+    "sung_color": "#cba6f7",
+    "agent_colors": [
+      "#cba6f7",
+      "#89b4fa",
+      "#a6e3a1",
+      "#fab387",
+      "#f5c2e7"
+    ],
+    "dim_from_agent": true,
+    "glow_color": "#cba6f7",
+    "glow_alpha": 0.2,
+    "roman_color": "#a6adc8",
+    "trans_color": "#a6adc8"
+  },
+  "cover": {
+    "radius": 12,
+    "shadow": 0.35
+  },
+  "chrome": {
+    "bar_color": "#181825",
+    "progress_color": "#cba6f7",
+    "play_button": "accent",
+    "thumb_radius": 6,
+    "tip_fill": "#313244",
+    "tip_text": "#cdd6f4"
+  },
+  "app": {
+    "sidebar": "solid",
+    "card_radius": 10,
+    "thumb_radius": 6,
+    "panel_radius": 12,
+    "menu_radius": 12,
+    "menu_border": 0.1,
+    "menu_color": "#181825",
+    "text_dim": "#a6adc8",
+    "search_radius": 12,
+    "nav_item": {
+      "radius": 10,
+      "hover": 0.06,
+      "selected": 1,
+      "selected_fill": "#313244"
+    },
+    "chip_look": {
+      "fill": 0.09,
+      "hover": 0.06,
+      "selected_fill": "#cba6f7",
+      "selected_text": "#1e1e2e"
+    },
+    "card_look": {
+      "play_color": "#cba6f7",
+      "play_glyph_color": "#1e1e2e"
+    },
+    "row_look": {
+      "hover": 0.06,
+      "current": 0.12,
+      "current_color": "accent"
+    },
+    "menu_look": {
+      "shadow": [
+        8,
+        24,
+        0.4
+      ],
+      "row_radius": 8
+    },
+    "search_look": {
+      "focus_color": "#cba6f7",
+      "focus_ring": 1.5,
+      "drop_radius": 12,
+      "open_color": "#313244"
+    },
+    "top_bar": {
+      "band_color": "#1e1e2e"
+    },
+    "toast_look": {
+      "color": "#313244",
+      "border": [
+        0.1,
+        1
+      ],
+      "text_color": "#cdd6f4"
+    },
+    "scrollbar_color": "#585b70",
+    "text_color": "#cdd6f4"
+  }
+}

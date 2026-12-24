@@ -1,0 +1,201 @@
+{
+  "id": "dynamic-background-blue-fanty-edit",
+  "name": "Dynamic Background Blue (Fanty edit)",
+  "creators": [
+    "FantySSJ"
+  ],
+  "blurb": "This is my version of chengggit's Dynamic Background, but in blue and with a few other tweaks to suit my personal taste",
+  "source": "soniv themes: https://themes.soniv.my.id/theme/dynamic-background-blue-fanty-edit v5",
+  "background": {
+    "mode": "solid",
+    "solid": "#00164d",
+    "solid_light": "#7aa7ff",
+    "speed": 6.66,
+    "page_dim": 0.2,
+    "reactive": 0,
+    "crossfade_secs": 1.5,
+    "beat_threshold": 0.75,
+    "auto_dim": 0.3,
+    "dither": 0.008,
+    "blur_passes": 10,
+    "video_backdrop": true
+  },
+  "accent": "#94b8ff",
+  "lyrics": {
+    "weight": "semibold",
+    "font": "Ohmanly",
+    "font_rem": [
+      [
+        0,
+        4
+      ]
+    ],
+    "past": [
+      [
+        0.4,
+        6
+      ]
+    ],
+    "upcoming": [
+      [
+        1,
+        6
+      ]
+    ],
+    "opacity_transition": {
+      "secs": 0.6
+    },
+    "blur_transition": {
+      "secs": 0.8
+    },
+    "pre_sharp_secs": 0.5,
+    "hover_reveal": true,
+    "glow_color": "#05eeff",
+    "glow_alpha": 1,
+    "long_glow_alpha": 1,
+    "resume_look": [
+      12,
+      0.1,
+      0
+    ],
+    "scroll_transition": {
+      "secs": 0.35
+    },
+    "scroll_opacity_transition": {},
+    "scroll_ease": [
+      0.42,
+      0,
+      0.58,
+      1
+    ]
+  },
+  "cover": {
+    "radius": 40,
+    "max_px": 400,
+    "shadow": 0.15,
+    "shadow_blur": 8,
+    "shadow_offset": 4,
+    "open_slide": 0.6,
+    "open_fade": true,
+    "overlay_gradient": [
+      0.5,
+      0
+    ],
+    "open_scale": 0.2,
+    "open_secs": 0.75
+  },
+  "now_playing": {
+    "artist_px": 18,
+    "title_max_px": 500,
+    "fullscreen_panel_frac": 0.53,
+    "header_autohide": true
+  },
+  "chrome": {
+    "player_bar": "floating",
+    "bar_radius": 40,
+    "bar_color": "#0055ff",
+    "progress_radius": 6,
+    "play_button": "bare",
+    "thumb_radius": 32,
+    "bar_title_weight": "bold",
+    "bar_byline_px": 14,
+    "bar_shadow": [
+      40,
+      24,
+      0.45
+    ],
+    "play_scale": 1.15
+  },
+  "app": {
+    "font": "Ohmanly",
+    "page_bg": "accent",
+    "sidebar": "floating",
+    "bar_alpha": 0.24,
+    "nav": "bar",
+    "chip": "tonal",
+    "chip_radius": 40,
+    "card_radius": 20,
+    "thumb_radius": 8,
+    "panel_radius": 24,
+    "text_dim": "#198dc8",
+    "search_radius": 12,
+    "search_alpha": 0.1,
+    "controls": {
+      "play_hover_scale": 1.2
+    },
+    "nav_item": {
+      "hover": 0.06,
+      "width": 256
+    },
+    "chip_look": {
+      "fill": 0.1,
+      "hover": 0.1,
+      "selected_fill": "white",
+      "selected_alpha": 0.2,
+      "selected_text": "accent"
+    },
+    "card_look": {
+      "image_zoom": 0.01,
+      "play_px": 40,
+      "play_alpha": 0.6,
+      "play_hover_scale": 1.2
+    },
+    "row_look": {
+      "height": 54,
+      "thumb_px": 38,
+      "hover": 0.1,
+      "hover_menu": true
+    },
+    "menu_look": {
+      "hover": 0.1,
+      "alpha": 0,
+      "shadow": [
+        4,
+        8,
+        0.2
+      ]
+    },
+    "search_look": {
+      "drop_radius": 12,
+      "accent_icon": true
+    },
+    "toast_look": {
+      "alpha": 0
+    },
+    "glass": {
+      "top_bar": [
+        8,
+        1,
+        1
+      ],
+      "menu": [
+        28,
+        1,
+        1
+      ],
+      "search_drop": [
+        28,
+        1,
+        1
+      ],
+      "toast": [
+        28,
+        1,
+        1
+      ],
+      "dialog": [
+        28,
+        1,
+        1
+      ]
+    },
+    "header_image_alpha": 0.8,
+    "header_gradient": [
+      0.5,
+      0
+    ],
+    "np_open_secs": 0.65,
+    "text_color": "#6b8fd6",
+    "ui_fade_secs": 0.4
+  }
+}

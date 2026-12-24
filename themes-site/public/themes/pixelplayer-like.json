@@ -1,0 +1,293 @@
+{
+  "id": "pixelplayer-like",
+  "name": "PixelPlayer-like",
+  "creators": [
+    "weizhuangzhe0817"
+  ],
+  "blurb": "Entirely LLM-made: an AI used adlifarizi/PixelPlayerDesktop screenshots as a visual reference to create an independent theme, refining it over several rounds of screenshots and tweaks",
+  "source": "soniv themes: https://themes.soniv.my.id/theme/pixelplayer-like v1",
+  "background": {
+    "mode": "kawarp",
+    "solid": "#0f1115",
+    "saturation": 1.1,
+    "speed": 1.5,
+    "np_dim": 0.68,
+    "page_dim": 0.35,
+    "reactive": 2,
+    "audio_speed": 4,
+    "crossfade_secs": 1,
+    "beat_threshold": 0.75,
+    "auto_dim": 0.3,
+    "video_backdrop": true,
+    "video": {
+      "saturation": 1.5,
+      "dither": 0.008,
+      "auto_dim": 0.3,
+      "blur_passes": 8
+    }
+  },
+  "accent": "#80d6fe",
+  "lyrics": {
+    "weight": "semibold",
+    "font": "Google Sans Flex",
+    "line_height": 1.45,
+    "anchor": 0.42,
+    "dim_alpha": 0.32,
+    "past": [
+      [
+        0.45,
+        3
+      ]
+    ],
+    "upcoming": [
+      [
+        0.65,
+        0
+      ]
+    ],
+    "opacity_transition": {
+      "secs": 0.35
+    },
+    "blur_transition": {
+      "secs": 0.35
+    },
+    "past_opacity_transition": {
+      "secs": 0.35
+    },
+    "past_blur_transition": {
+      "secs": 0.35
+    },
+    "rest_scale": 0.8,
+    "scale_secs": 0.3,
+    "letter_wave": {
+      "secs": 1.5,
+      "emphasis": 1.05
+    },
+    "wobble": false,
+    "word_bounce": {
+      "lift": 0.05,
+      "scale": 1,
+      "secs": 1.75,
+      "settle": 0.085
+    },
+    "glow_alpha": 0.25,
+    "long_glow_alpha": 0.25,
+    "instrumental": "dots",
+    "credits_weight": "medium",
+    "instrumental_glow": 0.4
+  },
+  "cover": {
+    "radius": 16,
+    "shadow": 0.45,
+    "shadow_blur": 50
+  },
+  "now_playing": {
+    "title_px": 26,
+    "switch": {
+      "back": 0.15,
+      "selected": 0.14,
+      "radius": 21,
+      "stroke": 0.12,
+      "back_black": true,
+      "shadow": [
+        0,
+        6,
+        0.3
+      ],
+      "plain": true
+    },
+    "title_weight": "medium",
+    "artist_weight": "medium",
+    "fullscreen_title_weight": "semibold"
+  },
+  "chrome": {
+    "player_bar": "floating",
+    "bar_height": 70,
+    "bar_radius": 24,
+    "bar_color": "#161b23",
+    "bar_margin": [
+      16,
+      14
+    ],
+    "progress_at": "bottom",
+    "progress_color": "#80d6fe",
+    "thumb_px": 44,
+    "thumb_radius": 22,
+    "bar_title_px": 14,
+    "bar_byline_px": 12,
+    "progress_track": 0.28,
+    "time_weight": "medium",
+    "time_alpha": 0.85,
+    "progress_thumb_color": "#80d6fe"
+  },
+  "app": {
+    "font": "Google Sans Flex",
+    "sidebar_border": 0.12,
+    "card_radius": 12,
+    "card_fill": 0.04,
+    "card_stroke": 0.1,
+    "thumb_radius": 8,
+    "menu_radius": 14,
+    "menu_border": 0.1,
+    "menu_color": "#1d232b",
+    "text_dim": "#aeb9c6",
+    "search_radius": 19,
+    "search_alpha": 1,
+    "search_border": 0.08,
+    "accent_controls": true,
+    "sheet": [
+      0.04,
+      16
+    ],
+    "controls": {
+      "ghost_outline": 0.12,
+      "press_scale": 0.96,
+      "hover_scale": 1.02,
+      "press_fill": 0.3,
+      "shadow": [
+        3,
+        7,
+        0.1
+      ],
+      "press_cards": 0.98,
+      "press_chips": 0.97,
+      "press_rows": 0.99,
+      "play_hover_scale": 1.1,
+      "spring": true
+    },
+    "nav_item": {
+      "radius": 19,
+      "height": 38,
+      "hover": 0.07,
+      "selected": 1,
+      "slide": 3,
+      "width": 220,
+      "press": 0.3,
+      "selected_fill": "#2e3d55"
+    },
+    "chip_look": {
+      "height": 32,
+      "fill": 0.07,
+      "hover": 0.05,
+      "selected_fill": "#2e3d55",
+      "selected_text": "#ffffff",
+      "weight": "medium"
+    },
+    "card_look": {
+      "hover_scale": 1.02,
+      "shadow": [
+        6,
+        24,
+        0.35
+      ],
+      "title_px": 14,
+      "image_zoom": 0.03,
+      "image_dim": 0.18,
+      "lift_px": 3
+    },
+    "row_look": {
+      "height": 62,
+      "radius": 12,
+      "hover": 0.08,
+      "current": 1,
+      "current_color": "#21559c",
+      "hover_scale": 1.02,
+      "thumb_radius": 20,
+      "pad": 12,
+      "byline_alpha": 0.85
+    },
+    "menu_look": {
+      "row_px": 34,
+      "shadow": [
+        8,
+        24,
+        0.4
+      ],
+      "row_radius": 10,
+      "pop": [
+        0.96,
+        0.18
+      ],
+      "item_slide": 4,
+      "separator": 0.08,
+      "row_slide": 4
+    },
+    "search_look": {
+      "height": 38,
+      "max_px": 400,
+      "color": "#1d232b",
+      "focus_color": "#80d6fe",
+      "focus_ring": 1.5,
+      "drop_radius": 19,
+      "open_color": "#1d232b",
+      "drop_ring": 0.08,
+      "item_radius": 10,
+      "drop_grow": true,
+      "drop_alpha": 1
+    },
+    "top_bar": {
+      "band": [
+        0.5,
+        64
+      ],
+      "band_color": "#0f1115",
+      "logo_color2": "#ffffff",
+      "logo_in_bar": true,
+      "logo_text": "Music",
+      "logo_color": "#ffffff"
+    },
+    "toast_look": {
+      "color": "#232b36",
+      "border": [
+        0.12,
+        1
+      ],
+      "secs": 3,
+      "text_color": "#e9ebee"
+    },
+    "toggle_look": {
+      "size": [
+        44,
+        24
+      ],
+      "knob": 18
+    },
+    "scrollbar": [
+      6,
+      0.4
+    ],
+    "heading_px": 20,
+    "heading_weight": "semibold",
+    "page_wash": [
+      0.18,
+      700
+    ],
+    "page_wash_color": "#27435f",
+    "page_rise_px": 8,
+    "header_title_px": 30,
+    "glass": {
+      "search_drop": [
+        24,
+        1,
+        1
+      ]
+    },
+    "morph_loader": true,
+    "heading_tracking_em": -0.01,
+    "input": {
+      "radius": 10,
+      "focus_px": 1.5,
+      "focus_white": 0.35
+    },
+    "np_open_secs": 0.5,
+    "text_color": "#e9ebee",
+    "ui_fade_secs": 0.25,
+    "queue_look": {
+      "thumb_radius": 20,
+      "radius": 12,
+      "pad": 10,
+      "hover_border": 0.12,
+      "side_pad": 4
+    }
+  }
+}

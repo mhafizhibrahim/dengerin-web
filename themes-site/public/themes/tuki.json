@@ -1,0 +1,75 @@
+{
+  "id": "tuki",
+  "name": "Tuki",
+  "creators": [
+    "Alejopek"
+  ],
+  "blurb": "Glassy floating bars",
+  "source": "soniv themes: https://themes.soniv.my.id/theme/tuki v1",
+  "background": {
+    "mode": "kawarp",
+    "saturation": 2.05,
+    "np_dim": 0.35
+  },
+  "accent": "cover",
+  "lyrics": {
+    "weight": "semibold",
+    "font": "Roboto",
+    "font_rem": [
+      [
+        0,
+        4.5
+      ]
+    ],
+    "line_height": 1.4,
+    "anchor": 0.55,
+    "dim_alpha": 0.01,
+    "rest_scale": 0.78,
+    "glow_alpha": 1
+  },
+  "cover": {
+    "layout": "cover_hero",
+    "shape": "circle"
+  },
+  "now_playing": {
+    "title_px": 27,
+    "switch": {
+      "at_corner": true,
+      "plain": true
+    }
+  },
+  "chrome": {
+    "player_bar": "floating",
+    "bar_height": 70,
+    "bar_radius": 30,
+    "progress_at": "above_transport"
+  },
+  "app": {
+    "font": "Roboto",
+    "page_bg": "static",
+    "sidebar": "floating",
+    "sidebar_full_height": true,
+    "bar_alpha": 0.06,
+    "nav": "inverse",
+    "chip": "outline",
+    "chip_radius": 40,
+    "card_radius": 24,
+    "thumb_radius": 22,
+    "panel_radius": 28,
+    "search_alpha": 0,
+    "hide_scrollbars": true,
+    "nav_item": {
+      "hover": 0.18,
+      "rail": true,
+      "rail_px": 86,
+      "hide_divider": true
+    },
+    "search_look": {
+      "max_px": 514
+    },
+    "morph_loader": true,
+    "queue_look": {
+      "thumb_radius": 1
+    }
+  }
+}

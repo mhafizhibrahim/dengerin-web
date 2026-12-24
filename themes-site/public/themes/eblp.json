@@ -1,0 +1,121 @@
+{
+  "id": "eblp",
+  "name": "Even Better Lyrics Plus",
+  "creators": [
+    "boidushya",
+    "noah"
+  ],
+  "blurb": "Large Switzer lyrics; sung lines fade back and blur while upcoming ones stay brighter, over a vivid cover warp with a slowly turning blurred cover behind it.",
+  "source": "Better Lyrics: better-lyrics/theme-eblp 1.0.7 | soniv themes: https://themes.soniv.my.id/theme/eblp v1",
+  "background": {
+    "mode": "kawarp",
+    "saturation": 2,
+    "speed": 3.33,
+    "scale": 1.25,
+    "np_dim": 0.75,
+    "reactive": 2,
+    "audio_speed": 4,
+    "layer": {
+      "opacity": 0.5,
+      "pulse_secs": 8,
+      "pulse": 0.05,
+      "rotate_secs": 30
+    },
+    "crossfade_secs": 1,
+    "beat_threshold": 0.75,
+    "auto_dim": 0.55,
+    "auto_dim_from": 0.5,
+    "dither": 0.008,
+    "blur_passes": 8
+  },
+  "lyrics": {
+    "weight": "semibold",
+    "font": "Switzer",
+    "font_rem": [
+      [
+        0,
+        3
+      ],
+      [
+        1400,
+        4
+      ],
+      [
+        1600,
+        5
+      ],
+      [
+        1800,
+        6
+      ]
+    ],
+    "line_padding_rem": 0.5,
+    "padding_inline": [
+      20,
+      10
+    ],
+    "past": [
+      [
+        0.33,
+        2.5
+      ]
+    ],
+    "upcoming": [
+      [
+        0.66,
+        0
+      ]
+    ],
+    "opacity_transition": {
+      "frac": 0.5,
+      "secs": 0,
+      "delay": 0.166
+    },
+    "blur_transition": {
+      "frac": 0.3333,
+      "secs": 0,
+      "delay": 0.4
+    },
+    "hover_reveal": true,
+    "hover_scale": 1.01,
+    "letter_wave": {
+      "crest": 0.04,
+      "settle": 0.015,
+      "secs": 0.75,
+      "emphasis": 1.09
+    },
+    "wobble": false,
+    "glow_alpha": 0.0001,
+    "long_glow_alpha": 1,
+    "background_em": 0.9,
+    "hide_instrumental_only": true,
+    "padding_top": 10
+  },
+  "cover": {
+    "radius": 20,
+    "max_px": 600,
+    "outline": [
+      1,
+      0.1
+    ]
+  },
+  "now_playing": {
+    "switch": {
+      "back": 0.1,
+      "selected": 0.1
+    },
+    "panel_frac": [
+      0.5,
+      0.45
+    ],
+    "video_lyrics": true,
+    "video_panel_frac": [
+      0.5,
+      0.45
+    ]
+  },
+  "chrome": {
+    "byline_marquee": true,
+    "marquee_fade": 15
+  }
+}

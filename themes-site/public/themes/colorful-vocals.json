@@ -1,0 +1,52 @@
+{
+  "id": "colorful-vocals",
+  "name": "Colorful Vocals",
+  "creators": [
+    "adaliea"
+  ],
+  "blurb": "Each singer gets their own pastel colour, with a soft glow on sung words, over a dim, punchy reactive backdrop.",
+  "source": "Better Lyrics: adaliea/blyrics-colorful-vocals 1.0.0 | soniv themes: https://themes.soniv.my.id/theme/colorful-vocals v1",
+  "background": {
+    "mode": "kawarp",
+    "speed": 0.87,
+    "scale": 1.25,
+    "np_dim": 0.26,
+    "reactive": 5.4,
+    "audio_speed": 7.4,
+    "crossfade_secs": 1,
+    "beat_threshold": 0.125,
+    "dither": 0.008,
+    "blur_passes": 8
+  },
+  "lyrics": {
+    "agent_align": "same",
+    "agent_colors": [
+      "#f0f0f0",
+      "#99ccff",
+      "#ff99cc",
+      "#cc99ff",
+      "#ffcc99",
+      "#99ffcc",
+      "#ccffcc",
+      "#ccff99",
+      "#ffccff",
+      "#ffffcc"
+    ],
+    "dim_from_agent": true,
+    "glow_color": "#f0f0f0",
+    "glow_alpha": 0.8,
+    "long_glow_alpha": 0.8,
+    "agent_glow": [
+      "#f0f0f0",
+      "#99ccff",
+      "#ff99cc",
+      "#cc99ff",
+      "#ffcc99",
+      "#99ffcc",
+      "#ccffcc",
+      "#ccff99",
+      "#ffccff",
+      "#ffffcc"
+    ]
+  }
+}

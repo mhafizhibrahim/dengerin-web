@@ -1,0 +1,170 @@
+{
+  "id": "froatia",
+  "name": "Froatia",
+  "creators": [
+    "abdou-da0wew"
+  ],
+  "blurb": "It looks like the current playing song's artist.. and the song itself",
+  "source": "soniv themes: https://themes.soniv.my.id/theme/froatia v1",
+  "background": {
+    "mode": "kawarp",
+    "solid": "#0c0a0e",
+    "saturation": 3,
+    "speed": 2.05,
+    "scale": 1,
+    "np_dim": 0.9,
+    "page_dim": 0.92,
+    "reactive": 3,
+    "audio_speed": 0.17,
+    "scrim": 0.55,
+    "scrim_across": true,
+    "crossfade_secs": 1.48,
+    "auto_dim_from": 0.39,
+    "dither": 0.154,
+    "np_contrast": 0.9
+  },
+  "accent": "cover",
+  "lyrics": {
+    "weight": "extra_bold",
+    "font": "DM Sans",
+    "rem": 16,
+    "font_rem": [
+      [
+        0,
+        3.2
+      ]
+    ],
+    "fullscreen_scale": 1.35,
+    "letter_spacing_em": 0.01,
+    "line_padding_rem": 3,
+    "agent_colors": [
+      "#ffffff",
+      "accent",
+      "black"
+    ],
+    "dim_from_agent": true,
+    "upcoming": [
+      [
+        0,
+        0
+      ]
+    ],
+    "upcoming_line_synced": [
+      [
+        0,
+        0
+      ]
+    ],
+    "opacity_transition": {
+      "secs": 0.195
+    },
+    "blur_transition": {
+      "secs": 0.35
+    },
+    "pre_sharp_secs": 0.46,
+    "glow_color": "accent",
+    "glow_alpha": 0.85
+  },
+  "cover": {
+    "shape": "circle",
+    "radius": 12,
+    "radius_pct": 0.66,
+    "spin_secs": 42.57,
+    "record_details": true,
+    "brightness": 0.9,
+    "size": 0.95,
+    "size_vh": 0.6,
+    "shadow": 0.85,
+    "shadow_blur": 180,
+    "size_steps": [
+      [
+        15,
+        0
+      ]
+    ],
+    "top_only": true,
+    "disc_slide_secs": 0.34,
+    "hover_dim": 0.22
+  },
+  "now_playing": {
+    "title_px": 33,
+    "artist_px": 19,
+    "info_card_text_only": true,
+    "title_weight": "extra_bold",
+    "cover_controls": true,
+    "video_lyrics": true,
+    "no_lyrics": {
+      "icon": true
+    },
+    "cover_play_bare": true,
+    "fullscreen_progress_px": 1,
+    "fullscreen_title_weight": "semibold",
+    "cover_play_hover": 0.51,
+    "fullscreen_text_px": [
+      46,
+      32
+    ]
+  },
+  "chrome": {
+    "glass": 1.1,
+    "radius": 19,
+    "player_bar": "floating",
+    "bar_height": 74,
+    "bar_radius": 31,
+    "play_button": "accent",
+    "thumb_disc_secs": 8,
+    "thumb_px": 58,
+    "thumb_radius": 31,
+    "bar_title_px": 17,
+    "bar_shadow": [
+      0,
+      24,
+      0.45
+    ],
+    "bar_border_alpha": 0.07,
+    "bar_np_alpha": 0.5,
+    "bar_cover_alpha": 0.08,
+    "byline_marquee": true,
+    "thumb_glow": [
+      16,
+      0.5
+    ],
+    "thumb_glow_color": "accent",
+    "tip_fill": "accent",
+    "tip_text": "black",
+    "marquee_secs": 8
+  },
+  "app": {
+    "font": "Google Sans Flex",
+    "page_bg": "same",
+    "sidebar": "glass",
+    "sidebar_alpha": 0.56,
+    "sidebar_border": 0.73,
+    "bar_alpha": 0.49,
+    "bar_border": true,
+    "nav": "bar",
+    "card_radius": 8,
+    "thumb_radius": 5,
+    "panel_radius": 14,
+    "text_dim": "#b2acba",
+    "search_radius": 28,
+    "accent_controls": true,
+    "glass": {
+      "bar": [
+        25,
+        1.5,
+        1
+      ],
+      "search_drop": [
+        1,
+        1,
+        1
+      ]
+    },
+    "morph_loader": true,
+    "squircle": true,
+    "dialog_bottom_line": true,
+    "text_color": "accent",
+    "ui_fade_secs": 1
+  }
+}

@@ -1,0 +1,261 @@
+{
+  "id": "grayspin",
+  "name": "Grayspin",
+  "creators": [
+    "nekrqmantik"
+  ],
+  "blurb": "Gray toned theme that lets your album art set the mood. Features a softly animated background drawn from the current cover, glowing lyrics with a slowly spinning record, frosted menu, complemented by a translucent glass sidebar.",
+  "source": "soniv themes: https://themes.soniv.my.id/theme/grayspin v5",
+  "background": {
+    "mode": "cover_fullbleed",
+    "solid": "black",
+    "speed": 2,
+    "np_dim": 0.15,
+    "crossfade_secs": 2.5,
+    "crossfade_delay": 2.5,
+    "dither": -0.006,
+    "blur_passes": 1
+  },
+  "accent": "#ffffff",
+  "lyrics": {
+    "weight": "medium",
+    "font": "Bahnschrift",
+    "line_height": 1.38,
+    "line_padding_rem": 1.35,
+    "anchor": 0.4,
+    "dim_alpha": 0.5,
+    "sung_color": "#ffffff",
+    "past": [
+      [
+        0.5,
+        0.6
+      ],
+      [
+        0.4,
+        1.5
+      ],
+      [
+        0.3,
+        2
+      ],
+      [
+        0.2,
+        2.5
+      ]
+    ],
+    "upcoming": [
+      [
+        1,
+        0
+      ]
+    ],
+    "past_line_synced": [
+      [
+        0.6,
+        0
+      ]
+    ],
+    "upcoming_line_synced": [
+      [
+        0.35,
+        0
+      ]
+    ],
+    "opacity_transition": {
+      "secs": 0
+    },
+    "line_ease": [
+      0.5,
+      1,
+      2,
+      3
+    ],
+    "scroll_opacity": 0.5,
+    "hover_opacity": 0.8,
+    "hover_scale": 1.08,
+    "rest_scale": 0.9,
+    "active_scale": 1.1,
+    "scale_secs": 0.23,
+    "letter_wave": {
+      "on": false,
+      "glow_rem": 4
+    },
+    "wobble": false,
+    "wobble_secs": 0.49,
+    "sweep_lead": 0.25,
+    "sweep_ratio": 1.9,
+    "glow_ratio": 3.59,
+    "glow_color": "#ffffff",
+    "glow_alpha": 1,
+    "long_glow_alpha": 0.37,
+    "stroke_color": "accent",
+    "instrumental": "glyph",
+    "instrumental_breathe": [
+      1,
+      1.05,
+      1.5
+    ],
+    "edge_fade": [
+      0.06,
+      0.06
+    ],
+    "sweep_end": [
+      1.7,
+      1.8
+    ],
+    "instrumental_glow": 0.6,
+    "resume_look": [
+      10,
+      0.13,
+      0.2
+    ],
+    "scroll_transition": {
+      "secs": 0.3
+    },
+    "panel_reveal": true,
+    "scroll_secs": 0.7,
+    "scroll_ease": [
+      0.165,
+      0.84,
+      0.44,
+      1
+    ],
+    "scroll_offset": 0.3,
+    "early_scroll": 0
+  },
+  "cover": {
+    "shape": "record",
+    "radius_pct": 0.08,
+    "spin_secs": 180,
+    "size": 0.95,
+    "outline": [
+      1,
+      0.1
+    ]
+  },
+  "now_playing": {
+    "switch": {
+      "back": 0.1,
+      "selected": 0.15,
+      "stroke": 0.1,
+      "back_black": true
+    },
+    "title_weight": "semibold",
+    "video_lyrics": true,
+    "no_lyrics_text": "No lyrics",
+    "no_lyrics": {
+      "icon": true
+    }
+  },
+  "chrome": {
+    "progress_at": "above_transport",
+    "progress_color": "white",
+    "progress_thumb": false,
+    "play_button": "ghost",
+    "thumb_px": 49,
+    "thumb_radius": 3.2,
+    "bar_border_alpha": 0.1,
+    "icon_alpha": 0.9,
+    "progress_alpha": 0.6,
+    "progress_track": 0.1,
+    "time_weight": "light",
+    "time_alpha": 0.87,
+    "bar_np_alpha": 0.1,
+    "bar_cover_alpha": 0.15,
+    "byline_marquee": true,
+    "progress_thumb_px": 4,
+    "bar_np_border": false,
+    "bar_edge_top": true,
+    "bar_docked_shadow": [
+      86,
+      0.3
+    ],
+    "tip_fill": "#ffffff",
+    "tip_text": "#000000"
+  },
+  "app": {
+    "font": "Bahnschrift",
+    "page_bg": "same",
+    "page_dim": 0.6,
+    "sidebar": "glass",
+    "sidebar_alpha": 0.35,
+    "bar_alpha": 0.7,
+    "bar_border": true,
+    "chip": "outline",
+    "card_radius": 10,
+    "menu_radius": 1,
+    "menu_color": "#1f1f1f",
+    "text_dim": "#a3a3a3",
+    "search_radius": 15,
+    "search_alpha": 0.1,
+    "search_border": 0.2,
+    "controls": {
+      "idle_alpha": 0.9,
+      "press_chips": 1.05
+    },
+    "nav_item": {
+      "radius": 20,
+      "height": 40,
+      "hover": 0.1
+    },
+    "card_look": {
+      "hover_scale": 1.03,
+      "play_alpha": 0.2,
+      "play_ring": 0.1
+    },
+    "row_look": {
+      "thumb_px": 50,
+      "hover": 0.1,
+      "current": 0.08,
+      "current_bar": 0.5,
+      "menu_dots_across": true,
+      "hover_scale": 1.01,
+      "hover_border": 0.15
+    },
+    "menu_look": {
+      "row_px": 40,
+      "hover": 0.1,
+      "alpha": 0,
+      "item_slide": 1,
+      "min_px": 220
+    },
+    "search_look": {
+      "drop_radius": 20,
+      "open_color": "#212121",
+      "attached": true,
+      "item_radius": 20
+    },
+    "top_bar": {
+      "logo_text": "૮꒰ ˶• ༝ •˶꒱ა",
+      "logo_color": "accent"
+    },
+    "toast_look": {
+      "color": "#212121",
+      "alpha": 0.4,
+      "border": [
+        0.36,
+        0.1
+      ],
+      "secs": 2.5
+    },
+    "scrollbar": [
+      5,
+      0.3
+    ],
+    "page_rise_px": 15,
+    "glass": {
+      "menu": [
+        5,
+        1,
+        1
+      ]
+    },
+    "squircle": true,
+    "scrollbar_home_hidden": true,
+    "queue_card": true,
+    "page_saturation": 0.8,
+    "np_open_secs": 0.4,
+    "ui_fade_secs": 0.2,
+    "header_art_hover": 0.96
+  }
+}

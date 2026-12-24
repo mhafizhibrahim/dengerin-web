@@ -1,0 +1,56 @@
+{
+  "id": "minimalism",
+  "name": "Minimalism",
+  "creators": [
+    "Reinaa-arc1"
+  ],
+  "blurb": "simple theme",
+  "source": "soniv themes: https://themes.soniv.my.id/theme/minimalism v1",
+  "background": {
+    "solid": "#0c0a0e",
+    "np_dim": 0.85,
+    "scrim": 0.3
+  },
+  "accent": "#ff3048",
+  "lyrics": {
+    "rem": 16,
+    "sung_color": "#86d6fe",
+    "opacity_transition": {
+      "secs": 0.195
+    },
+    "blur_transition": {
+      "secs": 0.35
+    },
+    "glow_alpha": 0.85
+  },
+  "cover": {
+    "shape": "circle",
+    "radius": 12,
+    "shadow": 1
+  },
+  "now_playing": {
+    "title_align": "left",
+    "title_px": 28,
+    "artist_px": 17
+  },
+  "chrome": {
+    "player_bar": "floating",
+    "bar_height": 75,
+    "bar_radius": 40,
+    "bar_color": "black",
+    "progress_color": "#73f2dd",
+    "play_button": "accent"
+  },
+  "app": {
+    "page_bg": "accent",
+    "sidebar": "floating",
+    "bar_alpha": 0.51,
+    "nav": "accent",
+    "chip_radius": 40,
+    "card_radius": 24,
+    "thumb_radius": 8,
+    "panel_radius": 17,
+    "text_dim": "#b2acba",
+    "search_radius": 21
+  }
+}

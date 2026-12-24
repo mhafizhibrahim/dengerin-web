@@ -1,0 +1,166 @@
+{
+  "id": "tiktok-tweaks",
+  "name": "Tiktok tweaks",
+  "creators": [
+    "DEADTUNA4"
+  ],
+  "blurb": "This is perfect for tiktok",
+  "source": "soniv themes: https://themes.soniv.my.id/theme/tiktok-tweaks v2",
+  "background": {
+    "mode": "kawarp",
+    "saturation": 3,
+    "scale": 1.44,
+    "page_dim": 0,
+    "reactive": 3,
+    "audio_speed": 0.36,
+    "crossfade_secs": 4.19,
+    "fullbleed_fade": true,
+    "video": {
+      "blur_passes": 1
+    },
+    "fullscreen_fullbleed": 0.2
+  },
+  "lyrics": {
+    "font_rem": [
+      [
+        0,
+        6
+      ]
+    ],
+    "fullscreen_scale": 1.6,
+    "letter_spacing_em": 0.02,
+    "line_padding_rem": 4.1,
+    "anchor": 0.23,
+    "agent_colors": [
+      "white",
+      "#b0b0b0",
+      "#8f8f8f",
+      "#756c6c",
+      "#766060",
+      "#835d5d"
+    ],
+    "dim_from_agent": true,
+    "opacity_transition": {
+      "frac": 2,
+      "secs": 1.2
+    },
+    "blur_transition": {
+      "frac": 3,
+      "secs": 1.2
+    },
+    "past_blur_transition": {
+      "frac": 1
+    },
+    "active_blur_transition": {
+      "frac": 1
+    },
+    "line_fade_secs": 2,
+    "glow_alpha": 0.6,
+    "balance": true,
+    "fullscreen_padding_rem": 4,
+    "exit_fade": [
+      1,
+      1
+    ],
+    "font_vw_full": [
+      5,
+      4,
+      40
+    ],
+    "scroll_transition": {},
+    "scroll_opacity_transition": {}
+  },
+  "cover": {
+    "shape": "record",
+    "fullscreen": {
+      "settle_fade": 1
+    }
+  },
+  "now_playing": {
+    "artist_px": 17,
+    "title_weight": "extra_bold",
+    "artist_weight": "light",
+    "title_card": {},
+    "cover_controls": true,
+    "fullscreen_padding": [
+      32,
+      20
+    ],
+    "header_autohide": true,
+    "fullscreen_title_card": {
+      "attached": true
+    }
+  },
+  "chrome": {
+    "glass": 0,
+    "radius": 28,
+    "player_bar": "floating",
+    "bar_radius": 11,
+    "progress_color": "white",
+    "progress_radius": 6,
+    "play_button": "ghost",
+    "bar_byline_px": 12.5,
+    "bar_border_alpha": 0.32,
+    "icon_scale": 1.2,
+    "progress_track": 0.3,
+    "volume_on_hover": true,
+    "marquee_fade": 40,
+    "transport_gap": 1.35,
+    "transport_scale": 1.25,
+    "play_scale": 1.25,
+    "like_hover_scale": 1.5,
+    "progress_thumb_px": 3,
+    "progress_thumb_dot": true,
+    "bar_np_no_edge": true,
+    "progress_thumb_pill": [
+      14,
+      8
+    ]
+  },
+  "app": {
+    "page_bg": "static",
+    "sidebar": "glass",
+    "sidebar_border": 0.04,
+    "nav": "bar",
+    "card_radius": 21,
+    "card_fill": 0.22,
+    "thumb_radius": 11,
+    "hover": 0,
+    "search_radius": 25,
+    "search_alpha": 0,
+    "search_border": 0.34,
+    "hide_scrollbars": true,
+    "nav_item": {
+      "height": 40,
+      "hover": 0.3,
+      "selected": 0.82,
+      "slide": 0.84
+    },
+    "card_look": {
+      "hover_scale": 1.28
+    },
+    "row_look": {
+      "height": 76,
+      "thumb_px": 61,
+      "radius": 17,
+      "hover": 0.19,
+      "current": 0.24,
+      "current_color": "white",
+      "current_bar": 0.5,
+      "hover_scale": 1.03,
+      "hover_border": 0.25,
+      "thumb_radius": 1
+    },
+    "heading_px": 38,
+    "immersive_header": 0.68,
+    "header_title_px": 97,
+    "heading_tracking_em": 0.165,
+    "header_image_alpha": 1,
+    "header_art_shadow": [
+      1,
+      1,
+      1
+    ],
+    "header_art_hover": 0.98
+  }
+}

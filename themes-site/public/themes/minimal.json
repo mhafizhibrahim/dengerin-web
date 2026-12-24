@@ -1,0 +1,141 @@
+{
+  "id": "minimal",
+  "name": "Minimal",
+  "creators": [
+    "semicolonhope"
+  ],
+  "blurb": "Calm line-by-line lyrics with no karaoke wipe, over a dim, unblurred cover backdrop.",
+  "source": "Better Lyrics: ramansg/Minimal 3.0.5 | soniv themes: https://themes.soniv.my.id/theme/minimal v1",
+  "background": {
+    "mode": "cover_fullbleed",
+    "np_dim": 0.22,
+    "crossfade_secs": 2.5,
+    "crossfade_delay": 2.5
+  },
+  "accent": "#ffffff",
+  "lyrics": {
+    "weight": "semibold",
+    "font": "Google Sans Flex",
+    "fullscreen_scale": 1.4,
+    "line_height": 1.5,
+    "line_padding_rem": 1.35,
+    "anchor": 0.4,
+    "fill": "line",
+    "dim_alpha": 1,
+    "past": [
+      [
+        0.6,
+        0
+      ]
+    ],
+    "upcoming": [
+      [
+        0.35,
+        0
+      ]
+    ],
+    "opacity_transition": {
+      "secs": 0.4
+    },
+    "scroll_opacity": 0.5,
+    "hover_opacity": 0.8,
+    "rest_scale": 1,
+    "letter_wave": {
+      "on": false
+    },
+    "wobble": false,
+    "glow_alpha": 0,
+    "long_glow_alpha": 0,
+    "instrumental": "glyph",
+    "instrumental_rem": 3.6,
+    "instrumental_breathe": [
+      1,
+      1.05,
+      1.5
+    ],
+    "instrumental_glow": 0.6,
+    "scroll_secs": 0.7,
+    "scroll_ease": [
+      0.215,
+      0.61,
+      0.355,
+      1
+    ],
+    "scroll_offset": 0.133
+  },
+  "cover": {
+    "radius_pct": 0.08,
+    "outline": [
+      1,
+      0.1
+    ]
+  },
+  "now_playing": {
+    "switch": {
+      "back": 0.1,
+      "selected": 0.15,
+      "stroke": 0.1
+    }
+  },
+  "chrome": {
+    "progress_color": "white",
+    "progress_thumb": false,
+    "play_button": "ghost",
+    "icon_alpha": 0.9,
+    "progress_alpha": 0.6,
+    "progress_track": 0.1,
+    "time_weight": "light",
+    "time_alpha": 0.87,
+    "bar_cover_alpha": 0.22,
+    "tip_fill": "#ffffff",
+    "tip_text": "#000000"
+  },
+  "app": {
+    "font": "Google Sans Flex",
+    "bar_alpha": 0,
+    "chip": "ghost",
+    "menu_radius": 13.92,
+    "text_dim": "#a3a3a3",
+    "search_radius": 20,
+    "search_alpha": 0.1,
+    "search_border": 0.1,
+    "controls": {
+      "idle_alpha": 0.9,
+      "ghost_outline": 0.12
+    },
+    "nav_item": {
+      "hover": 0.1
+    },
+    "row_look": {
+      "radius": 13.92,
+      "hover": 0.1,
+      "hover_border": 0.1
+    },
+    "menu_look": {
+      "hover": 0.1
+    },
+    "search_look": {
+      "drop_radius": 20,
+      "open_color": "#212121",
+      "attached": true,
+      "item_radius": 20
+    },
+    "toast_look": {
+      "color": "#212121",
+      "border": [
+        0.1,
+        1.5
+      ],
+      "radius": 20.88,
+      "secs": 2.5
+    },
+    "scrollbar": [
+      5,
+      0.3
+    ],
+    "immersive_header": 0.6,
+    "squircle": true,
+    "scrollbar_home_hidden": true,
+    "queue_card": true
+  }
+}

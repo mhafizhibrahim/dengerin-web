@@ -1,0 +1,207 @@
+{
+  "id": "elegant-akhil",
+  "name": "Elegant (Akhil)",
+  "creators": [
+    "AKHIL-4547"
+  ],
+  "blurb": "Its an improvised version of something already the best",
+  "source": "soniv themes: https://themes.soniv.my.id/theme/elegant-akhil v1",
+  "background": {
+    "saturation": 2.75,
+    "np_dim": 0.35,
+    "scrim": 0.15,
+    "np_contrast": 1.15
+  },
+  "lyrics": {
+    "fullscreen_scale": 1.333,
+    "glow_alpha": 0.65,
+    "fullscreen_inline": [
+      0,
+      5
+    ],
+    "resume_look": [
+      50,
+      0.1,
+      0.2
+    ],
+    "resume_text_px": 15,
+    "resume_black": true,
+    "resume_shadow": [
+      10,
+      10,
+      0.25
+    ],
+    "resume_fullscreen": [
+      200,
+      0.1
+    ]
+  },
+  "cover": {
+    "radius": 14,
+    "shadow_blur": 5,
+    "shadow_offset": 3,
+    "outline": [
+      1,
+      0.5
+    ],
+    "fullscreen": {
+      "radius": 0,
+      "no_outline": true
+    },
+    "padding": [
+      20,
+      10
+    ]
+  },
+  "now_playing": {
+    "video_radius": 14,
+    "switch": {
+      "back": 0.35,
+      "stroke": 0.2,
+      "back_black": true,
+      "shadow": [
+        4,
+        10,
+        0.15
+      ],
+      "y_offset_full": 30
+    },
+    "title_weight": "extra_bold",
+    "fullscreen_padding": [
+      125,
+      20
+    ]
+  },
+  "chrome": {
+    "player_bar": "floating",
+    "bar_height": 70,
+    "bar_radius": 14,
+    "bar_color": "black",
+    "progress_px": 4,
+    "progress_radius": 6,
+    "bar_title_weight": "bold",
+    "icon_scale": 1.2,
+    "time_weight": "semibold",
+    "volume_on_hover": true,
+    "like_hover_scale": 1.45
+  },
+  "app": {
+    "font": "Google Sans Flex",
+    "page_bg": "accent",
+    "sidebar": "floating",
+    "sidebar_alpha": 0.5,
+    "bar_border": true,
+    "chip_radius": 12,
+    "card_radius": 14,
+    "thumb_radius": 5,
+    "panel_radius": 14,
+    "menu_radius": 15,
+    "menu_color": "#000000",
+    "search_radius": 14,
+    "search_alpha": 0.91,
+    "search_border": 0.1,
+    "hide_scrollbars": true,
+    "controls": {
+      "press_cards": 0.95,
+      "press_chips": 0.95,
+      "press_rows": 0.93
+    },
+    "nav_item": {
+      "radius": 12,
+      "selected": 0.14,
+      "press": 0.79,
+      "scroll_fill": true,
+      "hover_zoom": 0.95
+    },
+    "chip_look": {
+      "fill": 0.05,
+      "hover": 0.18
+    },
+    "card_look": {
+      "play_alpha": 0.4,
+      "play_ring": 0.2,
+      "play_hover_scale": 1.15,
+      "play_hover_alpha": 0.75
+    },
+    "row_look": {
+      "radius": 10,
+      "hover": 0.03,
+      "pad": 5,
+      "byline_alpha": 0.75
+    },
+    "menu_look": {
+      "hover": 0.1,
+      "alpha": 0.5
+    },
+    "search_look": {
+      "drop_radius": 13,
+      "drop_ring": 0.2,
+      "item_radius": 10
+    },
+    "top_bar": {
+      "band_on_scroll": true,
+      "logo_in_bar": true,
+      "logo_text": "Akhil Reddy"
+    },
+    "toast_look": {
+      "color": "#ffffff",
+      "alpha": 0.75,
+      "border": [
+        1,
+        1
+      ],
+      "text_color": "#656565"
+    },
+    "strap_alpha": 0.75,
+    "glass": {
+      "top_bar": [
+        23,
+        1,
+        1
+      ],
+      "menu": [
+        30,
+        1,
+        1
+      ],
+      "search_drop": [
+        10,
+        1,
+        1
+      ],
+      "toast": [
+        15,
+        1,
+        1
+      ],
+      "dialog": [
+        30,
+        1,
+        1
+      ],
+      "card_play": [
+        15,
+        1,
+        1
+      ],
+      "switch": [
+        5,
+        1,
+        1
+      ],
+      "resume": [
+        20,
+        1,
+        1
+      ]
+    },
+    "squircle": true,
+    "dialog_bottom_line": true,
+    "queue_look": {
+      "thumb_radius": 5,
+      "pad": 15,
+      "hover_border": 0.13,
+      "current_gap": 10
+    }
+  }
+}

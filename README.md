@@ -109,12 +109,12 @@ Most YouTube Music desktop apps are the website running in a hidden browser. son
 
 ## Theme marketplace
 
-Community themes live on [themes.soniv.my.id](https://themes.soniv.my.id), where you can find more looks for the app and share your own.
+Community themes live on [themes.soniv.my.id](https://themes.soniv.my.id), where you can find more looks for the app.
 
-- **Browse and try:** search the gallery, sort by most downloaded, top rated or newest, and try each theme on a working copy of the app in four views before you install it.
+- **Browse:** search the gallery, sort by most downloaded, top rated or newest, and open a theme to see its preview and details.
 - **Install:** open a theme and press **Install in soniv**. The app asks to confirm, then installs and applies it. You can also paste a link to a theme's page into the app, or pick a file with **Settings › Themes › Import theme file**. **Settings › Themes** also shows the top community themes and a **Browse all themes** button.
 - **Remove:** installed themes are listed under **Installed** in **Settings › Themes**; right-click one and choose **Remove**.
-- **Make your own:** sign in with GitHub to build a theme in the editor, which shows the app as you change it, or to remix someone else's. A moderator checks each upload before anyone else can see it. Themes can be rated and reported.
+- **Make your own:** edit a theme file and import it with **Settings › Themes › Import theme file**.
 
 ## Installation
 

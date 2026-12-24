@@ -1,0 +1,73 @@
+{
+  "id": "goat-theam",
+  "name": "GOAT THEAM",
+  "creators": [
+    "ishangupta9999z-ui"
+  ],
+  "blurb": "THIS IS ONE OF THE BEST THEAM YOU WILL FIND . (USE IN DARK MODE)",
+  "source": "soniv themes: https://themes.soniv.my.id/theme/goat-theam v2",
+  "background": {
+    "mode": "kawarp",
+    "solid_light": "accent",
+    "saturation": 2.55,
+    "speed": 3,
+    "np_dim": 0.55,
+    "scrim": 0.3,
+    "np_contrast": 0.95,
+    "fullbleed_fade": true
+  },
+  "lyrics": {
+    "weight": "extra_bold",
+    "font": "Google Sans Flex",
+    "font_rem": [
+      [
+        0,
+        3.7
+      ]
+    ],
+    "roman_alpha": 0.55,
+    "roman_scale": 1.75,
+    "trans_alpha": 0.4,
+    "trans_scale": 0.5
+  },
+  "cover": {
+    "shape": "circle",
+    "size": 0.8,
+    "shadow": 0.5
+  },
+  "now_playing": {
+    "title_px": 32,
+    "artist_px": 18,
+    "title_weight": "extra_bold"
+  },
+  "chrome": {
+    "glass": 0,
+    "player_bar": "floating",
+    "bar_radius": 40,
+    "play_button": "bare",
+    "bar_cover_alpha": 0.04
+  },
+  "app": {
+    "page_bg": "same",
+    "sidebar_alpha": 0.2,
+    "bar_alpha": 0.24,
+    "bar_border": true,
+    "card_radius": 24,
+    "search_radius": 18,
+    "search_alpha": 0.11,
+    "top_bar": {
+      "logo_in_bar": true,
+      "logo_text": "MetalxMusic"
+    },
+    "heading_px": 25,
+    "heading_weight": "extra_bold",
+    "strap_alpha": 0,
+    "glass": {
+      "bar": [
+        25,
+        1.5,
+        1
+      ]
+    }
+  }
+}

@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="dark" />
+  <meta name="description" content="Browse and install community themes for soniv." />
+  <title>soniv themes</title>
+  <link rel="icon" href="https://soniv.my.id/favicon-32.png" type="image/png" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="shell">
+    <header class="top">
+      <a class="brand" href="/"><img src="https://soniv.my.id/icon-192.png" alt="" />soniv <span>themes</span></a>
+      <nav><a href="https://soniv.my.id">soniv.my.id</a></nav>
+    </header>
+
+    <section class="hero">
+      <p class="eyebrow">Community themes</p>
+      <h1>Make the player yours.</h1>
+      <p>Browse community-made looks, open one for details, and install it in soniv with a single click. Each theme restyles the whole app.</p>
+    </section>
+
+    <div class="controls">
+      <input class="search" id="search" type="search" placeholder="Search themes or creators" aria-label="Search themes" />
+      <select class="sort" id="sort" aria-label="Sort themes">
+        <option value="popular">Most downloaded</option>
+        <option value="top_rated">Top rated</option>
+        <option value="newest">Newest</option>
+      </select>
+      <span class="count" id="count"></span>
+    </div>
+    <div class="tags" id="tags"></div>
+
+    <main class="grid" id="grid"></main>
+
+    <footer>
+      soniv themes · Community themes are adapted from the <a href="https://github.com/better-lyrics/themes" rel="noopener">Better Lyrics theme store</a>, with credit to each creator.
+    </footer>
+  </div>
+  <script src="/gallery.js" type="module"></script>
+</body>
+</html>

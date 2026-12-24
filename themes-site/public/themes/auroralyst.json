@@ -1,0 +1,114 @@
+{
+  "id": "auroralyst",
+  "name": "Auroralyst",
+  "creators": [
+    "AethersZ57"
+  ],
+  "blurb": "A deep frosted glass theme and the name is Auroralyst inspired by MacOS Glassmorphine",
+  "source": "soniv themes: https://themes.soniv.my.id/theme/auroralyst v1",
+  "background": {
+    "mode": "kawarp"
+  },
+  "accent": "cover",
+  "lyrics": {
+    "weight": "extra_bold",
+    "font_rem": [
+      [
+        0,
+        4.1
+      ]
+    ],
+    "fullscreen_scale": 1.2
+  },
+  "cover": {
+    "layout": "lyrics_only"
+  },
+  "chrome": {
+    "player_bar": "floating",
+    "bar_height": 69,
+    "bar_radius": 8,
+    "bar_max_px": 1100,
+    "progress_at": "bottom",
+    "progress_color": "white",
+    "thumb_disc_secs": 8,
+    "thumb_px": 45,
+    "thumb_radius": 32,
+    "bar_shadow": [
+      0,
+      52,
+      0.45
+    ],
+    "bar_layout": "song_middle",
+    "bar_np_alpha": 0,
+    "bar_pad": [
+      20,
+      6
+    ],
+    "track_block": [
+      0.06,
+      12
+    ],
+    "bar_edge_color": "white",
+    "bar_edge_top": true,
+    "bar_docked_shadow": [
+      40,
+      0.4
+    ],
+    "progress_thumb_pill": [
+      14,
+      8
+    ]
+  },
+  "app": {
+    "page_bg": "static",
+    "sidebar": "floating",
+    "sidebar_alpha": 0.3,
+    "bar_alpha": 0,
+    "bar_border": true,
+    "nav": "inverse",
+    "chip": "tonal",
+    "search_alpha": 0,
+    "hide_scrollbars": true,
+    "all_bold": true,
+    "controls": {
+      "press_scale": 0.74
+    },
+    "nav_item": {
+      "radius": 1,
+      "height": 56,
+      "rail": true,
+      "bar_px": 24
+    },
+    "chip_look": {
+      "height": 28
+    },
+    "card_look": {
+      "shadow": [
+        1,
+        1,
+        1
+      ]
+    },
+    "row_look": {
+      "menu_dots_across": true
+    },
+    "heading_px": 26,
+    "glass": {
+      "top_bar": [
+        1,
+        1,
+        1
+      ],
+      "bar": [
+        25,
+        1.5,
+        1
+      ],
+      "menu": [
+        1,
+        1,
+        1
+      ]
+    }
+  }
+}
