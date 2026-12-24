@@ -1,38 +1,79 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="no-js">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0b0707" />
   <meta name="color-scheme" content="dark" />
   <title>soniv themes</title>
-  <link rel="icon" href="https://soniv.my.id/favicon-32.png" type="image/png" />
+  <meta name="description" content="Details and one-click install for a community theme in soniv." />
+  <link rel="icon" href="/favicon.ico" sizes="any" />
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700;800;900&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" />
   <link rel="stylesheet" href="/style.css" />
+  <script>document.documentElement.className = "js"</script>
 </head>
 <body>
-  <div class="shell">
-    <header class="top">
-      <a class="brand" href="/"><img src="https://soniv.my.id/icon-192.png" alt="" />soniv <span>themes</span></a>
-      <nav><a href="/">All themes</a><a href="https://soniv.my.id">soniv.my.id</a></nav>
-    </header>
+  <a class="skip" href="#main">Skip to content</a>
 
-    <main class="detail" id="detail">
-      <img class="shot" id="shot" alt="Theme preview" hidden />
-      <div>
-        <h1 id="name">Loading…</h1>
-        <p class="blurb" id="blurb"></p>
-        <div class="meta" id="meta"></div>
-        <div class="actions">
-          <a class="btn btn--primary" id="install" href="#">Install in soniv</a>
-          <a class="btn" id="download" href="#">Download theme file</a>
+  <header class="nav" id="nav">
+    <a class="nav__brand" href="/" aria-label="soniv themes home">
+      <img src="/icon-192.png" alt="" width="28" height="28" />soniv <span>themes</span>
+    </a>
+    <nav class="nav__links" aria-label="Sections">
+      <a href="/">All themes</a>
+      <a href="https://soniv.my.id/">soniv.my.id</a>
+      <a href="https://soniv.my.id/#download">Download</a>
+      <a href="https://soniv.my.id/#faq">FAQ</a>
+    </nav>
+    <div class="nav__actions">
+      <a class="btn btn--sm btn--primary" href="https://soniv.my.id/#download">Get soniv</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <div class="detail-wrap rise">
+      <div class="detail" id="detail">
+        <figure class="detail__shot" id="shot-wrap" hidden>
+          <img id="shot" alt="Theme preview" />
+        </figure>
+        <div class="detail__copy">
+          <p class="eyebrow" id="eyebrow">Community theme</p>
+          <h1 class="detail__title" id="name">Loading…</h1>
+          <p class="blurb" id="blurb"></p>
+          <ul class="meta" id="meta"></ul>
+          <ul class="detail__tags" id="detail-tags"></ul>
+          <div class="actions">
+            <a class="btn btn--primary" id="install" href="#">Install in soniv</a>
+            <a class="btn btn--ghost" id="download" href="#">Download theme file</a>
+          </div>
+          <div class="note" id="changelog">
+            <span class="note__k" id="note-k">install</span>
+            <span id="note-body"></span>
+          </div>
         </div>
-        <div class="note" id="changelog"></div>
       </div>
-    </main>
+    </div>
+  </main>
 
-    <footer>
-      soniv themes · Community themes are adapted from the <a href="https://github.com/better-lyrics/themes" rel="noopener">Better Lyrics theme store</a>, with credit to each creator.
-    </footer>
-  </div>
+  <footer class="footer">
+    <div class="footer__inner">
+      <div class="footer__brand">
+        <img src="/icon-192.png" alt="" width="32" height="32" loading="lazy" />
+        <div><b>soniv themes</b><span>Music, in a player of its own.</span></div>
+      </div>
+      <nav class="footer__links" aria-label="Project links">
+        <a href="/">All themes</a>
+        <a href="https://soniv.my.id/">soniv.my.id</a>
+        <a href="https://github.com/mhafizhibrahim/dengerin-web/releases/latest">Releases</a>
+        <a href="https://github.com/better-lyrics/themes" rel="noopener">Better Lyrics themes</a>
+        <a href="https://github.com/mhafizhibrahim/dengerin-web/blob/main/LICENSE" rel="noopener">GPL-3.0</a>
+      </nav>
+      <p class="footer__fine">Themes are adapted from the <a href="https://github.com/better-lyrics/themes" rel="noopener">Better Lyrics theme store</a>, with credit to each creator. soniv is an independent, unofficial music player.</p>
+    </div>
+  </footer>
   <script src="/theme.js" type="module"></script>
 </body>
 </html>

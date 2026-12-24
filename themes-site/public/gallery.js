@@ -3,6 +3,11 @@ const search = document.getElementById("search");
 const sort = document.getElementById("sort");
 const tags = document.getElementById("tags");
 const count = document.getElementById("count");
+const nav = document.getElementById("nav");
+
+const onScroll = () => nav.classList.toggle("is-scrolled", window.scrollY > 8);
+addEventListener("scroll", onScroll, { passive: true });
+onScroll();
 
 let items = [];
 let activeTag = "";
@@ -35,11 +40,13 @@ function render() {
     const by = item.owner?.name || item.owner?.login || "";
     const format = (n) => new Intl.NumberFormat("en-US").format(n || 0);
     return `<a class="card" href="/theme/${encodeURIComponent(item.slug)}">
-      ${image ? `<img class="shot" src="${image}" alt="${escapeHtml(item.name)} preview" loading="lazy" />` : '<div class="shot empty">No preview</div>'}
-      <div class="body">
-        <h2>${escapeHtml(item.name)}</h2>
-        <div class="meta">${by ? `by ${escapeHtml(by)} · ` : ""}${format(item.downloads)} downloads</div>
-        <div class="tags-mini">${(item.tags || []).slice(0, 4).map((t) => `<i>${escapeHtml(t)}</i>`).join("")}</div>
+      <div class="card__shot">
+        ${image ? `<img src="${image}" alt="${escapeHtml(item.name)} preview" loading="lazy" />` : '<div class="card__empty">No preview</div>'}
+      </div>
+      <div class="card__body">
+        <h3 class="card__title">${escapeHtml(item.name)}</h3>
+        <div class="card__meta">${by ? `by ${escapeHtml(by)} · ` : ""}${format(item.downloads)} downloads</div>
+        ${(item.tags || []).length ? `<ul class="card__tags">${(item.tags || []).slice(0, 4).map((t) => `<li>${escapeHtml(t)}</li>`).join("")}</ul>` : ""}
       </div>
     </a>`;
   }).join("");
@@ -54,7 +61,10 @@ async function load(sortBy) {
     for (const tag of item.tags || []) popular.set(tag, (popular.get(tag) || 0) + 1);
   }
   const top = [...popular.entries()].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([tag]) => tag);
-  tags.innerHTML = ['<button class="tag on" data-tag="">All</button>', ...top.map((tag) => `<button class="tag" data-tag="${escapeHtml(tag)}">${escapeHtml(tag)}</button>`)].join("");
+  tags.innerHTML = [
+    '<button class="tag" type="button" data-tag="" aria-pressed="true">All</button>',
+    ...top.map((tag) => `<button class="tag" type="button" data-tag="${escapeHtml(tag)}" aria-pressed="false">${escapeHtml(tag)}</button>`),
+  ].join("");
   render();
 }
 
@@ -64,7 +74,7 @@ tags.addEventListener("click", (event) => {
   const button = event.target.closest(".tag");
   if (!button) return;
   activeTag = button.dataset.tag || "";
-  for (const el of tags.querySelectorAll(".tag")) el.classList.toggle("on", el === button);
+  for (const el of tags.querySelectorAll(".tag")) el.setAttribute("aria-pressed", String(el === button));
   render();
 });
 
