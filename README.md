@@ -1,7 +1,7 @@
 <div align="center">
   <img src="assets/icon/icon.png" alt="soniv app icon" width="96">
   <h1>soniv</h1>
-  <p><strong>Music, in a player of its own.</strong></p>
+  <p><strong>All your music. One native player.</strong></p>
   <p>A native Windows and Linux music player built in Rust with egui and rodio. No Electron, no hidden browser: a 20.7 MB portable download and about 101 MB of private memory at rest.</p>
   
   <p>
