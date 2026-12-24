@@ -3,6 +3,7 @@
 *.nix linguist-detectable=false
 *.ftl linguist-detectable=false
 site/** linguist-documentation
+themes-site/** linguist-detectable=false
 assets/ejs/** linguist-vendored
 linux/** text eol=lf
 macos/** text eol=lf
