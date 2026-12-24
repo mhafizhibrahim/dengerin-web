@@ -1,13 +1,13 @@
 <div align="center">
   <img src="assets/icon/icon.png" alt="soniv app icon" width="96">
   <h1>soniv</h1>
-  <p><strong>YouTube Music in a fast, native desktop app.</strong></p>
-  <p>Built in Rust with egui and rodio. No Electron, no browser-based player, and around 130 MB of memory while playing.</p>
+  <p><strong>Music, in a player of its own.</strong></p>
+  <p>A native Windows and Linux music player built in Rust with egui and rodio. No Electron, no hidden browser: a 20.6 MB portable download and about 101 MB of private memory at rest.</p>
   
   <p>
     <a href="https://github.com/mhafizhibrahim/dengerin-web/releases/latest"><img src="https://img.shields.io/github/v/release/mhafizhibrahim/dengerin-web?style=flat-square&color=ff4e45" alt="Latest release"></a>
     <a href="https://github.com/mhafizhibrahim/dengerin-web/releases"><img src="https://img.shields.io/github/downloads/mhafizhibrahim/dengerin-web/total?style=flat-square&color=ff4e45" alt="Downloads"></a>
-    <img src="https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-333?style=flat-square" alt="Platforms">
+    <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-333?style=flat-square" alt="Platforms">
     <a href="LICENSE"><img src="https://img.shields.io/github/license/mhafizhibrahim/dengerin-web?style=flat-square&color=333" alt="License: GPL-3.0"></a>
   </p>
 
@@ -28,16 +28,24 @@
 
 ## Why soniv
 
-Most YouTube Music desktop apps are the website running in a hidden browser. soniv draws everything itself, so it starts quickly, stays light and leaves your memory for everything else.
+soniv is a standalone music player for Windows and Linux, not a website wrapped in a desktop shell. The whole interface is drawn natively with egui: no Electron runtime, no hidden Chromium process, and no continuous repaint loop when the window is idle.
 
-| | soniv | YouTube Music in Chrome | Pear Desktop |
-| --- | --- | --- | --- |
-| Memory with a song playing | **~130 MB** | 496 MB | 638 MB |
-| Windows download | **11 MB** | – | 107 MB |
-| Installed size | **36 MB** | – | 397 MB |
-| Runs a web browser inside | No | Yes | Yes |
+**Light by the numbers** (v0.5.0, Windows 11, fresh profile at rest after startup):
 
-<sub>Memory with a song playing on the same Windows 11 PC: soniv 0.3.0, Chrome 155 with one tab and Pear Desktop 3.12.0. Sizes: soniv 0.3.0 and Pear Desktop 3.12.0.</sub>
+| Measure | soniv |
+| --- | --- |
+| Windows portable ZIP | **20.6 MB** (`soniv.exe` is 53.4 MB unpacked) |
+| Private memory at rest | **~101 MB** (`PrivateMemorySize64`, 20 seconds after launch) |
+| Frames drawn while idle | **0 fps** (no repaint is scheduled when nothing plays or animates) |
+| Embedded browser or Electron | **None** |
+
+Measured directly from `release/native/soniv.exe` on Windows 11; private memory is the process's `PrivateMemorySize64` reading, not an estimate.
+
+What makes soniv its own app:
+- **Self-hosted services:** the [theme marketplace](https://themes.soniv.my.id) and the [Listen together relay](https://soniv.my.id/jam) run on soniv's own domain. No audio goes through the relay, and community themes you had installed are restored when the app starts.
+- **One Discord identity:** Rich Presence is always **Listening to Soniv**, with a single **Download Soniv** button pointing to [soniv.my.id](https://soniv.my.id). There are no app-ID or button settings to configure.
+- **Windows and Linux first:** a self-drawn title bar and Mica or Acrylic on Windows 11, tray support on Wayland, system media controls, and native packages for both desktops.
+- **Themes without an editor:** install from the gallery or a theme link, import a JSON file, and pick from the most downloaded community themes in Settings.
 
 ## Table of contents
 
@@ -49,10 +57,8 @@ Most YouTube Music desktop apps are the website running in a hidden browser. son
 - [Usage](#usage)
 - [Building from source](#building-from-source)
 - [Notes](#notes)
-- [Contributing](#contributing)
 - [License](#license)
 - [Acknowledgements](#acknowledgements)
-- [Star History](#star-history)
 
 ## Features
 
@@ -120,7 +126,7 @@ Community themes live on [themes.soniv.my.id](https://themes.soniv.my.id), where
 
 Downloads for every platform are on the [latest release](https://github.com/mhafizhibrahim/dengerin-web/releases/latest). Once installed, soniv keeps itself up to date; you can turn this off, or switch to nightly builds, in **Settings › About › Updates**.
 
-File names below start with `soniv`. Each file is also there under the app's old name, starting with `soniv`, so that older versions can update; the two are the same. Releases from before the rename have only the old names.
+Windows downloads are `soniv-setup-<version>.exe` (installer) and `soniv-portable-<version>.zip` (20.6 MB portable), and Linux builds are listed below.
 
 Update checks use GitHub's API, which allows 60 requests an hour without a token, shared by everyone on your IP address. Behind a busy VPN, proxy or shared network, that can run out. If Settings says GitHub is limiting update checks, create a [personal access token](https://github.com/settings/personal-access-tokens/new) (it needs no permissions; public repositories only) and set it as the `YTM_GITHUB_TOKEN` environment variable. soniv sends it only to `api.github.com`.
 
@@ -130,25 +136,6 @@ soniv collects nothing about you; see [Privacy](PRIVACY.md) for every service it
 <summary><b>Windows</b></summary>
 
 Download `soniv-setup-<version>.exe` and run it. Most PCs (Intel or AMD) need this one. The `-arm64` files are only for Windows on ARM PCs, such as Snapdragon laptops, and won't run on any other PC. It installs for the current user without administrator access, and adds a Start menu shortcut and an uninstall entry in Windows Settings.
-
-</details>
-
-<details>
-<summary><b>macOS</b></summary>
-
-Download `soniv-setup-<version>-macos-aarch64.dmg` (Apple silicon) or `-macos-x86_64.dmg` (Intel), open it, and drag the app to Applications. Requires macOS 11 or later.
-
-The app isn't notarized, so macOS blocks it the first time you open it. To allow it:
-
-- **macOS 15 or later:** open the app once and close the warning. Then go to **System Settings → Privacy & Security**, scroll down to **Security**, click **Open Anyway** next to the message about the app, and confirm with your password.
-- **macOS 14 or earlier:** right-click the app and pick **Open**.
-
-Or, on any version, run:
-```sh
-xattr -dr com.apple.quarantine /Applications/soniv.app
-```
-
-Sign-ins are kept in your login Keychain. Jam links don't open the app on macOS yet; type the code on the **Listen together** page instead.
 
 </details>
 
@@ -176,15 +163,14 @@ Sign-ins are kept in your keyring (GNOME Keyring or KWallet). To uninstall, run 
 <details>
 <summary><b>Portable</b></summary>
 
-Every platform has a portable download that keeps its settings in a `data` folder beside the app and updates itself in place.
+Both platforms have a portable download that keeps its settings in a `data` folder beside the app and updates itself in place.
 
 | Platform | File | How to run |
 | --- | --- | --- |
 | Windows | `soniv-portable-<version>.zip`, or `-arm64.zip` only on a Windows on ARM PC | Unzip anywhere and run `soniv.exe`. It stays portable while `portable.txt` is beside it. |
-| macOS | `soniv-portable-<version>-macos-aarch64.zip` or `-macos-x86_64.zip` | Unzip, run `xattr -dr com.apple.quarantine` on the folder, then open `soniv.app` (Finder may show it as soniv). Without that step macOS runs it from a read-only copy and it uses the normal data location. |
 | Linux | `soniv-portable-<version>-linux-x86_64.tar.gz` | Extract anywhere and run `./soniv`. Like the AppImage, it needs GTK 3, WebKitGTK 4.1 and GStreamer's good plugins from your system. |
 
-Sign-ins are still kept by the system (Credential Manager, Keychain or your keyring), so on another computer you sign in again. Opening jam links needs the installed app; in the portable one, type the code on the **Listen together** page.
+Sign-ins are still kept by the system (Credential Manager on Windows, your keyring on Linux), so on another computer you sign in again. Opening jam links needs the installed app; in the portable one, type the code on the **Listen together** page.
 
 </details>
 
@@ -196,7 +182,7 @@ Sign-ins are still kept by the system (Credential Manager, Keychain or your keyr
 | **Listen together** | Click **Listen together** in the sidebar, start a jam and share the code or link. Songs guests add play next, marked with who added them. The host sets how many each guest can have waiting (5 by default). |
 | **Transfer from Spotify** | **Settings › Connections › Transfer from Spotify**, then sign in to Spotify to pick a playlist or Liked Songs, or paste a public playlist link without signing in. Matches soniv isn't sure about come to you for review before it creates a private playlist. |
 | **Upload music** | **Library › Uploads › Upload music**, or drop MP3, M4A, FLAC, OGG or WMA files on the window. Title, artist, album and cover come from the file's tags. |
-| **Download songs** | Open a song's menu and click **Download**. Files go to `Music\soniv`. Versions from before the app was renamed use `Music\soniv`; if you have songs there, the app asks once whether to move them, and keeps using that folder if you say no. Change the folder, the file format, the lyrics saved in the file and per-album or per-playlist folders in **Settings › Downloads**. |
+| **Download songs** | Open a song's menu and click **Download**. Files go to `Music\soniv`. Change the folder, the file format, the lyrics saved in the file and per-album or per-playlist folders in **Settings › Downloads**. |
 | **Scrobble to Last.fm** | **Settings › Connections**, click **Connect** next to Last.fm, then allow the app in your browser. Songs scrobble after half their length or four minutes. |
 | **Send listens to ListenBrainz** | Copy your user token from [listenbrainz.org/settings](https://listenbrainz.org/settings/), then in **Settings › Connections** paste it under ListenBrainz and click **Connect**. For another ListenBrainz-compatible server, also enter its API address under **Server**. Songs count after half their length or four minutes. |
 | **Change the theme** | **Settings › Themes**, click a theme card. Mode switches between light and dark, and Accent color sets the highlight colour. |
@@ -210,7 +196,7 @@ You need the [Rust toolchain](https://rustup.rs/).
 
 ```sh
 git clone https://github.com/mhafizhibrahim/dengerin-web.git
-cd soniv
+cd dengerin-web
 ```
 
 <details open>
@@ -239,20 +225,6 @@ The app is at `target/release/soniv`.
 
 </details>
 
-<details>
-<summary><b>macOS</b></summary>
-
-Install the Xcode command line tools (`xcode-select --install`), then build and wrap it in an app bundle:
-
-```sh
-cargo build --release
-sh macos/bundle.sh target/release/soniv "$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)" target/release
-```
-
-The app is at `target/release/soniv.app`.
-
-</details>
-
 Last.fm needs `YTM_LASTFM_API_KEY` and `YTM_LASTFM_API_SECRET` set at build time; without them it's off. Get a key at [last.fm/api](https://www.last.fm/api/account/create).
 
 ### Listen together relay
@@ -261,16 +233,13 @@ The relay in `server/` is a separate Cloudflare Worker, also in Rust ([workers-r
 
 ## Notes
 
-- The interface and audio playback are native. Google and Spotify sign-in open temporary system webview windows (WebView2 on Windows).
+- The interface and audio playback are native. Google and Spotify sign-in open temporary system webview windows (WebView2 on Windows, WebKitGTK on Linux).
 - Lyrics come from the providers Better Lyrics uses (Better Lyrics, Unison, LRCLib and others), so availability depends on the track. Translations come from the lyrics when included, otherwise from Unison or Google Translate; machine translations and romanization can be rough.
 - The first song after launch can take about 5 seconds to start while the app prepares YouTube's player. After that, songs start instantly.
 - Premium-only and age-restricted songs play through your signed-in account. With YouTube Premium they play natively; without it, age-restricted songs fall back to `yt-dlp`, which uses Node.js. If Node.js isn't installed, soniv downloads it once (about 35 MB) the first time it's needed.
 - No audio goes through the Listen together relay. It only passes along what's playing and where; every listener streams the song from YouTube Music themselves.
 - Themes are native translations of CSS themes, so some details differ from the originals. Fonts that can't be redistributed (SF Pro, Spotify's) are replaced with the closest open fonts.
 - soniv is an unofficial client. Changes to YouTube Music or third-party services can affect playback, sign-in or lyrics.
-
-## Contributing
-
 
 ## License
 
@@ -285,22 +254,3 @@ soniv is licensed under [GPL-3.0](LICENSE).
 - The animated background is based on Kawarp from [Better Lyrics](https://github.com/better-lyrics), and the theme presets are adapted from the Better Lyrics theme store, with credit to each theme's creators.
 - Recognize song fingerprints audio with code from [SongRec](https://github.com/marin-m/SongRec) (GPL-3.0).
 - Fonts: Inter, DM Sans, Google Sans Flex, Figtree and Instrument Sans (SIL OFL 1.1). Icons: Lucide.
-
-## Star History
-
-<a href="https://www.star-history.com/?repos=mhafizhibrahim%2Fdengerin-web&type=date&legend=bottom-right">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=mhafizhibrahim/dengerin-web&type=date&theme=dark&legend=bottom-right" />
-   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=mhafizhibrahim/dengerin-web&type=date&legend=bottom-right" />
-   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=mhafizhibrahim/dengerin-web&type=date&legend=bottom-right" />
- </picture>
-</a>
-
-## Contributors
-
-Thanks to everyone who has sent code, features and fixes to soniv.
-
-<a href="https://github.com/mhafizhibrahim/dengerin-web/graphs/contributors">
-</a>
-
-See everyone on the [contributors page](https://github.com/mhafizhibrahim/dengerin-web/graphs/contributors).
