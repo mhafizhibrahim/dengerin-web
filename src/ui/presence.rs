@@ -183,19 +183,15 @@ fn link_toggle(ui: &mut Ui, on: &mut bool, name: &str, enabled: bool) {
 fn example(app_icon: &'static str) -> Presence {
     let now = crate::unix_ms() as i64;
     Presence {
-        video_id: String::new(),
         title: crate::tr!("discord-song-title").into(),
         artist: crate::tr!("ui-artist").into(),
-        artist_id: None,
         album: Some(crate::tr!("ui-album").into()),
-        album_id: None,
         art: Some(discord::ICON.into()),
         artist_pic: None,
         app_icon,
         start_ms: now - 79_000,
         end_ms: Some(now + 126_000),
         paused: false,
-        jam: None,
     }
 }
 

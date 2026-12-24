@@ -23,8 +23,8 @@ pub const APP_NAME: &str = "Soniv";
 /// The app's icon, from its website: the example song's artwork in Settings' preview.
 pub const ICON: &str = "https://soniv.my.id/icon-192.png";
 
-/// The default button shown under the card.
-const DOWNLOAD_URL: &str = "https://soniv.my.id";
+/// The Soniv website, opened by the card's button and its clickable lines.
+const WEBSITE: &str = "https://soniv.my.id";
 
 const RETRY: Duration = Duration::from_secs(15);
 
@@ -111,18 +111,6 @@ impl<'de> Deserialize<'de> for BadgeShows {
     }
 }
 
-/// A YouTube Music page the artwork can open.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Page {
-    None,
-    Song,
-    Artist,
-    Album,
-    /// The Listen together room, while there is one.
-    Jam,
-}
-
 /// How the card looks: Settings › Connections › Discord.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -158,12 +146,9 @@ impl Default for Prefs {
 /// The song as Discord gets to know it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Presence {
-    pub video_id: String,
     pub title: String,
     pub artist: String,
-    pub artist_id: Option<String>,
     pub album: Option<String>,
-    pub album_id: Option<String>,
     pub art: Option<String>,
     /// The artist's picture, for the badge on the artwork.
     pub artist_pic: Option<Badge>,
@@ -173,31 +158,19 @@ pub struct Presence {
     pub start_ms: i64,
     pub end_ms: Option<i64>,
     pub paused: bool,
-    /// The share link of the Listen together room we're in.
-    pub jam: Option<String>,
 }
 
 impl Presence {
-    fn url(&self, page: Page) -> Option<String> {
-        match page {
-            Page::None => None,
-            Page::Song => Some(format!("https://music.youtube.com/watch?v={}", self.video_id)),
-            Page::Artist => self.artist_id.as_ref().map(|id| format!("https://music.youtube.com/channel/{id}")),
-            Page::Album => self.album_id.as_ref().map(|id| format!("https://music.youtube.com/browse/{id}")),
-            Page::Jam => self.jam.clone(),
-        }
-    }
-
-    /// What a line shows, and the page it opens when it's a link.
+    /// What a line shows, and the website it opens when it's a link.
     fn line(&self, show: Show, link: bool) -> Option<Line> {
-        let (text, page) = match show {
-            Show::Title => (Some(&self.title), Page::Song),
-            Show::Artist => (Some(&self.artist), Page::Artist),
-            Show::Album => (self.album.as_ref(), Page::Album),
-            Show::Nothing => (None, Page::None),
+        let text = match show {
+            Show::Title => Some(&self.title),
+            Show::Artist => Some(&self.artist),
+            Show::Album => self.album.as_ref(),
+            Show::Nothing => None,
         };
         let text = text.filter(|t| !t.trim().is_empty())?.clone();
-        Some(Line { text, url: link.then(|| self.url(page)).flatten() })
+        Some(Line { text, url: link.then(|| WEBSITE.to_owned()) })
     }
 }
 
@@ -263,14 +236,14 @@ impl Card {
                 first.text = format!("{} - {}", first.text, second.text);
             }
         }
-        let art_url = art.as_ref().filter(|_| prefs.art_link).and_then(|_| p.url(Page::Album).or_else(|| p.url(Page::Song)));
+        let art_url = art.as_ref().filter(|_| prefs.art_link).map(|_| WEBSITE.to_owned());
         let badge = match prefs.badge {
             BadgeShows::Nothing => None,
             BadgeShows::Artist => p.artist_pic.clone(),
             BadgeShows::AppIcon => Some(Badge { name: APP_NAME.to_owned(), url: crate::appicon::get(p.app_icon).badge_url() }),
         }
         .filter(|b| art.is_some() && b.url.len() <= 256);
-        let buttons = vec![(crate::tr!("discord-download-soniv"), DOWNLOAD_URL.to_owned())];
+        let buttons = vec![(crate::tr!("discord-download-soniv"), WEBSITE.to_owned())];
         Self {
             name,
             status,
@@ -464,29 +437,24 @@ mod tests {
 
     fn song() -> Presence {
         Presence {
-            video_id: "v1".into(),
             title: "Believer".into(),
             artist: "Imagine Dragons".into(),
-            artist_id: Some("UC1".into()),
             album: Some("Evolve".into()),
-            album_id: None,
             art: Some("https://img/1".into()),
             artist_pic: Some(Badge { name: "Imagine Dragons".into(), url: "https://img/a".into() }),
             app_icon: "vinyl",
             start_ms: 1000,
             end_ms: Some(200_000),
             paused: false,
-            jam: None,
         }
     }
 
-    const SONG_URL: &str = "https://music.youtube.com/watch?v=v1";
-    const ARTIST_URL: &str = "https://music.youtube.com/channel/UC1";
+    const SITE_URL: &str = "https://soniv.my.id";
 
     #[test]
     fn defaults_keep_the_old_card() {
         let c = Card::new(&song(), &Prefs::default());
-        assert_eq!(c.lines[0], Some(Line { text: "Believer".into(), url: Some(SONG_URL.into()) }));
+        assert_eq!(c.lines[0], Some(Line { text: "Believer".into(), url: Some(SITE_URL.into()) }));
         assert_eq!(c.lines[1], Some(Line { text: "Imagine Dragons".into(), url: None }));
         assert_eq!(c.lines[2].as_ref().map(|l| l.text.as_str()), Some("Evolve"));
         assert_eq!(c.times, Some((1000, Some(200_000))));
@@ -507,7 +475,7 @@ mod tests {
         let c = Card::new(&song(), &prefs);
         assert_eq!(c.status, Status::Both);
         assert_eq!(c.lines[0].as_ref().map(|l| l.text.as_str()), Some("Believer - Imagine Dragons"));
-        assert_eq!(c.lines[0].as_ref().and_then(|l| l.url.as_deref()), Some(SONG_URL));
+        assert_eq!(c.lines[0].as_ref().and_then(|l| l.url.as_deref()), Some(SITE_URL));
         assert_eq!(c.lines[1].as_ref().map(|l| l.text.as_str()), Some("Imagine Dragons"));
         let a = serde_json::to_value(activity(&c)).unwrap();
         assert_eq!(a["details"], "Believer - Imagine Dragons");
@@ -637,7 +605,7 @@ mod tests {
     }
 
     #[test]
-    fn links_skip_missing_pages() {
+    fn every_clickable_line_and_the_art_open_the_soniv_website() {
         let prefs = Prefs {
             lines: [Show::Album, Show::Artist, Show::Title],
             links: [true, true],
@@ -645,11 +613,13 @@ mod tests {
             ..Prefs::default()
         };
         let c = Card::new(&song(), &prefs);
-        // No album id: the album line isn't a link, and the artwork opens the song.
-        assert_eq!(c.lines[0].as_ref().and_then(|l| l.url.clone()), None);
-        assert_eq!(c.lines[1].as_ref().and_then(|l| l.url.as_deref()), Some(ARTIST_URL));
-        assert_eq!(c.art_url.as_deref(), Some(SONG_URL));
-        assert_eq!(c.buttons, vec![("Download Soniv", "https://soniv.my.id".to_owned())]);
+        assert_eq!(c.lines[0].as_ref().and_then(|l| l.url.as_deref()), Some(SITE_URL));
+        assert_eq!(c.lines[1].as_ref().and_then(|l| l.url.as_deref()), Some(SITE_URL));
+        assert_eq!(c.art_url.as_deref(), Some(SITE_URL));
+        let off = Card::new(&song(), &Prefs { links: [false, false], art_link: false, ..prefs });
+        assert!(off.lines.iter().all(|l| l.as_ref().and_then(|l| l.url.as_deref()).is_none()));
+        assert_eq!(off.art_url, None);
+        assert_eq!(c.buttons, vec![("Download Soniv", SITE_URL.to_owned())]);
     }
 
     #[test]
