@@ -42,11 +42,12 @@
   </header>
 
   <main id="main">
-    <section class="hero">
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <canvas class="hero__bg" data-warp="hero" aria-hidden="true"></canvas>
       <div class="hero__grain" aria-hidden="true"></div>
-      <div class="hero__inner rise">
+      <div class="hero__inner" data-rise>
         <span class="chip"><span class="chip__dot"></span> Community themes for soniv</span>
-        <h1 class="hero__title">
+        <h1 class="hero__title karaoke" id="hero-title">
           <span class="kline"><span class="kw">Make</span> <span class="kw">the</span> <span class="kw">player</span></span>
           <span class="kline"><span class="kw">yours.</span></span>
         </h1>
@@ -59,8 +60,12 @@
       </div>
     </section>
 
+    <section class="marquee3d" id="showcase" aria-label="Theme previews" data-rise>
+      <div class="marquee3d__plane" id="marquee"></div>
+    </section>
+
     <section class="section" id="gallery" aria-labelledby="gallery-title">
-      <div class="section__head">
+      <div class="section__head" data-rise>
         <p class="eyebrow">Theme marketplace</p>
         <h2 id="gallery-title">Find a look that fits.</h2>
         <p class="lede">Sort by most downloaded, top rated or newest, filter by tag, or import your own theme file in Settings › Themes.</p>

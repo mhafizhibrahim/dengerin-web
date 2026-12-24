@@ -1,4 +1,7 @@
+import { initMotion } from "/motion.js";
+
 const slug = decodeURIComponent(location.pathname.split("/").filter(Boolean).pop() || "");
+initMotion();
 const nav = document.getElementById("nav");
 const shotWrap = document.getElementById("shot-wrap");
 const shot = document.getElementById("shot");
@@ -10,6 +13,7 @@ const detailTags = document.getElementById("detail-tags");
 const install = document.getElementById("install");
 const download = document.getElementById("download");
 const note = document.getElementById("changelog");
+const installPanel = document.getElementById("install-panel");
 const noteK = document.getElementById("note-k");
 const noteBody = document.getElementById("note-body");
 
@@ -35,6 +39,7 @@ async function main() {
     install.hidden = true;
     download.hidden = true;
     note.hidden = true;
+    installPanel.hidden = true;
     return;
   }
   const { theme } = await response.json();

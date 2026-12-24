@@ -34,7 +34,7 @@
   </header>
 
   <main id="main">
-    <div class="detail-wrap rise">
+    <div class="detail-wrap" data-rise>
       <div class="detail" id="detail">
         <figure class="detail__shot" id="shot-wrap" hidden>
           <img id="shot" alt="Theme preview" />
@@ -45,13 +45,16 @@
           <p class="blurb" id="blurb"></p>
           <ul class="meta" id="meta"></ul>
           <ul class="detail__tags" id="detail-tags"></ul>
-          <div class="actions">
-            <a class="btn btn--primary" id="install" href="#">Install in soniv</a>
-            <a class="btn btn--ghost" id="download" href="#">Download theme file</a>
-          </div>
-          <div class="note" id="changelog">
-            <span class="note__k" id="note-k">install</span>
-            <span id="note-body"></span>
+          <div class="install-panel" id="install-panel">
+            <div class="install-panel__beam" aria-hidden="true"></div>
+            <div class="actions">
+              <a class="btn btn--primary" id="install" href="#">Install in soniv</a>
+              <a class="btn btn--ghost" id="download" href="#">Download theme file</a>
+            </div>
+            <div class="note" id="changelog">
+              <span class="note__k" id="note-k">install</span>
+              <span id="note-body"></span>
+            </div>
           </div>
         </div>
       </div>

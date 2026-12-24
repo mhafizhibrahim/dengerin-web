@@ -1,16 +1,22 @@
+import { initMotion } from "/motion.js";
+
 const grid = document.getElementById("grid");
 const search = document.getElementById("search");
 const sort = document.getElementById("sort");
 const tags = document.getElementById("tags");
 const count = document.getElementById("count");
 const nav = document.getElementById("nav");
+const marquee = document.getElementById("marquee");
 
 const onScroll = () => nav.classList.toggle("is-scrolled", window.scrollY > 8);
 addEventListener("scroll", onScroll, { passive: true });
 onScroll();
 
+const { refreshGlow, observeRise } = initMotion();
+
 let items = [];
 let activeTag = "";
+let marqueeReady = false;
 
 function escapeHtml(text) {
   return String(text ?? "").replace(/[&<>"']/g, (c) => ({
@@ -21,6 +27,20 @@ function escapeHtml(text) {
 function picture(item) {
   const path = item.card || item.image;
   return path && /^\/media\/[0-9a-f]{32}\.(?:png|jpg|webp)$/.test(path) ? path : null;
+}
+
+function buildMarquee() {
+  if (marqueeReady || !marquee) return;
+  const urls = [...new Set(items.map(picture).filter(Boolean))].slice(0, 25);
+  if (urls.length < 5) return;
+  const durations = [46, 60, 52, 66, 56];
+  marquee.innerHTML = durations.map((dur, col) => {
+    const set = urls.slice(col * 5, col * 5 + 5);
+    const imgs = Array.from({ length: 4 }, () => set).flat()
+      .map((src) => `<img src="${src}" alt="" width="480" height="300" decoding="async" />`).join("");
+    return `<div class="marquee3d__col" style="--dur:${dur}s">${imgs}</div>`;
+  }).join("");
+  marqueeReady = true;
 }
 
 function render() {
@@ -39,7 +59,7 @@ function render() {
     const image = picture(item);
     const by = item.owner?.name || item.owner?.login || "";
     const format = (n) => new Intl.NumberFormat("en-US").format(n || 0);
-    return `<a class="card" href="/theme/${encodeURIComponent(item.slug)}">
+    return `<a class="card" data-glow data-rise href="/theme/${encodeURIComponent(item.slug)}">
       <div class="card__shot">
         ${image ? `<img src="${image}" alt="${escapeHtml(item.name)} preview" loading="lazy" />` : '<div class="card__empty">No preview</div>'}
       </div>
@@ -50,12 +70,15 @@ function render() {
       </div>
     </a>`;
   }).join("");
+  refreshGlow();
+  observeRise(grid);
 }
 
 async function load(sortBy) {
   const response = await fetch(`/api/themes?sort=${encodeURIComponent(sortBy)}&page=0&limit=100`);
   if (!response.ok) return;
   items = (await response.json()).items || [];
+  buildMarquee();
   const popular = new Map();
   for (const item of items) {
     for (const tag of item.tags || []) popular.set(tag, (popular.get(tag) || 0) + 1);
