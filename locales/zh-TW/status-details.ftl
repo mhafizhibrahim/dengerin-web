@@ -60,8 +60,6 @@ status-monthly-audience = { $count ->
    *[other] { $shown } 位每月聽眾
     }
 status-download-quoted-title = 「{ $title }」
-discord-view-artist = 查看藝人
-discord-view-album = 查看專輯
 status-kept-downloaded = 已設為保留下載：加入這個播放清單的歌也會一起下載
 status-not-kept-downloaded = 已不再保留下載。已經下載的歌會留著
 status-kept-cleaned-up = { $count ->

@@ -57,8 +57,6 @@ status-monthly-audience = { $count ->
    *[other] ผู้ฟังรายเดือน { $shown } คน
     }
 status-download-quoted-title = “{ $title }”
-discord-view-artist = ดูศิลปิน
-discord-view-album = ดูอัลบั้ม
 status-kept-downloaded = คงไว้ที่ดาวน์โหลด: เพลงที่เพิ่มในเพลย์ลิสต์นี้จะถูกดาวน์โหลดด้วย
 status-not-kept-downloaded = ไม่คงไว้ที่ดาวน์โหลดแล้ว เพลงที่ดาวน์โหลดไว้ยังอยู่
 status-kept-cleaned-up = { $count ->

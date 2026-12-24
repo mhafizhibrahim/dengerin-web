@@ -4,7 +4,7 @@ use egui::{Align2, Color32, Id, Layout, Rect, RichText, Sense, Ui, UiBuilder, Ve
 
 use super::pages::{divider, dropdown_button, filtering, option_row, section_label, setting_row, setting_row_wide, settings_card, settings_section, toggle};
 use super::{App, widgets};
-use crate::discord::{self, BadgeShows, Card, Page, Prefs, Presence, Show, Status};
+use crate::discord::{self, BadgeShows, Card, Prefs, Presence, Show, Status};
 use crate::theme::{self, icon};
 
 /// Dropdowns and the name box share a width, so the column lines up.
@@ -75,11 +75,6 @@ fn rest(app: &App, ui: &mut Ui, prefs: &mut Prefs) {
                 dropdown(ui, crate::tr!("discord-status-text"), &mut prefs.status, &Status::ALL, label);
             });
         });
-        divider(ui);
-        let desc = crate::tr!("discord-app-name-desc", name = discord::APP_NAME);
-        setting_row(ui, crate::tr!("discord-app-name"), Some(&desc), |ui| {
-            name_field(ui, &mut prefs.app_name);
-        });
     });
     let note = crate::tr!("discord-card-note");
     settings_section(ui, crate::tr!("discord-card"), None, Some(note), |ui| {
@@ -111,24 +106,6 @@ fn rest(app: &App, ui: &mut Ui, prefs: &mut Prefs) {
             divider(ui);
             setting_row(ui, crate::tr!("discord-time"), Some(crate::tr!("discord-time-desc")), |ui| {
                 toggle(ui, &mut prefs.progress, crate::tr!("discord-time"));
-            });
-        });
-    });
-    let note = crate::tr!("discord-buttons-note");
-    settings_section(ui, crate::tr!("discord-buttons"), None, Some(note), |ui| {
-        ui.add_enabled_ui(on, |ui| {
-            setting_row(ui, crate::tr!("discord-buttons-toggle"), Some(crate::tr!("discord-buttons-desc")), |ui| {
-                toggle(ui, &mut prefs.show_buttons, crate::tr!("discord-buttons-toggle"));
-            });
-            ui.add_enabled_ui(prefs.show_buttons, |ui| {
-                divider(ui);
-                setting_row(ui, crate::tr!("discord-first-button"), None, |ui| {
-                    dropdown(ui, crate::tr!("discord-first-button"), &mut prefs.buttons[0], &Page::ALL, |p| p.label().to_owned());
-                });
-                divider(ui);
-                setting_row(ui, crate::tr!("discord-second-button"), None, |ui| {
-                    dropdown(ui, crate::tr!("discord-second-button"), &mut prefs.buttons[1], &Page::ALL, |p| p.label().to_owned());
-                });
             });
         });
     });
@@ -200,29 +177,6 @@ fn link_toggle(ui: &mut Ui, on: &mut bool, name: &str, enabled: bool) {
     ui.painter().circle_filled(rect.center(), 17.0, theme::with_alpha(theme::lerp_color(off, accent, t), fade));
     let color = theme::lerp_color(theme::lerp_color(theme::text_faint(), theme::text(), h), theme::on_fill(accent), t);
     widgets::icon_at(ui, rect.center(), icon::LINK, 16.0, theme::with_alpha(color, fade));
-}
-
-/// The app name box: `sync_discord` holds the name back while it has focus.
-pub(super) fn name_id() -> Id {
-    Id::unique("discord-app-name")
-}
-
-fn name_field(ui: &mut Ui, name: &mut String) {
-    let (rect, _) = ui.allocate_exact_size(vec2(CONTROL_W, 36.0), Sense::hover());
-    // Painted first, so the text box draws over it.
-    let bg = ui.painter().add(egui::Shape::Noop);
-    let inner = rect.shrink2(vec2(14.0, 4.0));
-    let edit = egui::TextEdit::singleline(name)
-        .id(name_id())
-        .hint_text(RichText::new(discord::APP_NAME).color(theme::text_faint()))
-        .font(theme::regular(14.0))
-        .frame(egui::Frame::NONE)
-        .char_limit(128)
-        .align(Align2::LEFT_CENTER)
-        .desired_width(inner.width());
-    let resp = ui.put(inner, edit);
-    let focus = theme::anim_bool(ui.ctx(), resp.id.with("focus"), resp.has_focus(), 0.15);
-    ui.painter().set(bg, egui::Shape::rect_filled(rect, theme::corner(10.0), theme::glass(0.08 + 0.03 * focus)));
 }
 
 /// Shown with nothing playing.

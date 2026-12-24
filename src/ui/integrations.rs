@@ -50,25 +50,17 @@ impl App {
 
     /// Mirror playback into Discord. Cheap enough to run every frame: it only sends when
     /// the card would look different, as on a new song, play/pause, a seek or new settings.
-    pub(super) fn sync_discord(&mut self, ctx: &egui::Context) {
+    pub(super) fn sync_discord(&mut self, _ctx: &egui::Context) {
         if self.discord.is_none() {
             return;
         }
         self.want_artist_pic();
         let Some(d) = &self.discord else { return };
-        // A name is sent once it's typed, not a letter at a time: Discord limits how often
-        // the card may change.
-        let typing = ctx.memory(|m| m.has_focus(super::presence::name_id()));
         let prefs = &self.discord_prefs;
-        let typed;
-        let prefs = if typing {
-            let name = self.discord_sent.as_ref().and_then(|c| c.name.clone()).unwrap_or_default();
-            typed = crate::discord::Prefs { app_name: name, ..prefs.clone() };
-            &typed
-        } else {
-            prefs
-        };
-        let want = self.discord_presence().filter(|p| !p.paused || prefs.when_paused).map(|p| crate::discord::Card::new(&p, prefs));
+        let want = self
+            .discord_presence()
+            .filter(|p| !p.paused || prefs.when_paused)
+            .map(|p| crate::discord::Card::new(&p, prefs));
         let same = match (&want, &self.discord_sent) {
             (Some(a), Some(b)) => a.same(b),
             (a, b) => a.is_none() && b.is_none(),

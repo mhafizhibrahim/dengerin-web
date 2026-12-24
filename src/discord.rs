@@ -15,13 +15,16 @@ use serde::{Deserialize, Serialize};
 
 /// Application ID from the Discord Developer Portal. Its name is what Discord shows
 /// as "Listening to <name>" in the profile card.
-const CLIENT_ID: &str = "1521756469433991299";
+const CLIENT_ID: &str = "1577622359832002571";
 
-/// That application's name, unless the listener gives another.
-pub const APP_NAME: &str = "Youtube Music";
+/// The application's name shown by Discord.
+pub const APP_NAME: &str = "Soniv";
 
 /// The app's icon, from its website: the example song's artwork in Settings' preview.
 pub const ICON: &str = "https://soniv.my.id/icon-192.png";
+
+/// The default button shown under the card.
+const DOWNLOAD_URL: &str = "https://soniv.my.id";
 
 const RETRY: Duration = Duration::from_secs(15);
 
@@ -108,7 +111,7 @@ impl<'de> Deserialize<'de> for BadgeShows {
     }
 }
 
-/// A YouTube Music page a button or the artwork opens.
+/// A YouTube Music page the artwork can open.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Page {
@@ -120,38 +123,12 @@ pub enum Page {
     Jam,
 }
 
-impl Page {
-    pub const ALL: [Self; 5] = [Self::None, Self::Song, Self::Artist, Self::Album, Self::Jam];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::None => crate::tr!("ui-none"),
-            Self::Song => crate::tr!("ui-song"),
-            Self::Artist => crate::tr!("ui-artist"),
-            Self::Album => crate::tr!("ui-album"),
-            Self::Jam => crate::tr!("nav-listen-together"),
-        }
-    }
-
-    fn button(self) -> &'static str {
-        match self {
-            Self::None => "",
-            Self::Song => crate::tr!("discord-listen-on-youtube"),
-            Self::Artist => crate::tr!("discord-view-artist"),
-            Self::Album => crate::tr!("discord-view-album"),
-            Self::Jam => crate::tr!("nav-listen-together"),
-        }
-    }
-}
-
 /// How the card looks: Settings › Connections › Discord.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
     pub when_paused: bool,
     pub hide_details: bool,
-    /// Replaces [`APP_NAME`]; empty keeps it.
-    pub app_name: String,
     pub status: Status,
     pub lines: [Show; 3],
     pub art: bool,
@@ -160,9 +137,6 @@ pub struct Prefs {
     /// Lines 1 and 2 open what they show.
     pub links: [bool; 2],
     pub art_link: bool,
-    /// The buttons below the card, which only others see.
-    pub show_buttons: bool,
-    pub buttons: [Page; 2],
 }
 
 impl Default for Prefs {
@@ -170,7 +144,6 @@ impl Default for Prefs {
         Self {
             when_paused: false,
             hide_details: false,
-            app_name: String::new(),
             status: Status::Line1,
             lines: [Show::Title, Show::Artist, Show::Album],
             art: true,
@@ -178,8 +151,6 @@ impl Default for Prefs {
             progress: true,
             links: [true, false],
             art_link: false,
-            show_buttons: true,
-            buttons: [Page::Song, Page::None],
         }
     }
 }
@@ -262,7 +233,7 @@ pub struct Card {
 
 impl Card {
     pub fn new(p: &Presence, prefs: &Prefs) -> Self {
-        let name = Some(prefs.app_name.trim()).filter(|n| !n.is_empty()).map(str::to_owned);
+        let name = Some(APP_NAME.to_owned());
         if prefs.hide_details {
             return Self { name, status: Status::Name, ..Default::default() };
         }
@@ -296,15 +267,10 @@ impl Card {
         let badge = match prefs.badge {
             BadgeShows::Nothing => None,
             BadgeShows::Artist => p.artist_pic.clone(),
-            BadgeShows::AppIcon => Some(Badge { name: name.clone().unwrap_or_else(|| APP_NAME.to_owned()), url: crate::appicon::get(p.app_icon).badge_url() }),
+            BadgeShows::AppIcon => Some(Badge { name: APP_NAME.to_owned(), url: crate::appicon::get(p.app_icon).badge_url() }),
         }
         .filter(|b| art.is_some() && b.url.len() <= 256);
-        let mut buttons: Vec<(&'static str, String)> = Vec::new();
-        for page in prefs.buttons.into_iter().filter(|_| prefs.show_buttons) {
-            if let Some(url) = p.url(page).filter(|u| buttons.iter().all(|(_, b)| b != u)) {
-                buttons.push((page.button(), url));
-            }
-        }
+        let buttons = vec![(crate::tr!("discord-download-soniv"), DOWNLOAD_URL.to_owned())];
         Self {
             name,
             status,
@@ -363,9 +329,8 @@ pub struct Discord {
 
 impl Discord {
     pub fn spawn() -> Option<Self> {
-        let id = std::env::var("YTM_DISCORD_ID").ok().filter(|s| !s.is_empty()).unwrap_or_else(|| CLIENT_ID.to_owned());
         let (tx, rx) = crossbeam_channel::unbounded();
-        std::thread::Builder::new().name("discord".into()).spawn(move || run(&id, rx)).ok()?;
+        std::thread::Builder::new().name("discord".into()).spawn(move || run(CLIENT_ID, rx)).ok()?;
         Some(Self { tx })
     }
 
@@ -525,7 +490,7 @@ mod tests {
         assert_eq!(c.lines[1], Some(Line { text: "Imagine Dragons".into(), url: None }));
         assert_eq!(c.lines[2].as_ref().map(|l| l.text.as_str()), Some("Evolve"));
         assert_eq!(c.times, Some((1000, Some(200_000))));
-        assert_eq!(c.buttons, vec![("Listen on YouTube Music", SONG_URL.to_owned())]);
+        assert_eq!(c.buttons, vec![(crate::tr!("discord-download-soniv"), "https://soniv.my.id".to_owned())]);
         assert_eq!(c.status_text(), "Believer");
         assert_eq!(c.name(), APP_NAME);
     }
@@ -580,10 +545,10 @@ mod tests {
 
     #[test]
     fn hidden_details_leave_only_the_name() {
-        let prefs = Prefs { hide_details: true, app_name: " Music ".into(), ..Prefs::default() };
+        let prefs = Prefs { hide_details: true, ..Prefs::default() };
         let c = Card::new(&song(), &prefs);
-        assert_eq!(c, Card { name: Some("Music".into()), status: Status::Name, ..Default::default() });
-        assert_eq!(c.status_text(), "Music");
+        assert_eq!(c, Card { name: Some(APP_NAME.into()), status: Status::Name, ..Default::default() });
+        assert_eq!(c.status_text(), APP_NAME);
     }
 
     #[test]
@@ -609,12 +574,11 @@ mod tests {
     #[test]
     fn badge_can_be_the_picked_app_icon() {
         let prefs = Prefs { badge: BadgeShows::AppIcon, ..Prefs::default() };
-        let a = serde_json::to_value(activity(&Card::new(&song(), &prefs))).unwrap();
+        let c = Card::new(&song(), &prefs);
+        let a = serde_json::to_value(activity(&c)).unwrap();
         assert_eq!(a["assets"]["small_image"], "https://soniv.my.id/badge/vinyl.png");
         assert_eq!(a["assets"]["small_text"], APP_NAME);
-        // Renamed, it's named that way.
-        let c = Card::new(&song(), &Prefs { app_name: "Tunes".into(), ..prefs });
-        assert_eq!(c.badge.unwrap().name, "Tunes");
+        assert_eq!(c.badge.unwrap().name, APP_NAME);
         assert!(Card::new(&song(), &Prefs::default()).badge.is_none());
     }
 
@@ -639,16 +603,10 @@ mod tests {
     }
 
     #[test]
-    fn button_goes_out_within_discords_limits() {
-        let a = serde_json::to_value(activity(&Card::new(&song(), &Prefs::default()))).unwrap();
-        assert_eq!(a["buttons"], serde_json::json!([{ "label": "Listen on YouTube Music", "url": SONG_URL }]));
-        for page in Page::ALL {
-            assert!(page.button().chars().count() <= 32, "{page:?}");
-        }
-        // Switched off, none are sent: Discord turns down an empty list.
-        let c = Card::new(&song(), &Prefs { show_buttons: false, ..Prefs::default() });
-        assert!(c.buttons.is_empty());
-        assert!(serde_json::to_value(activity(&c)).unwrap()["buttons"].is_null());
+    fn button_is_fixed_download_link() {
+        let c = Card::new(&song(), &Prefs::default());
+        let a = serde_json::to_value(activity(&c)).unwrap();
+        assert_eq!(a["buttons"], serde_json::json!([{ "label": "Download Soniv", "url": "https://soniv.my.id" }]));
     }
 
     #[test]
@@ -658,7 +616,8 @@ mod tests {
         let at = |start_ms: i64| Card::new(&Presence { start_ms, end_ms: song().end_ms.map(|e| e + start_ms - song().start_ms), ..song() }, &prefs);
         assert!(c.same(&at(song().start_ms + 150)));
         assert!(!c.same(&at(song().start_ms + 5_000)));
-        assert!(!c.same(&Card::new(&song(), &Prefs { app_name: "Mine".into(), ..Prefs::default() })));
+        let changed = Prefs { status: Status::Line2, ..Prefs::default() };
+        assert!(!c.same(&Card::new(&song(), &changed)));
         // Paused, the clock doesn't show.
         let paused = |start_ms: i64| Card::new(&Presence { paused: true, start_ms, ..song() }, &prefs);
         assert!(paused(0).same(&paused(60_000)));
@@ -672,21 +631,17 @@ mod tests {
     }
 
     #[test]
-    fn jam_button_only_in_a_room() {
-        let prefs = Prefs { buttons: [Page::Jam, Page::None], ..Prefs::default() };
-        assert!(Card::new(&song(), &prefs).buttons.is_empty());
-        let link = "https://aerimusic.app/jam/?c=ABC234";
-        let c = Card::new(&Presence { jam: Some(link.into()), ..song() }, &prefs);
-        assert_eq!(c.buttons, vec![("Listen together", link.to_owned())]);
+    fn jam_button_is_fixed_download_link() {
+        let c = Card::new(&song(), &Prefs::default());
+        assert_eq!(c.buttons, vec![("Download Soniv", "https://soniv.my.id".to_owned())]);
     }
 
     #[test]
-    fn links_and_buttons_skip_missing_pages() {
+    fn links_skip_missing_pages() {
         let prefs = Prefs {
             lines: [Show::Album, Show::Artist, Show::Title],
             links: [true, true],
             art_link: true,
-            buttons: [Page::Album, Page::Artist],
             ..Prefs::default()
         };
         let c = Card::new(&song(), &prefs);
@@ -694,12 +649,12 @@ mod tests {
         assert_eq!(c.lines[0].as_ref().and_then(|l| l.url.clone()), None);
         assert_eq!(c.lines[1].as_ref().and_then(|l| l.url.as_deref()), Some(ARTIST_URL));
         assert_eq!(c.art_url.as_deref(), Some(SONG_URL));
-        assert_eq!(c.buttons, vec![("View artist", ARTIST_URL.to_owned())]);
+        assert_eq!(c.buttons, vec![("Download Soniv", "https://soniv.my.id".to_owned())]);
     }
 
     #[test]
-    fn same_button_twice_shows_once() {
-        let prefs = Prefs { buttons: [Page::Song, Page::Song], ..Prefs::default() };
+    fn button_is_always_present() {
+        let prefs = Prefs::default();
         assert_eq!(Card::new(&song(), &prefs).buttons.len(), 1);
     }
 

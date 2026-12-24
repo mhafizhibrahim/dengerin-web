@@ -61,8 +61,6 @@ status-monthly-audience = { $count ->
    *[other] { $shown } pendengar bulanan
     }
 status-download-quoted-title = “{ $title }”
-discord-view-artist = Lihat artis
-discord-view-album = Lihat album
 status-kept-downloaded = Tetap terunduh: lagu yang ditambahkan ke playlist ini juga akan diunduh
 status-not-kept-downloaded = Tidak lagi tetap terunduh. Lagu yang telah diunduh akan tetap tersimpan
 status-kept-cleaned-up = { $count ->

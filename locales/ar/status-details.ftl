@@ -98,8 +98,6 @@ status-monthly-audience = { $count ->
    *[other] { $shown } مستمع شهري
     }
 status-download-quoted-title = «{ $title }»
-discord-view-artist = عرض الفنّان
-discord-view-album = عرض الألبوم
 status-kept-downloaded = يبقى منزَّلاً: الأغاني التي تُضاف إلى قائمة التشغيل هذه تُنزَّل أيضاً
 status-not-kept-downloaded = لم يعد يبقى منزَّلاً. الأغاني المنزَّلة من قبل تبقى
 status-kept-cleaned-up = { $count ->

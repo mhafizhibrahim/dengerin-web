@@ -84,8 +84,6 @@ status-monthly-audience = { $count ->
    *[other] { $shown } слушателя в месяц
     }
 status-download-quoted-title = «{ $title }»
-discord-view-artist = К исполнителю
-discord-view-album = К альбому
 status-kept-downloaded = Оставлять скачанным: треки, добавленные в этот плейлист, тоже скачиваются
 status-not-kept-downloaded = Больше не оставляется скачанным. Уже скачанные треки остаются
 status-kept-cleaned-up = { $count ->

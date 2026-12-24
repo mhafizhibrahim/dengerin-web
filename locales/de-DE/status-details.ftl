@@ -69,8 +69,6 @@ status-monthly-audience = { $count ->
    *[other] { $shown } monatliche Hörer
     }
 status-download-quoted-title = „{ $title }“
-discord-view-artist = Zum Interpreten
-discord-view-album = Zum Album
 status-kept-downloaded = Heruntergeladen behalten: Titel, die zu dieser Playlist kommen, werden auch heruntergeladen
 status-not-kept-downloaded = Wird nicht mehr heruntergeladen behalten. Bereits heruntergeladene Titel bleiben
 status-kept-cleaned-up = { $count ->

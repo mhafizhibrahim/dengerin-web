@@ -77,8 +77,6 @@ status-monthly-audience = { RO_PLURAL($count) ->
    *[other] { $shown } de ascultători lunari
 }
 status-download-quoted-title = „{ $title }”
-discord-view-artist = Vezi artistul
-discord-view-album = Vezi albumul
 status-kept-downloaded = Playlist păstrat offline. Se vor descărca și piesele adăugate ulterior
 status-not-kept-downloaded = Playlistul nu mai este păstrat offline. Piesele deja descărcate rămân pe dispozitiv
 status-kept-cleaned-up = { RO_PLURAL($count) ->

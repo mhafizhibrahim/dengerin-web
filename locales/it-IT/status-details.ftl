@@ -72,8 +72,6 @@ status-monthly-audience = { $count ->
    *[other] { $shown } ascoltatori mensili
     }
 status-download-quoted-title = «{ $title }»
-discord-view-artist = Vai all’artista
-discord-view-album = Vai all’album
 status-kept-downloaded = Tenuta scaricata: i brani aggiunti a questa playlist vengono scaricati anche loro
 status-not-kept-downloaded = Non è più tenuta scaricata. I brani già scaricati restano
 status-kept-cleaned-up = { $count ->

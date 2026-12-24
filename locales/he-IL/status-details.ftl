@@ -77,8 +77,6 @@ status-monthly-audience = { $count ->
    *[other] { $shown } מאזינים חודשיים
     }
 status-download-quoted-title = “{ $title }”
-discord-view-artist = הצגת האומן
-discord-view-album = הצגת האלבום
 status-kept-downloaded = נשמר כהורדה: שירים שנוספים לפלייליסט הזה יורדו גם הם
 status-not-kept-downloaded = כבר לא נשמר כהורדה. שירים שכבר הורדו יישארו
 status-kept-cleaned-up = { $count ->

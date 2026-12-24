@@ -66,8 +66,6 @@ status-monthly-audience = { $count ->
    *[other] 月間リスナー数 { $shown } 人
 }
 status-download-quoted-title = 「{ $title }」
-discord-view-artist = アーティストへ移動
-discord-view-album = アルバムへ移動
 status-kept-downloaded = ダウンロードの維持をオンにしました。このプレイリストに追加された曲も自動でダウンロードします
 status-not-kept-downloaded = ダウンロードの維持をオフにしました。すでにダウンロードした曲はそのまま残ります
 status-kept-cleaned-up = { $count ->
