@@ -1,7 +1,7 @@
 {
   "name": "soniv",
   "short_name": "soniv",
-  "description": "A fast, native YouTube Music desktop app written in Rust.",
+  "description": "A fast, native music player written in Rust.",
   "start_url": "./",
   "display": "browser",
   "background_color": "#0b0707",

@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>soniv: a fast, native YouTube Music desktop app for Windows, macOS and Linux</title>
-<meta name="description" content="soniv is a free, open-source YouTube Music desktop client written in Rust for Windows, macOS and Linux. A 14 MB download with word-by-word synced lyrics, romanization, dozens of community themes and no Electron.">
-<meta name="keywords" content="YouTube Music desktop app, YouTube Music client, YouTube Music Windows, YouTube Music Mac, YouTube Music Linux, native YouTube Music player, Rust music player, egui, synced lyrics, romanized lyrics, Electron alternative, open source">
+<title>soniv: a fast, native music player for Windows, macOS and Linux</title>
+<meta name="description" content="soniv is a free, open-source music player written in Rust for Windows, macOS and Linux. A 14 MB download with word-by-word synced lyrics, romanization, dozens of community themes and no Electron.">
+<meta name="keywords" content="native music player, Rust music player, desktop music player Windows, music player Mac, music player Linux, egui, synced lyrics, romanized lyrics, Electron alternative, open source">
 <link rel="canonical" href="https://soniv.my.id/">
 <meta name="robots" content="index, follow, max-image-preview:large">
 <meta name="author" content="huezastudios">
@@ -15,16 +15,16 @@
 
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="soniv">
-<meta property="og:title" content="soniv: YouTube Music, without the browser">
-<meta property="og:description" content="A native YouTube Music desktop app for Windows, macOS and Linux, written in Rust. Word-by-word synced lyrics with romanization, dozens of community themes, free and open source.">
+<meta property="og:title" content="soniv: music, in a player of its own">
+<meta property="og:description" content="A native music player for Windows, macOS and Linux, written in Rust. Word-by-word synced lyrics with romanization, dozens of community themes, free and open source.">
 <meta property="og:url" content="https://soniv.my.id/">
 <meta property="og:image" content="https://soniv.my.id/og.png">
 <meta property="og:image:width" content="1200">
 <meta property="og:image:height" content="630">
-<meta property="og:image:alt" content="soniv, a native YouTube Music app, showing synced Japanese lyrics with romanization">
+<meta property="og:image:alt" content="soniv, a native music player, showing synced Japanese lyrics with romanization">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="soniv: YouTube Music, without the browser">
-<meta name="twitter:description" content="A native YouTube Music desktop app for Windows, macOS and Linux, written in Rust. Word-by-word lyrics, dozens of community themes, open source.">
+<meta name="twitter:title" content="soniv: music, in a player of its own">
+<meta name="twitter:description" content="A native music player for Windows, macOS and Linux, written in Rust. Word-by-word lyrics, dozens of community themes, open source.">
 <meta name="twitter:image" content="https://soniv.my.id/og.png">
 
 <link rel="icon" href="favicon.ico" sizes="any">
@@ -49,7 +49,7 @@
       "@id": "https://soniv.my.id/#app",
       "name": "soniv",
       "alternateName": "soniv",
-      "description": "A fast, lightweight, native YouTube Music desktop client written in Rust with egui and rodio. Word-by-word synced lyrics with romanization and translation, dozens of community themes, 256 kbps audio with Premium, uploads, listening together, Spotify playlist transfer, Discord Rich Presence and automatic updates.",
+      "description": "A fast, lightweight, native music player written in Rust with egui and rodio. Word-by-word synced lyrics with romanization and translation, dozens of community themes, 256 kbps audio with Premium, uploads, listening together, Spotify playlist transfer, Discord Rich Presence and automatic updates.",
       "applicationCategory": "MultimediaApplication",
       "applicationSubCategory": "Music player",
       "operatingSystem": "Windows, macOS, Linux",
@@ -87,8 +87,8 @@
       "mainEntity": [
         { "@type": "Question", "name": "Is soniv free?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. soniv is free and open source under the GPL-3.0 license. There are no ads, accounts or paid tiers in the app itself." } },
         { "@type": "Question", "name": "Is this the same app as soniv?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. soniv used to be called soniv. Its GitHub page and some file names still use the old name." } },
-        { "@type": "Question", "name": "Is soniv an official YouTube Music app?", "acceptedAnswer": { "@type": "Answer", "text": "No. soniv is an unofficial client built by an independent developer. It talks to the same services music.youtube.com uses, so changes on YouTube's side can occasionally affect playback, sign-in or lyrics." } },
-        { "@type": "Question", "name": "Do I need YouTube Premium to use soniv?", "acceptedAnswer": { "@type": "Answer", "text": "No. You can browse, search and play without signing in. Signing in unlocks your home feed, library, likes and history. If your account has Premium, Premium-only songs play natively and everything plays at 256 kbps." } },
+        { "@type": "Question", "name": "Is soniv an official streaming-service app?", "acceptedAnswer": { "@type": "Answer", "text": "No. soniv is an independent music player built by an independent developer. It connects to online music services, so changes on their side can occasionally affect playback, sign-in or lyrics." } },
+        { "@type": "Question", "name": "Do I need a Premium account to use soniv?", "acceptedAnswer": { "@type": "Answer", "text": "No. You can browse, search and play without signing in. Signing in unlocks your home feed, library, likes and history. If your account has Premium, Premium-only songs play natively and everything plays at 256 kbps." } },
         { "@type": "Question", "name": "Does soniv run on macOS or Linux?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Every release has a Windows installer, a macOS disk image for Apple silicon and Intel (macOS 11 or later), and Linux builds: a one-line installer, .deb, .rpm, Arch package and AppImage. Each platform also has a portable download." } },
         { "@type": "Question", "name": "Where do the synced lyrics come from?", "acceptedAnswer": { "@type": "Answer", "text": "Synced lyrics come from every source the Better Lyrics extension uses, including Better Lyrics, Unison and LRCLib. If one has nothing for a song, the next takes over. Romanization and translations for Japanese, Korean, Chinese and other non-Latin lyrics come from the lyrics when they include them, otherwise from Unison or Google Translate." } },
         { "@type": "Question", "name": "How does soniv update?", "acceptedAnswer": { "@type": "Answer", "text": "The installed app checks GitHub for new releases, downloads them in the background and installs when you close it. You can also restart to update right away, or turn updates off in Settings." } }
@@ -136,11 +136,11 @@
       <span class="chip__more">Release notes →</span>
     </a>
     <h1 class="hero__title karaoke" id="hero-title">
-      <span class="kline"><span class="kw">YouTube</span> <span class="kw">Music,</span></span>
-      <span class="kline"><span class="kw">without</span> <span class="kw">the</span> <span class="kw">browser.</span></span>
+      <span class="kline"><span class="kw">Music,</span></span>
+      <span class="kline"><span class="kw">in a player</span> <span class="kw">of its own.</span></span>
     </h1>
     <p class="hero__sub">
-      soniv is a native YouTube Music app for Windows, macOS and Linux, written in Rust. Word-by-word synced lyrics, romanization and dozens of community themes in a 14&nbsp;MB download that draws nothing at all when you aren't looking.
+      soniv is a native music player for Windows, macOS and Linux, written in Rust. Word-by-word synced lyrics, romanization and dozens of community themes in a 14&nbsp;MB download that draws nothing at all when you aren't looking.
     </p>
     <div class="hero__cta">
       <a class="btn btn--primary btn--lg" href="#download" data-dl>
@@ -177,7 +177,7 @@
 <section class="section" id="features" aria-labelledby="features-title">
   <div class="section__head">
     <p class="eyebrow">Features</p>
-    <h2 id="features-title">Everything you use YouTube Music for.</h2>
+    <h2 id="features-title">Everything you want from a music player.</h2>
     <p class="lede">Your feed, your library and your playlists, in a small native app that stays out of the way.</p>
   </div>
 
@@ -200,7 +200,7 @@
     <article class="card" data-glow>
       <span class="card__icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 16V4m0 0-5 5m5-5 5 5M4 20h16"/></svg></span>
       <h3>Upload your own files</h3>
-      <p>Drop MP3, M4A, FLAC, OGG or WMA files on the window. They go to your YouTube Music library, tags and cover art included.</p>
+      <p>Drop MP3, M4A, FLAC, OGG or WMA files on the window. They go to your library, tags and cover art included.</p>
     </article>
     <article class="card" data-glow>
       <span class="card__icon" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8M12 17v4"/></svg></span>
@@ -250,7 +250,7 @@
       <div class="row__copy">
         <p class="eyebrow">Transfer from Spotify</p>
         <h3>Bring your Spotify library with you.</h3>
-        <p>Pick a playlist or your Liked Songs, or paste any public playlist link, and keep listening while soniv finds every song on YouTube Music.</p>
+        <p>Pick a playlist or your Liked Songs, or paste any public playlist link, and keep listening while soniv finds every song in your music library.</p>
         <ul class="feat__list">
           <li><b>Asks when it isn't sure</b> about a match, then makes a private playlist.</li>
           <li><b>Liked Songs go to Liked Music</b> in the same order as on Spotify.</li>
@@ -258,7 +258,7 @@
         </ul>
       </div>
       <figure class="row__shot">
-        <img src="img/app/transfer-1105.webp" srcset="img/app/transfer-553.webp 553w, img/app/transfer-1105.webp 1105w" sizes="(max-width: 900px) 92vw, 620px" width="1105" height="612" loading="lazy" alt="The Transfer from Spotify page in soniv with a public playlist link pasted in, Today&apos;s Top Hits picked, and the new YouTube Music playlist named after it">
+        <img src="img/app/transfer-1105.webp" srcset="img/app/transfer-553.webp 553w, img/app/transfer-1105.webp 1105w" sizes="(max-width: 900px) 92vw, 620px" width="1105" height="612" loading="lazy" alt="The Transfer from Spotify page in soniv with a public playlist link pasted in, Today&apos;s Top Hits picked, and the new playlist named after it">
       </figure>
     </article>
 
@@ -281,7 +281,7 @@
       <div class="row__copy">
         <p class="eyebrow">Browse</p>
         <h3>Your home feed, artists and search.</h3>
-        <p>Everything comes straight from YouTube Music, so your mixes and recommendations are the ones you already know. Keep scrolling and more loads in.</p>
+        <p>Everything comes straight from your music service, so your mixes and recommendations are the ones you already know. Keep scrolling and more loads in.</p>
         <ul class="feat__list">
           <li><b>Artist pages</b> with top songs, albums, singles and radio.</li>
           <li><b>Charts and new releases</b> in Explore, and search across everything.</li>
@@ -377,12 +377,12 @@
         <li><b>ModernPlayer</b><span>snw-mint</span></li>
         <li><b>Opacity Based Karaoke</b><span>semicolonhope</span></li>
         <li><b>reCover</b><span>mukeenanyafiq</span></li>
-        <li><b>Spicy for YouTube Music</b><span>olafix52</span></li>
+        <li><b>Spicy</b><span>olafix52</span></li>
         <li><b>Spinning Record</b><span>Xtremerspro</span></li>
         <li><b>Spotifont</b><span>mukeenanyafiq</span></li>
         <li><b>Spotlight</b><span>boidushya</span></li>
         <li><b>Sustain</b><span>boidushya</span></li>
-        <li><b>YouTube TV</b><span>mukeenanyafiq</span></li>
+        <li><b>TV</b><span>mukeenanyafiq</span></li>
       </ul>
       </details>
       <p class="themes__more">Browse, try and make themes on the <a href="#marketplace">theme marketplace</a>.</p>
@@ -395,25 +395,25 @@
           <img src="img/themes/eblp.webp" alt="" width="480" height="300" decoding="async">
           <img src="img/themes/minimal.webp" alt="" width="480" height="300" decoding="async">
           <img src="img/themes/spicy-for-ytm.webp" alt="" width="480" height="300" decoding="async">
-          <img src="img/themes/youtube-tv-theme.webp" alt="" width="480" height="300" decoding="async">
+          <img src="img/themes/tv-theme.webp" alt="" width="480" height="300" decoding="async">
           <img src="img/themes/apple-music.webp" alt="" width="480" height="300" decoding="async">
           <img src="img/themes/clarity-theme.webp" alt="" width="480" height="300" decoding="async">
           <img src="img/themes/eblp.webp" alt="" width="480" height="300" decoding="async">
           <img src="img/themes/minimal.webp" alt="" width="480" height="300" decoding="async">
           <img src="img/themes/spicy-for-ytm.webp" alt="" width="480" height="300" decoding="async">
-          <img src="img/themes/youtube-tv-theme.webp" alt="" width="480" height="300" decoding="async">
+          <img src="img/themes/tv-theme.webp" alt="" width="480" height="300" decoding="async">
           <img src="img/themes/apple-music.webp" alt="" width="480" height="300" decoding="async">
           <img src="img/themes/clarity-theme.webp" alt="" width="480" height="300" decoding="async">
           <img src="img/themes/eblp.webp" alt="" width="480" height="300" decoding="async">
           <img src="img/themes/minimal.webp" alt="" width="480" height="300" decoding="async">
           <img src="img/themes/spicy-for-ytm.webp" alt="" width="480" height="300" decoding="async">
-          <img src="img/themes/youtube-tv-theme.webp" alt="" width="480" height="300" decoding="async">
+          <img src="img/themes/tv-theme.webp" alt="" width="480" height="300" decoding="async">
           <img src="img/themes/apple-music.webp" alt="" width="480" height="300" decoding="async">
           <img src="img/themes/clarity-theme.webp" alt="" width="480" height="300" decoding="async">
           <img src="img/themes/eblp.webp" alt="" width="480" height="300" decoding="async">
           <img src="img/themes/minimal.webp" alt="" width="480" height="300" decoding="async">
           <img src="img/themes/spicy-for-ytm.webp" alt="" width="480" height="300" decoding="async">
-          <img src="img/themes/youtube-tv-theme.webp" alt="" width="480" height="300" decoding="async">
+          <img src="img/themes/tv-theme.webp" alt="" width="480" height="300" decoding="async">
         </div>
         <div class="marquee3d__col" style="--dur:60s">
           <img src="img/themes/colorful-vocals.webp" alt="" width="480" height="300" decoding="async">
@@ -561,14 +561,14 @@
   <div class="section__head">
     <p class="eyebrow">Under the hood</p>
     <h2 id="engine-title">No Chromium anywhere in the player.</h2>
-    <p class="lede">The interface is <a href="https://github.com/emilk/egui" rel="noopener">egui</a> on OpenGL. Audio is <a href="https://github.com/RustAudio/rodio" rel="noopener">rodio</a> and Symphonia. Browsing goes straight to YouTube Music's own internal API. It all compiles into a single native executable.</p>
+    <p class="lede">The interface is <a href="https://github.com/emilk/egui" rel="noopener">egui</a> on OpenGL. Audio is <a href="https://github.com/RustAudio/rodio" rel="noopener">rodio</a> and Symphonia. Browsing talks straight to the music service's own API. It all compiles into a single native executable.</p>
   </div>
 
   <div class="beams" data-beams>
     <svg class="beams__svg" data-beams-svg aria-hidden="true">
     </svg>
     <div class="beams__col">
-      <div class="node" data-node="in"><span class="node__dot"></span><div><b>YouTube Music</b><small>innertube API</small></div></div>
+      <div class="node" data-node="in"><span class="node__dot"></span><div><b>Music catalog</b><small>innertube API</small></div></div>
       <div class="node" data-node="in"><span class="node__dot"></span><div><b>Better Lyrics</b><small>every lyrics source</small></div></div>
       <div class="node" data-node="in"><span class="node__dot"></span><div><b>Unison + Google</b><small>romaji + translation</small></div></div>
     </div>
@@ -587,13 +587,13 @@
   <div class="notes">
     <article class="note">
       <span class="note__k">streams</span>
-      <h3>An unusual client</h3>
-      <p>Playback asks YouTube's player endpoint as the visionOS client. It hands back plain stream URLs that allow any byte range, so there's no signature puzzle to solve first. If YouTube returns a 403 halfway through a song, the stream gets a fresh URL and keeps going.</p>
+      <h3>An unusual player</h3>
+      <p>Playback asks the service's player endpoint as the visionOS client. It hands back plain stream URLs that allow any byte range, so there's no signature puzzle to solve first. If the service returns a 403 halfway through a song, the stream gets a fresh URL and keeps going.</p>
     </article>
     <article class="note">
       <span class="note__k">quickjs</span>
       <h3>16 minutes down to 5 seconds</h3>
-      <p>Signed-in Premium streams need YouTube's player JavaScript solved. soniv runs yt-dlp's EJS solver in an embedded QuickJS. The older engine took 16 minutes to prepare one player. rquickjs 0.14 takes about 5 seconds, once per player version.</p>
+      <p>Signed-in Premium streams need the service's player JavaScript solved. soniv runs yt-dlp's EJS solver in an embedded QuickJS. The older engine took 16 minutes to prepare one player. rquickjs 0.14 takes about 5 seconds, once per player version.</p>
     </article>
     <article class="note">
       <span class="note__k">audio</span>
@@ -663,8 +663,8 @@
   <div class="faq__list">
     <details open><summary>Is soniv free?</summary><div class="faq__a"><p>Yes. soniv is free and open source under the GPL-3.0 license. The app has no ads, accounts or paid tiers of its own.</p></div></details>
     <details><summary>Is this the same app as soniv?</summary><div class="faq__a"><p>Yes. soniv used to be called soniv. Its GitHub page and some file names still use the old name.</p></div></details>
-    <details><summary>Is it an official YouTube Music app?</summary><div class="faq__a"><p>No. soniv is an unofficial client built by an independent developer. It talks to the same services music.youtube.com uses, so changes on YouTube's side can occasionally affect playback, sign-in or lyrics.</p></div></details>
-    <details><summary>Do I need YouTube Premium?</summary><div class="faq__a"><p>No. You can browse, search and play without signing in. Signing in unlocks your home feed, library, likes and history. If your account has Premium, Premium-only songs play natively and everything plays at 256 kbps.</p></div></details>
+    <details><summary>Is it an official streaming-service app?</summary><div class="faq__a"><p>No. soniv is an independent music player built by an independent developer. It connects to online music services, so changes on their side can occasionally affect playback, sign-in or lyrics.</p></div></details>
+    <details><summary>Do I need a Premium account?</summary><div class="faq__a"><p>No. You can browse, search and play without signing in. Signing in unlocks your home feed, library, likes and history. If your account has Premium, Premium-only songs play natively and everything plays at 256 kbps.</p></div></details>
     <details><summary>Does it run on macOS or Linux?</summary><div class="faq__a"><p>Yes. Every release has a Windows installer, a macOS disk image for Apple silicon and Intel (macOS 11 or later), and Linux builds: a one-line installer, .deb, .rpm, Arch package and AppImage. Each platform also has a portable download. The macOS app isn't notarized yet, so the first time, right-click it and choose Open.</p></div></details>
     <details><summary>How does signing in work?</summary><div class="faq__a"><p>Open Settings → Sign in with Google. Google's own sign-in page opens in a temporary system webview window (WebView2 on Windows), and the session stays on your computer, in Credential Manager, the Keychain or your keyring. The player itself never runs in a webview.</p></div></details>
     <details><summary>Where do the lyrics come from?</summary><div class="faq__a"><p>Synced lyrics come from every source the Better Lyrics extension uses: Better Lyrics, Unison, LRCLib and others. If one has nothing for a song, the next takes over. Romanization and translations come from the lyrics when they include them, otherwise from Unison or Google Translate. Machine translations can have rough spots.</p></div></details>
@@ -678,7 +678,7 @@
   <div class="footer__inner">
     <div class="footer__brand">
       <img src="icon-192.png" alt="" width="32" height="32" loading="lazy">
-      <div><b>soniv</b><span>YouTube Music, without the browser.</span></div>
+      <div><b>soniv</b><span>Music, in a player of its own.</span></div>
     </div>
     <nav class="footer__links" aria-label="Project links">
       <a href="https://github.com/mhafizhibrahim/dengerin-web" rel="noopener">GitHub</a>
@@ -687,7 +687,7 @@
       <a href="https://github.com/mhafizhibrahim/dengerin-web/issues" rel="noopener">Report a bug</a>
       <a href="https://github.com/mhafizhibrahim/dengerin-web/blob/main/LICENSE" rel="noopener">GPL-3.0</a>
     </nav>
-    <p class="footer__fine">soniv is an independent, unofficial client. It isn't affiliated with or endorsed by YouTube or Google. Themes are adapted from the <a href="https://github.com/better-lyrics/themes" rel="noopener">Better Lyrics theme store</a>, with credit to each creator. Album art in screenshots belongs to its owners.</p>
+    <p class="footer__fine">soniv is an independent, unofficial music player. It isn't affiliated with or endorsed by any streaming service or provider. Themes are adapted from the <a href="https://github.com/better-lyrics/themes" rel="noopener">Better Lyrics theme store</a>, with credit to each creator. Album art in screenshots belongs to its owners.</p>
   </div>
 </footer>
 
