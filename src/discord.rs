@@ -544,7 +544,7 @@ mod tests {
         let prefs = Prefs { badge: BadgeShows::AppIcon, ..Prefs::default() };
         let c = Card::new(&song(), &prefs);
         let a = serde_json::to_value(activity(&c)).unwrap();
-        assert_eq!(a["assets"]["small_image"], "https://soniv.my.id/badge/vinyl.png");
+        assert_eq!(a["assets"]["small_image"], crate::appicon::get("vinyl").badge_url());
         assert_eq!(a["assets"]["small_text"], APP_NAME);
         assert_eq!(c.badge.unwrap().name, APP_NAME);
         assert!(Card::new(&song(), &Prefs::default()).badge.is_none());

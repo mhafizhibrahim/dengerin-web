@@ -55,13 +55,20 @@ impl Variant {
         (self.label)()
     }
 
+    /// The `v` query is a hash of the badge bytes, so Discord's external-image cache
+    /// refreshes whenever an icon is changed even though the filename stays the same.
     pub fn badge_url(&self) -> String {
-        format!("{BADGE_BASE}{}.png", self.id)
+        let mut h = 2166136261u32;
+        for &b in self.badge {
+            h = (h ^ b as u32).wrapping_mul(16777619);
+        }
+        format!("{BADGE_BASE}{}.png?v={h:08x}", self.id)
     }
 
-    /// The icon whose badge is at `url`.
+    /// The icon whose badge is at `url`, ignoring any cache version query.
     pub fn by_badge_url(url: &str) -> Option<&'static Self> {
-        ALL.iter().find(|v| url.strip_prefix(BADGE_BASE).and_then(|f| f.strip_suffix(".png")) == Some(v.id))
+        let path = url.split_once('?').map_or(url, |(p, _)| p);
+        ALL.iter().find(|v| path.strip_prefix(BADGE_BASE).and_then(|f| f.strip_suffix(".png")) == Some(v.id))
     }
 
     /// The smallest entry at least `size` px wide (else the largest), as it is in the ICO:
@@ -1397,6 +1404,17 @@ mod desktop {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn badge_urls_are_versioned_and_round_trip() {
+        for v in ALL {
+            let url = v.badge_url();
+            assert!(url.contains("?v="), "{}: {url}", v.id);
+            assert_eq!(Variant::by_badge_url(&url).map(|b| b.id), Some(v.id));
+            assert_eq!(Variant::by_badge_url(&format!("{BADGE_BASE}{}.png", v.id)).map(|b| b.id), Some(v.id));
+        }
+        assert!(Variant::by_badge_url("https://soniv.my.id/badge/other.png?v=1234").is_none());
+    }
 
     #[test]
     fn every_icon_has_every_size() {
