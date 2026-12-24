@@ -30,7 +30,7 @@ cd smoke && cargo run         # end-to-end smoke test against it (JAM_URL overri
 
 ## Metrics
 
-The dashboard is [aerimusic.app/jam/stats](https://aerimusic.app/jam/stats/) (`site/jam/stats/`).
+The dashboard is [soniv.my.id/jam/stats](https://soniv.my.id/jam/stats/) (`site/jam/stats/`).
 `GET /stats` returns aggregate JSON from a single `Stats` Durable Object: live rooms and
 listeners (and the biggest room), totals (rooms created, joins, guest joins, rooms ended,
 sessions and their average length), all-time peaks, and the last 30 days of rooms, joins

@@ -1,5 +1,5 @@
 //! Links the app is launched with: jam links (`soniv://jam/CODE`,
-//! `https://aerimusic.app/jam/?c=CODE`) and YouTube Music or YouTube links
+//! `https://soniv.my.id/jam/?c=CODE`) and YouTube Music or YouTube links
 //! (`link::parse`), which take a shared theme's link too (`soniv://theme/ID`). The scheme
 //! and address from before the app was renamed (`SCHEMES`, `JAM_PAGES`) work as well.
 //!
@@ -16,7 +16,7 @@ use crate::link::Link;
 /// The app's own URL schemes: its name, and a short alias.
 pub const SCHEMES: [&str; 2] = ["soniv", "dengerin"];
 /// The website's page that share links go to, and where it was before.
-const JAM_PAGES: [&str; 2] = ["aerimusic.app/jam", "grapedjuice.github.io/ytm-rs/jam"];
+const JAM_PAGES: [&str; 3] = ["soniv.my.id/jam", "aerimusic.app/jam", "grapedjuice.github.io/ytm-rs/jam"];
 
 /// Whether a link's scheme (any case) is one of the app's own.
 pub fn own_scheme(scheme: &str) -> bool {
@@ -511,7 +511,10 @@ mod tests {
 
     #[test]
     fn share_link() {
-        assert_eq!(crate::jam::share_link("ABC234"), "https://aerimusic.app/jam/?c=ABC234");
+        assert_eq!(crate::jam::share_link("ABC234"), "https://soniv.my.id/jam/?c=ABC234");
+        assert_eq!(parse("https://soniv.my.id/jam/?c=ABC234").as_deref(), Some("ABC234"));
+        assert_eq!(parse("https://SONIV.MY.ID/jam?c=abc234").as_deref(), Some("ABC234"));
+        assert_eq!(parse("https://soniv.my.id/jam/index.html?x=1&c=abc234#top").as_deref(), Some("ABC234"));
         assert_eq!(parse("https://aerimusic.app/jam/?c=ABC234").as_deref(), Some("ABC234"));
         assert_eq!(parse("https://AERIMUSIC.APP/jam?c=abc234").as_deref(), Some("ABC234"));
         assert_eq!(parse("https://aerimusic.app/jam/index.html?x=1&c=abc234#top").as_deref(), Some("ABC234"));
@@ -541,6 +544,7 @@ mod tests {
             "https://aerimusic.app/jam/",
             "https://soniv.my.id/soniv/jam/?c=ABC234",
             "https://soniv.my.id.evil.example/jam/?c=ABC234",
+            "https://soniv.my.id/jam/",
             "https://grapedjuice.github.io/ytm-rs/?c=ABC234",
             "https://grapedjuice.github.io/ytm-rs/jam/",
             "--login",
@@ -581,6 +585,7 @@ mod tests {
         let sent = |word: &str| message(&crate::link::parse(word).unwrap(), word);
         // As versions from before the app was renamed know them.
         assert_eq!(sent("soniv://jam/abc234"), "ABC234");
+        assert_eq!(sent("https://soniv.my.id/jam/?c=ABC234"), "ABC234");
         assert_eq!(sent("https://aerimusic.app/jam/?c=ABC234"), "ABC234");
         assert_eq!(sent("soniv://theme/midnight-drive?from=site"), "soniv://theme/midnight-drive");
         assert_eq!(sent("https://youtu.be/dQw4w9WgXcQ"), "https://youtu.be/dQw4w9WgXcQ");
