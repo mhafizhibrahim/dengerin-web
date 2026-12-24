@@ -128,7 +128,7 @@ jobs:
           $out = "installer\Output\portable${{ matrix.suffix }}"
           New-Item -ItemType Directory -Force $out | Out-Null
           Copy-Item "${{ matrix.bin }}\soniv.exe", installer\portable.txt, README.md, LICENSE, NOTICE $out
-          & "$env:SystemRoot\System32\tar.exe" -a -c -f "installer\Output\soniv-portable-$env:VERSION${{ matrix.suffix }}.zip" -C $out soniv.exe portable.txt README.md LICENSE
+          & "$env:SystemRoot\System32\tar.exe" -a -c -f "installer\Output\soniv-portable-$env:VERSION${{ matrix.suffix }}.zip" -C $out soniv.exe portable.txt README.md LICENSE NOTICE
           if ($LASTEXITCODE) { exit 1 }
 
       - uses: actions/upload-artifact@v5
@@ -172,9 +172,9 @@ jobs:
           ! grep -E 'NEEDED.*lib(ssl|crypto)' <<< "$needed"
 
       # The installer tarball: the binary, install.sh with the launcher and icon it
-      # installs, README and LICENSE. The portable one: the binary, the marker that makes
-      # it portable, README and LICENSE. The updater on Linux reads them too. Both also
-      # have the license of the OpenSSL built into the binary.
+      # installs, README, LICENSE and NOTICE. The portable one: the binary, the marker that
+      # makes it portable, README, LICENSE and NOTICE. The updater on Linux reads them too.
+      # Both also have the license of the OpenSSL built into the binary.
       - name: Build tarballs
         run: |
           dir="soniv-$VERSION-linux-x86_64"

@@ -30,7 +30,7 @@ One PR, one change. Lines inside these comment marks don't show up; delete any s
 
 - [ ] `cargo clippy --locked --all-targets -- -D warnings`
 - [ ] `cargo test --locked`
-- Ran the app on: <!-- Windows 11 / macOS 15 (Apple silicon) / Linux (distro, desktop, X11 or Wayland) -->
+- Ran the app on: <!-- Windows 11 / Linux (distro, desktop, X11 or Wayland) -->
 - Account: <!-- signed out / signed in without Premium / signed in with Premium. Playback, library and likes behave differently for each. -->
 - What I tried:
 
