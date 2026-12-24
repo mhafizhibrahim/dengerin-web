@@ -2,7 +2,7 @@
   <img src="assets/icon/icon.png" alt="soniv app icon" width="96">
   <h1>soniv</h1>
   <p><strong>Music, in a player of its own.</strong></p>
-  <p>A native Windows and Linux music player built in Rust with egui and rodio. No Electron, no hidden browser: a 20.6 MB portable download and about 101 MB of private memory at rest.</p>
+  <p>A native Windows and Linux music player built in Rust with egui and rodio. No Electron, no hidden browser: a 20.7 MB portable download and about 101 MB of private memory at rest.</p>
   
   <p>
     <a href="https://github.com/mhafizhibrahim/dengerin-web/releases/latest"><img src="https://img.shields.io/github/v/release/mhafizhibrahim/dengerin-web?style=flat-square&color=ff4e45" alt="Latest release"></a>
@@ -30,11 +30,11 @@
 
 soniv is a standalone music player for Windows and Linux, not a website wrapped in a desktop shell. The whole interface is drawn natively with egui: no Electron runtime, no hidden Chromium process, and no continuous repaint loop when the window is idle.
 
-**Light by the numbers** (v0.5.0, Windows 11, fresh profile at rest after startup):
+**Light by the numbers** (v0.1.0, Windows 11, fresh profile at rest after startup):
 
 | Measure | soniv |
 | --- | --- |
-| Windows portable ZIP | **20.6 MB** (`soniv.exe` is 53.4 MB unpacked) |
+| Windows portable ZIP | **20.7 MB** (`soniv.exe` is 53.4 MB unpacked) |
 | Private memory at rest | **~101 MB** (`PrivateMemorySize64`, 20 seconds after launch) |
 | Frames drawn while idle | **0 fps** (no repaint is scheduled when nothing plays or animates) |
 | Embedded browser or Electron | **None** |
@@ -126,7 +126,7 @@ Community themes live on [themes.soniv.my.id](https://themes.soniv.my.id), where
 
 Downloads for every platform are on the [latest release](https://github.com/mhafizhibrahim/dengerin-web/releases/latest). Once installed, soniv keeps itself up to date; you can turn this off, or switch to nightly builds, in **Settings › About › Updates**.
 
-Windows downloads are `soniv-setup-<version>.exe` (installer) and `soniv-portable-<version>.zip` (20.6 MB portable), and Linux builds are listed below.
+Windows downloads are `soniv-setup-<version>.exe` (installer) and `soniv-portable-<version>.zip` (20.7 MB portable), and Linux builds are listed below.
 
 Update checks use GitHub's API, which allows 60 requests an hour without a token, shared by everyone on your IP address. Behind a busy VPN, proxy or shared network, that can run out. If Settings says GitHub is limiting update checks, create a [personal access token](https://github.com/settings/personal-access-tokens/new) (it needs no permissions; public repositories only) and set it as the `YTM_GITHUB_TOKEN` environment variable. soniv sends it only to `api.github.com`.
 
