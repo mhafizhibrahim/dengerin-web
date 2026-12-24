@@ -2,7 +2,9 @@ import { initMotion } from "/motion.js";
 
 const grid = document.getElementById("grid");
 const search = document.getElementById("search");
+const clear = document.getElementById("clear");
 const sort = document.getElementById("sort");
+const sortTabs = [...sort.querySelectorAll("[data-sort]")];
 const tags = document.getElementById("tags");
 const count = document.getElementById("count");
 const nav = document.getElementById("nav");
@@ -16,6 +18,7 @@ const { refreshGlow, observeRise } = initMotion();
 
 let items = [];
 let activeTag = "";
+let sortBy = sortTabs.find((b) => b.getAttribute("aria-selected") === "true")?.dataset.sort || "popular";
 let marqueeReady = false;
 
 function escapeHtml(text) {
@@ -91,8 +94,40 @@ async function load(sortBy) {
   render();
 }
 
-search.addEventListener("input", render);
-sort.addEventListener("change", () => load(sort.value));
+function selectSort(button) {
+  sortBy = button.dataset.sort;
+  for (const el of sortTabs) {
+    const on = el === button;
+    el.setAttribute("aria-selected", String(on));
+    el.tabIndex = on ? 0 : -1;
+  }
+  load(sortBy);
+}
+
+search.addEventListener("input", () => {
+  clear.hidden = !search.value;
+  render();
+});
+clear.addEventListener("click", () => {
+  search.value = "";
+  clear.hidden = true;
+  render();
+  search.focus();
+});
+sort.addEventListener("click", (event) => {
+  const button = event.target.closest("[data-sort]");
+  if (button) selectSort(button);
+});
+sort.addEventListener("keydown", (event) => {
+  const keys = { ArrowLeft: -1, ArrowRight: 1, Home: "first", End: "last" };
+  if (!(event.key in keys)) return;
+  const current = sortTabs.findIndex((b) => b.getAttribute("aria-selected") === "true");
+  const delta = keys[event.key];
+  const next = delta === "first" ? 0 : delta === "last" ? sortTabs.length - 1 : (current + delta + sortTabs.length) % sortTabs.length;
+  event.preventDefault();
+  sortTabs[next].focus();
+  selectSort(sortTabs[next]);
+});
 tags.addEventListener("click", (event) => {
   const button = event.target.closest(".tag");
   if (!button) return;
@@ -101,4 +136,4 @@ tags.addEventListener("click", (event) => {
   render();
 });
 
-load(sort.value);
+load(sortBy);

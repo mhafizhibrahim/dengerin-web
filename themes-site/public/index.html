@@ -71,16 +71,23 @@
         <p class="lede">Sort by most downloaded, top rated or newest, filter by tag, or import your own theme file in Settings › Themes.</p>
       </div>
 
-      <div class="controls">
-        <input class="search" id="search" type="search" placeholder="Search themes or creators" aria-label="Search themes" />
-        <select class="sort" id="sort" aria-label="Sort themes">
-          <option value="popular">Most downloaded</option>
-          <option value="top_rated">Top rated</option>
-          <option value="newest">Newest</option>
-        </select>
-        <span class="count" id="count"></span>
+      <div class="sort" id="sort" role="tablist" aria-label="Sort themes">
+        <button class="sort__tab" type="button" role="tab" data-sort="popular" aria-selected="true" tabindex="0">Most downloaded</button>
+        <button class="sort__tab" type="button" role="tab" data-sort="top_rated" aria-selected="false" tabindex="-1">Top rated</button>
+        <button class="sort__tab" type="button" role="tab" data-sort="newest" aria-selected="false" tabindex="-1">Newest</button>
       </div>
-      <div class="tags" id="tags"></div>
+
+      <div class="toolbar">
+        <div class="search">
+          <svg class="search__icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+          <input id="search" type="search" placeholder="Search themes or creators" aria-label="Search themes" autocomplete="off" />
+          <button class="search__clear" id="clear" type="button" aria-label="Clear search" hidden>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+          </button>
+        </div>
+        <span class="count" id="count" aria-live="polite"></span>
+      </div>
+      <div class="tags" id="tags" aria-label="Filter by tag"></div>
 
       <div class="grid" id="grid"></div>
     </section>
