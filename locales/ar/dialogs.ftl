@@ -117,11 +117,3 @@ dialog-export-playlist = تصدير قائمة التشغيل
 dialog-export-csv = حفظ بصيغة CSV…
 dialog-export-json = حفظ بصيغة JSON…
 dialog-export-extension = استخدم امتداد الملف .{ $extension } لهذا التنسيق.
-
-dialog-move-downloads-title = أصبح soniv الآن soniv
-dialog-move-downloads-body = الموسيقى التي نزّلتها موجودة في المجلد القديم. هل تريد نقلها إلى المجلد الجديد؟
-dialog-move-downloads-from = المجلد القديم
-dialog-move-downloads-to = المجلد الجديد
-dialog-move-downloads = نقل إلى soniv
-dialog-move-downloads-keep = إبقاء المجلد القديم
-dialog-move-downloads-moving = جارٍ نقل الموسيقى…

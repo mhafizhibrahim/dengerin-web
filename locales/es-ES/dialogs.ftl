@@ -100,11 +100,3 @@ dialog-export-playlist = Exportar lista
 dialog-export-csv = Guardar como CSV…
 dialog-export-json = Guardar como JSON…
 dialog-export-extension = Usa la extensión .{ $extension } para este formato.
-
-dialog-move-downloads-title = soniv ahora es soniv
-dialog-move-downloads-body = Tu música descargada está en la carpeta antigua. ¿Quieres moverla a la nueva?
-dialog-move-downloads-from = Carpeta antigua
-dialog-move-downloads-to = Carpeta nueva
-dialog-move-downloads = Mover a soniv
-dialog-move-downloads-keep = Mantener la carpeta antigua
-dialog-move-downloads-moving = Moviendo tu música…

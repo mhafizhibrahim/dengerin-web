@@ -100,11 +100,3 @@ dialog-export-playlist = प्लेलिस्ट निर्यात क�
 dialog-export-csv = CSV के रूप में सहेजें…
 dialog-export-json = JSON के रूप में सहेजें…
 dialog-export-extension = इस फ़ॉर्मैट के लिए .{ $extension } फ़ाइल एक्सटेंशन इस्तेमाल करें।
-
-dialog-move-downloads-title = soniv अब soniv है
-dialog-move-downloads-body = आपका डाउनलोड किया गया संगीत पुराने फ़ोल्डर में है। इसे नए फ़ोल्डर में ले जाएँ?
-dialog-move-downloads-from = पुराना फ़ोल्डर
-dialog-move-downloads-to = नया फ़ोल्डर
-dialog-move-downloads = soniv में ले जाएँ
-dialog-move-downloads-keep = पुराना फ़ोल्डर रखें
-dialog-move-downloads-moving = आपका संगीत ले जाया जा रहा है…

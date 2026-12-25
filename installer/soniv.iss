@@ -31,7 +31,7 @@ AppSupportURL=https://github.com/mhafizhibrahim/dengerin-web/issues
 DefaultDirName={autopf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
-; Not the folder of an install from before the rename: RemoveOldShortcuts empties that one.
+; Always use the soniv program group, never a previous one.
 UsePreviousGroup=no
 ; Per-user install by default (no UAC prompt); the user can pick all-users instead.
 PrivilegesRequired=lowest
@@ -72,13 +72,9 @@ Name: "{group}\Uninstall {#AppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExe}"; IconFilename: "{code:ShortcutIcon}"; Tasks: desktopicon
 
 [Registry]
-; soniv:// links (jam invites, themes), and the soniv:// ones from before the rename.
+; soniv:// links (jam invites, themes).
 ; HKA is HKCU for per-user installs, HKLM for all-users. The installed app also re-registers itself under HKCU on launch
 ; (an all-users uninstall removes those in CurUninstallStepChanged).
-Root: HKA; Subkey: "Software\Classes\soniv"; ValueType: string; ValueName: ""; ValueData: "URL:soniv Protocol"; Flags: uninsdeletekey
-Root: HKA; Subkey: "Software\Classes\soniv"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
-Root: HKA; Subkey: "Software\Classes\soniv\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"",0"
-Root: HKA; Subkey: "Software\Classes\soniv\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"" ""%1"""
 Root: HKA; Subkey: "Software\Classes\soniv"; ValueType: string; ValueName: ""; ValueData: "URL:soniv Protocol"; Flags: uninsdeletekey
 Root: HKA; Subkey: "Software\Classes\soniv"; ValueType: string; ValueName: "URL Protocol"; ValueData: ""
 Root: HKA; Subkey: "Software\Classes\soniv\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: """{app}\{#AppExe}"",0"
@@ -89,13 +85,9 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 [UninstallDelete]
 ; Installers downloaded by the in-app updater.
 Type: filesandordirs; Name: "{userappdata}\soniv\data\updates"
-; The app's own Start menu shortcut on an all-users install, for a custom app icon, by its
-; name now and from before the rename.
+; The app's own Start menu shortcut on an all-users install, for a custom app icon.
 Type: files; Name: "{userprograms}\{#AppName}\{#AppName}.lnk"
-Type: files; Name: "{userprograms}\{#AppName}\soniv.lnk"
 Type: dirifempty; Name: "{userprograms}\{#AppName}"
-Type: files; Name: "{userprograms}\soniv\soniv.lnk"
-Type: dirifempty; Name: "{userprograms}\soniv"
 
 [Run]
 Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags: nowait postinstall skipifsilent
@@ -125,30 +117,6 @@ begin
     Result := Ico;
 end;
 
-// Removes the shortcuts an install from before the rename left, each only once the one by
-// the new name is there: the desktop one stays if this install made no new one.
-procedure RemoveOldShortcuts(Folder: String);
-begin
-  if FileExists(ExpandConstant('{group}\{#AppName}.lnk')) then
-  begin
-    DeleteFile(Folder + '\dengerin.lnk');
-    DeleteFile(Folder + '\Uninstall dengerin.lnk');
-  end;
-end;
-
-procedure CurStepChanged(CurStep: TSetupStep);
-begin
-  // After [Icons], and once nothing can roll the install back.
-  if CurStep <> ssPostInstall then
-    Exit;
-  RemoveOldShortcuts(ExpandConstant('{autoprograms}\dengerin'));
-  RemoveDir(ExpandConstant('{autoprograms}\dengerin'));
-  // Going back to a version from before the rename puts them in the new folder.
-  RemoveOldShortcuts(ExpandConstant('{group}'));
-  if FileExists(ExpandConstant('{autodesktop}\{#AppName}.lnk')) then
-    DeleteFile(ExpandConstant('{autodesktop}\dengerin.lnk'));
-end;
-
 // Removes the link scheme the app registered for this user at launch, if it still opens this
 // install's exe: a per-user install beside this one has the same key.
 procedure RemoveUserScheme(Scheme: String);
@@ -166,6 +134,5 @@ begin
   // A per-user install's own keys are those in [Registry], which go with it.
   if (CurUninstallStep <> usPostUninstall) or not IsAdminInstallMode then
     Exit;
-  RemoveUserScheme('soniv');
   RemoveUserScheme('soniv');
 end;

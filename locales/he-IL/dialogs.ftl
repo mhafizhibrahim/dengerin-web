@@ -102,11 +102,3 @@ dialog-export-playlist = ייצוא פלייליסט
 dialog-export-csv = שמירה כ-CSV…
 dialog-export-json = שמירה כ-JSON…
 dialog-export-extension = יש להשתמש בסיומת הקובץ .{ $extension } לפורמט הזה.
-
-dialog-move-downloads-title = soniv הוא עכשיו soniv
-dialog-move-downloads-body = המוזיקה שהורדת נמצאת בתיקייה הישנה. להעביר אותה לחדשה?
-dialog-move-downloads-from = תיקייה ישנה
-dialog-move-downloads-to = תיקייה חדשה
-dialog-move-downloads = העברה אל soniv
-dialog-move-downloads-keep = השארת התיקייה הישנה
-dialog-move-downloads-moving = המוזיקה שלך בהעברה…

@@ -100,11 +100,3 @@ dialog-export-playlist = 재생목록 내보내기
 dialog-export-csv = CSV로 저장…
 dialog-export-json = JSON으로 저장…
 dialog-export-extension = 이 형식에는 .{ $extension } 확장자를 사용하세요.
-
-dialog-move-downloads-title = soniv의 새 이름은 soniv입니다
-dialog-move-downloads-body = 다운로드한 음악이 이전 폴더에 있습니다. 새 폴더로 옮길까요?
-dialog-move-downloads-from = 이전 폴더
-dialog-move-downloads-to = 새 폴더
-dialog-move-downloads = soniv로 옮기기
-dialog-move-downloads-keep = 이전 폴더 유지
-dialog-move-downloads-moving = 음악을 옮기는 중…

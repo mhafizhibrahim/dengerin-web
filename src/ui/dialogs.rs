@@ -157,9 +157,6 @@ impl App {
     }
 
     pub(super) fn draw_dialog(&mut self, ctx: &egui::Context) {
-        if self.move_downloads.moving() {
-            return;
-        }
         // Done added to playlists that had some of the songs: their questions, one by one,
         // once nothing else is open.
         if self.dialog.is_none() && !self.mini.busy() {

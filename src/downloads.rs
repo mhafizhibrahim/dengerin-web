@@ -27,9 +27,6 @@ use crate::lyrics::{LyricsSet, Provider};
 use crate::model::Track;
 use crate::stream::Shared;
 
-mod moving;
-pub use moving::{Moved, Offer};
-
 #[derive(Clone, Serialize, Deserialize)]
 struct Entry {
     path: PathBuf,
@@ -91,8 +88,6 @@ struct State {
     /// Where the index is saved (the data dir's downloads.json).
     file: PathBuf,
     folder: PathBuf,
-    /// What the default folder is called, one of `DEFAULT_NAMES`.
-    default_name: &'static str,
     /// Albums and playlists get a folder each (the setting).
     per_list: bool,
     /// Albums' folders go in one for their artist (the setting).
@@ -112,9 +107,6 @@ struct State {
     /// The music videos the files are song versions of, with the songs that stand in for
     /// them: rows look a music video up each frame without going through every download.
     by_video: HashMap<String, Vec<String>>,
-    /// Files being moved to the folder's new name, or just moved (`moving`), from where they
-    /// were: whoever has the old path finds the file.
-    moved: HashMap<PathBuf, PathBuf>,
 }
 
 impl State {
@@ -130,11 +122,10 @@ impl State {
 }
 
 static STATE: LazyLock<RwLock<State>> =
-    LazyLock::new(|| RwLock::new(State { index: HashMap::new(), file: PathBuf::new(), folder: music_folder().join(DEFAULT_NAMES[0]), default_name: DEFAULT_NAMES[0], per_list: false, per_artist: false, file_lyrics: FileLyrics::Synced, format: FileFormat::Aac, opus_only: false, gone: HashSet::new(), saved: Vec::new(), by_video: HashMap::new(), moved: HashMap::new() }));
+    LazyLock::new(|| RwLock::new(State { index: HashMap::new(), file: PathBuf::new(), folder: music_folder().join(DEFAULT_NAME), per_list: false, per_artist: false, file_lyrics: FileLyrics::Synced, format: FileFormat::Aac, opus_only: false, gone: HashSet::new(), saved: Vec::new(), by_video: HashMap::new() }));
 
-/// The default folder's name in the Music folder, and the one it had before the app was
-/// renamed, which those who have it keep.
-const DEFAULT_NAMES: [&str; 2] = ["soniv", "dengerin"];
+/// The default folder's name in the Music folder.
+const DEFAULT_NAME: &str = "soniv";
 
 /// The system's Music folder. `YTM_MUSIC_DIR` is another to use, for test runs: without it
 /// they'd be in the listener's own.
@@ -156,30 +147,10 @@ fn music_folder_or(other: Option<std::ffi::OsString>) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// What the default folder is called, for the settings to keep: settled once
-/// (`pick_default_name`), as a folder deleted or on a drive that's away mustn't change it.
-pub fn default_name() -> &'static str {
-    STATE.read().unwrap().default_name
-}
-
 /// The downloads folder for the settings to keep: empty for the default.
 pub fn saved_folder() -> String {
-    // Folder and name looked at in one go: a move changes both.
     let st = STATE.read().unwrap();
-    if st.folder == music_folder().join(st.default_name) { String::new() } else { st.folder.display().to_string() }
-}
-
-/// The default folder's name: the `saved` one, else (the first launch since it has two) the
-/// old one where `music` has a folder by it or songs were saved before. `songs`: every
-/// downloaded file's path, there or not, or `None` if the record of them can't be read.
-fn pick_default_name<'a>(saved: &str, music: &Path, songs: Option<impl Iterator<Item = &'a Path>>) -> &'static str {
-    let [new, old] = DEFAULT_NAMES;
-    if let Some(name) = DEFAULT_NAMES.into_iter().find(|n| *n == saved) {
-        return name;
-    }
-    // Songs only in the new folder are from a launch that ended before it saved the name.
-    let saved_before = songs.is_none_or(|mut s| s.any(|p| !p.starts_with(music.join(new))));
-    if saved_before || music.join(old).is_dir() { old } else { new }
+    if st.folder == music_folder().join(DEFAULT_NAME) { String::new() } else { st.folder.display().to_string() }
 }
 
 /// What a downloaded file's lyrics tag holds.
@@ -234,66 +205,38 @@ impl FileFormat {
     }
 }
 
-/// Load the index; `folder` is the saved setting (empty for the default), `default_name`
-/// what the default is called (empty until it's settled), `per_list` the folder-per-list
-/// one, `file_lyrics` the lyrics-in-the-file one, `format` and `opus_only` the format ones.
-pub fn init(data_dir: &Path, folder: &str, default_name: &str, per_list: bool, file_lyrics: FileLyrics, format: FileFormat, opus_only: bool) {
+/// Load the index; `folder` is the saved setting (empty for the default), `per_list` the
+/// folder-per-list one, `file_lyrics` the lyrics-in-the-file one, `format` and `opus_only`
+/// the format ones.
+pub fn init(data_dir: &Path, folder: &str, per_list: bool, file_lyrics: FileLyrics, format: FileFormat, opus_only: bool) {
     let file = data_dir.join("downloads.json");
-    let mut unread = false;
     let index: HashMap<String, Entry> = match std::fs::read(&file) {
         Ok(bytes) => serde_json::from_slice(&bytes).unwrap_or_else(|e| {
-            unread = true;
             // Kept aside: the next save would overwrite the only record of these songs.
             log::warn!("downloads index unreadable, starting a new one: {e}");
             let _ = std::fs::rename(&file, file.with_extension("json.bad"));
             HashMap::new()
         }),
-        Err(e) => {
-            unread = e.kind() != std::io::ErrorKind::NotFound;
-            HashMap::new()
-        }
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => HashMap::new(),
+        Err(_) => HashMap::new(),
     };
     let music = music_folder();
-    let journal = moving::Journal::read(data_dir, &music);
-    // The folder has its new name once a move is over, whether or not the settings were saved since.
-    let default_name = if let Some(j) = journal.as_ref().filter(|j| j.over()) {
-        if j.done && default_name == DEFAULT_NAMES[0] {
-            moving::Journal::remove(data_dir);
-        }
-        DEFAULT_NAMES[0]
-    } else {
-        pick_default_name(default_name, &music, (!unread).then(|| index.values().map(|e| e.path.as_path())))
-    };
     let mut st = STATE.write().unwrap();
-    st.default_name = default_name;
     st.index = index;
     st.relink();
     st.file = file;
-    st.folder = if folder.is_empty() { music.join(default_name) } else { PathBuf::from(folder) };
+    st.folder = if folder.is_empty() { music.join(DEFAULT_NAME) } else { PathBuf::from(folder) };
     st.per_list = per_list;
     st.file_lyrics = file_lyrics;
     (st.format, st.opus_only) = (format, opus_only);
-    // A move cut short: its files are found by this until the index is put right.
-    st.moved = journal.filter(|j| !j.done).map(|j| j.expected()).unwrap_or_default();
     drop(st);
     // Which files are gone: disk work, off the UI thread.
-    let data_dir = data_dir.to_owned();
-    let (held, wait) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
-        // No song is saved at a place one was moved from until that's recorded.
-        let alone = MOVING.write().unwrap_or_else(|e| e.into_inner());
-        let _ = held.send(());
-        moving::recover(&STATE, &data_dir, &music);
-        drop(alone);
-        // With the record of the songs unread, their folder is left as it is.
-        let offer = if unread { None } else { moving::offer(&STATE, &music) };
-        let _ = OFFER.set(offer);
+    std::thread::spawn(|| {
         let mut paths = look_for_files();
         paths.sort();
         paths.dedup();
         unfragment_all(paths);
     });
-    let _ = wait.recv();
 }
 
 /// Look which files are gone. Every song's path, there or not.
@@ -307,55 +250,9 @@ fn look_for_files() -> Vec<PathBuf> {
     paths
 }
 
-/// The move to the folder's new name there was to offer at launch, once it's been looked for.
-static OFFER: std::sync::OnceLock<Option<Offer>> = std::sync::OnceLock::new();
-
-/// The move of the downloads to the folder's new name there is to ask about: `None` until
-/// that's known.
-pub fn move_offer() -> Option<&'static Option<Offer>> {
-    OFFER.get()
-}
-
-/// Held by every save from before it looks where the song goes until it's in the index, and
-/// alone by a move of the whole folder. Taken before `SAVING` and `WRITING`.
-static MOVING: RwLock<()> = RwLock::new(());
-
-/// Move the downloads to the folder's new name. Disk work, which may take a while: songs
-/// being saved and lyrics being tagged wait for it. What plays doesn't.
-pub fn move_to_new_folder() -> Moved {
-    let _alone = MOVING.write().unwrap_or_else(|e| e.into_inner());
-    let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(data_dir) = STATE.read().unwrap().file.parent().map(Path::to_path_buf) else { return Moved::Nothing };
-    let moved = moving::carry(&STATE, &data_dir, &music_folder());
-    look_for_files();
-    moved
-}
-
-/// Where a file is, if it's there: at `path`, or where a move has put it since that was read.
+/// Where a file is, if it's there.
 fn find(path: &Path) -> Option<PathBuf> {
-    if path.is_file() {
-        return Some(path.to_owned());
-    }
-    let moved = STATE.read().unwrap().moved.get(path).cloned();
-    moved.filter(|p| p.is_file())
-}
-
-/// Read the file at `path`, or where a move has put it: it may go between being found and read.
-fn read_file<T, E>(state: &RwLock<State>, path: &Path, read: impl Fn(&Path) -> Result<T, E>) -> Result<T, E> {
-    read(path).or_else(|e| {
-        let moved = state.read().unwrap().moved.get(path).cloned();
-        moved.map_or(Err(e), |p| read(&p))
-    })
-}
-
-/// `find`, for a path read before its turn to write came.
-fn settled(path: &Path) -> PathBuf {
-    find(path).unwrap_or_else(|| path.to_owned())
-}
-
-/// `find`, with the index in hand.
-fn there(st: &State, e: &Entry) -> Option<PathBuf> {
-    [Some(&e.path), st.moved.get(&e.path)].into_iter().flatten().find(|p| p.is_file()).cloned()
+    path.is_file().then(|| path.to_owned())
 }
 
 /// One write to a downloaded file at a time: a lyrics retag, a save replacing it, or its
@@ -369,7 +266,6 @@ fn unfragment_all(paths: Vec<PathBuf>) {
     let mut fixed = 0;
     for path in paths.iter().filter(|p| Container::of_path(p) == Some(Container::M4a)) {
         let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
-        let path = &settled(path);
         if !crate::m4a::is_fragmented(path).unwrap_or(false) {
             continue;
         }
@@ -859,7 +755,7 @@ pub fn song_for(video_id: &str) -> Option<Track> {
     let st = STATE.read().unwrap();
     st.index
         .values()
-        .find(|e| e.stands_for(video_id) && there(&st, e).is_some())
+        .find(|e| e.stands_for(video_id) && e.path.is_file())
         .and_then(|e| e.song.clone().or_else(|| e.track.clone()))
 }
 
@@ -868,14 +764,14 @@ fn file_of(id: &str) -> Option<PathBuf> {
     let st = STATE.read().unwrap();
     // A file that's gone isn't played from (`entry_for`), so it isn't read either.
     // Only the song versions' files are looked at, not every download's.
-    st.index.get(id).and_then(|e| there(&st, e)).or_else(|| st.index.values().filter(|e| e.stands_for(id)).find_map(|e| there(&st, e)))
+    st.index.get(id).map(|e| e.path.clone()).filter(|p| p.is_file()).or_else(|| st.index.values().filter(|e| e.stands_for(id)).map(|e| e.path.clone()).find(|p| p.is_file()))
 }
 
 /// The cover tagged in `id`'s downloaded file (see `file_of`), for the background's
 /// colours when the art can't be fetched, as offline. Reads the file: disk work.
 pub fn cover(id: &str) -> Option<Vec<u8>> {
     let path = file_of(id)?;
-    read_file(&STATE, &path, read_tags).inspect_err(|e| log::debug!("no cover from {}: {e:#}", path.display())).ok()?.cover
+    read_tags(&path).inspect_err(|e| log::debug!("no cover from {}: {e:#}", path.display())).ok()?.cover
 }
 
 /// The downloaded song `song_id` is the song version of the music video `video_id` too.
@@ -928,12 +824,8 @@ pub fn all() -> Vec<Track> {
     let mut missing = Vec::new();
     let mut found: Vec<(std::time::SystemTime, Track)> = entries
         .into_iter()
-        .filter_map(|(id, mut e)| {
-            let meta = std::fs::metadata(&e.path).ok().or_else(|| {
-                e.path = find(&e.path)?;
-                std::fs::metadata(&e.path).ok()
-            });
-            let Some(meta) = meta.filter(|m| m.is_file()) else {
+        .filter_map(|(id, e)| {
+            let Some(meta) = std::fs::metadata(&e.path).ok().filter(|m| m.is_file()) else {
                 missing.push((id, e.path));
                 return None;
             };
@@ -985,7 +877,7 @@ fn listed(id: String, e: Entry) -> Track {
 /// A song downloaded before the index kept its details: title, artists and album from
 /// the file's tags, else the file's name.
 fn from_tags(id: &str, path: &Path) -> Track {
-    let tags = read_file(&STATE, path, read_tags).unwrap_or_default();
+    let tags = read_tags(path).unwrap_or_default();
     let name = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| id.to_owned());
     let link = |name: String| crate::model::Link { name, id: None };
     Track {
@@ -1262,7 +1154,7 @@ pub fn save_lyrics_if(video_id: &str, set: &LyricsSet, keep: impl FnOnce() -> bo
     // back what they replace.
     let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
     if keep() {
-        save_locked(&settled(&audio), &file, video_id, set, chosen_source);
+        save_locked(&audio, &file, video_id, set, chosen_source);
     }
 }
 
@@ -1293,7 +1185,6 @@ fn reset_files(audio: &Path, file: &Path, video_id: &str, set: &LyricsSet, chose
     if !keep() {
         return Ok(());
     }
-    let audio = &settled(audio);
     if !set.sources.is_empty() {
         save_locked(audio, file, video_id, set, chosen);
         return Ok(());
@@ -1325,7 +1216,6 @@ pub fn keep_custom_lyrics(video_id: &str, custom: impl FnOnce() -> Option<Lyrics
 fn keep_custom_files(audio: &Path, file: &Path, video_id: &str, chosen: impl Fn(&str, &LyricsSet) -> Option<Provider>, custom: impl FnOnce() -> Option<LyricsSet>) {
     let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
     let Some(set) = custom().filter(|s| !s.sources.is_empty()) else { return };
-    let audio = &settled(audio);
     let json = |s: &LyricsSet| serde_json::to_value(s).ok();
     match read_saved(file) {
         Some(saved) if json(&saved.set) == json(&set) => {
@@ -1359,7 +1249,7 @@ fn sync_tag(audio: &Path, file: &Path, video_id: &str, chosen: impl Fn(&str, &Ly
     // Read once it's this one's turn, so lyrics saved meanwhile aren't written over.
     let _writing = WRITING.lock().unwrap_or_else(|e| e.into_inner());
     let Some(saved) = read_saved(file) else { return false };
-    sync_tag_locked(&settled(audio), file, video_id, chosen, saved, always)
+    sync_tag_locked(audio, file, video_id, chosen, saved, always)
 }
 
 /// `sync_tag` with `WRITING` held and `saved` read from `file` under it.
@@ -1500,7 +1390,7 @@ fn tag_text(set: &LyricsSet, source: Option<Provider>, mode: FileLyrics, shift_m
 /// A downloaded song's audio, as a complete stream buffer for playback.
 pub fn open(video_id: &str) -> Option<Arc<Shared>> {
     let file = resolve_playback(video_id, false, false, |_, _, _| true)?;
-    let data = read_file(&STATE, &file.path, |p| std::fs::read(p)).ok()?;
+    let data = std::fs::read(&file.path).ok()?;
     log::info!("{video_id}: playing the downloaded file");
     let ext = file.path.extension().and_then(|e| e.to_str()).unwrap_or_default();
     let info = crate::quality::StreamInfo::downloaded(ext, &data, file.duration_ms);
@@ -1512,7 +1402,6 @@ pub fn open(video_id: &str) -> Option<Arc<Shared>> {
 /// Write a downloaded song into the folder (`list`'s own, given one) and remember it.
 /// Returns the file. `stands_for`: the music video `t` is the song version of.
 pub fn save(t: &Track, audio: &[u8], duration_ms: u64, loudness_db: Option<f32>, cover: Option<Vec<u8>>, stands_for: Option<String>, list: Option<&ListFolder>) -> anyhow::Result<PathBuf> {
-    let _staying = MOVING.read().unwrap_or_else(|e| e.into_inner());
     let _one = SAVING.lock().unwrap_or_else(|e| e.into_inner());
     // Saved again, a song of a list's folder goes back in it (it stays that list's).
     let place = place_for(t, list)?;
@@ -1637,13 +1526,11 @@ fn delete_held(video_id: &str) -> anyhow::Result<Option<PathBuf>> {
         let Some(e) = st.index.get(video_id) else {
             return Ok(None);
         };
-        let path = there(&st, e).unwrap_or_else(|| e.path.clone());
-        let at = |e: &Entry| e.path == path || st.moved.get(&e.path) == Some(&path);
-        let shared = st.index.iter().any(|(id, e)| id != video_id && at(e));
+        let path = e.path.clone();
+        let shared = st.index.iter().any(|(id, e)| id != video_id && e.path == path);
         (path, shared)
     };
-    // Another song's file now has this name (this one's was moved away, and that one saved
-    // in its place): only the entry goes.
+    // Another song's file now has this name: only the entry goes.
     if !shared {
         match std::fs::remove_file(&path) {
             Ok(()) => {}
@@ -1673,8 +1560,6 @@ pub fn tag_kept(id: &str, path: &Path, lists: &[String]) {
     if !cleanup() || lists.is_empty() {
         return;
     }
-    // The folder may have moved since it was saved.
-    let path = settled(path);
     let changed = match STATE.write().unwrap().index.get_mut(id) {
         Some(e) if e.path == path && e.kept_for != lists => {
             e.kept_for = lists.to_vec();
@@ -2443,7 +2328,6 @@ pub fn save_original(t: &Track, original: &Path, duration_ms: u64, cover: Option
     // songs are saved, retagged and deleted meanwhile. Then, as any save, it takes the
     // song's name under the locks, which is a rename.
     static WRITTEN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-    let _staying = MOVING.read().unwrap_or_else(|e| e.into_inner());
     let root = STATE.read().unwrap().folder.clone();
     std::fs::create_dir_all(&root)?;
     let n = WRITTEN.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -2557,29 +2441,8 @@ mod tests {
     }
 
     #[test]
-    fn the_default_folder_keeps_the_name_it_has() {
-        let music = std::env::temp_dir().join(format!("soniv-default-folder-test-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&music);
-        std::fs::create_dir_all(&music).unwrap();
-        let (old, new, away) = (music.join("dengerin").join("a.m4a"), music.join("soniv").join("b.m4a"), PathBuf::from("/media/away/dengerin/c.m4a"));
-        let pick = |saved: &str, songs: &[&PathBuf]| pick_default_name(saved, &music, Some(songs.iter().map(|p| p.as_path())));
-        // Nothing from before: the new name, also after a first run that never saved it.
-        assert_eq!(pick("", &[]), "soniv");
-        assert_eq!(pick("", &[&new]), "soniv");
-        // Songs recorded, their folder deleted or on a drive that's away, or a record that can't be read.
-        assert_eq!(pick("", &[&old]), "dengerin");
-        assert_eq!(pick("", &[&new, &away]), "dengerin");
-        assert_eq!(pick_default_name("", &music, None::<std::iter::Empty<&Path>>), "dengerin");
-        // The folder there, with nothing recorded.
-        std::fs::create_dir_all(music.join("dengerin")).unwrap();
-        assert_eq!(pick("", &[]), "dengerin");
-        // Settled: whatever comes or goes since.
-        assert_eq!(pick("soniv", &[&old]), "soniv");
-        std::fs::remove_dir_all(music.join("dengerin")).unwrap();
-        assert_eq!(pick("dengerin", &[]), "dengerin");
-        // Not a name of ours: as if none was saved.
-        assert_eq!(pick("../x", &[]), "soniv");
-        std::fs::remove_dir_all(&music).unwrap();
+    fn the_default_folder_has_one_name() {
+        assert_eq!(DEFAULT_NAME, "soniv");
     }
 
     #[test]
@@ -2719,7 +2582,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("soniv-downloads-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        init(&dir, &dir.join("music").display().to_string(), "", false, FileLyrics::Synced, FileFormat::Aac, false);
+        init(&dir, &dir.join("music").display().to_string(), false, FileLyrics::Synced, FileFormat::Aac, false);
         let song = |id: &str, title: &str| Track { id: id.into(), title: title.into(), ..Default::default() };
         let from = saves();
 
@@ -3017,23 +2880,6 @@ mod tests {
         STATE.write().unwrap().index.insert("moved".into(), a.clone());
         assert_eq!(delete("moved").unwrap(), Some(a.path.clone()));
         assert!(a.path.exists() && path("a").is_some() && path("moved").is_none());
-        // Deleted before the index has where a move put it: the file goes, not only its entry,
-        // unless it's another song's too.
-        let (was, now) = (dir.join("old").join("late.m4a"), dir.join("late.m4a"));
-        std::fs::write(&now, b"late").unwrap();
-        {
-            let mut st = STATE.write().unwrap();
-            for id in ["late", "late2"] {
-                st.index.insert(id.into(), Entry { path: was.clone(), ..a.clone() });
-            }
-            st.moved.insert(was, now.clone());
-        }
-        assert_eq!(delete("late").unwrap(), Some(now.clone()));
-        assert!(now.exists() && path("late2").is_some());
-        assert_eq!(delete("late2").unwrap(), Some(now.clone()));
-        assert!(!now.exists());
-        STATE.write().unwrap().moved.clear();
-
         // Kept downloaded: a song goes when its kept playlists let it go, from a list's own
         // folder or the downloads folder itself; one downloaded by hand never does.
         let kept = |lists: &[&str]| lists.iter().map(|l| (*l).to_owned()).collect::<Vec<_>>();

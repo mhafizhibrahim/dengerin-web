@@ -9,4 +9,4 @@ Terminal=false
 Categories=AudioVideo;Audio;Player;
 Keywords=youtube;yt;music;player;soniv;
 StartupWMClass=soniv
-MimeType=x-scheme-handler/soniv;x-scheme-handler/dengerin;
+MimeType=x-scheme-handler/soniv;

@@ -81,10 +81,3 @@ status-settings-from-newer-app = Bu ayarlar uygulamanın daha yeni bir sürümü
 status-settings-file-empty = Bu ayar dosyasında ayar yok. Hiçbir şey değiştirilmedi.
 status-settings-file-unreadable = Bu dosya okunamadı. Hiçbir şey değiştirilmedi.
 status-settings-bad-value = Bu ayar dosyasında uygulamanın “{ $setting }” için kullanamayacağı bir değer var. Hiçbir şey değiştirilmedi.
-
-status-downloads-moved = Müzikleriniz artık soniv klasöründe
-status-downloads-moved-but = { $count ->
-    [one] { $count } dosya taşınamadı ve hâlâ eski klasörde
-   *[other] { $count } dosya taşınamadı ve hâlâ eski klasörde
-}
-status-downloads-not-moved = Müzikleriniz taşınamadı. Hâlâ eski klasörde.

@@ -3642,8 +3642,7 @@ fn settings_downloads(app: &mut App, ui: &mut Ui) {
         divider(ui);
         setting_row(ui, tr!("settings-kept-cleanup"), Some(tr!("settings-kept-cleanup-desc")), |ui| {
             let mut on = crate::downloads::cleanup();
-            // Changed while the downloads move, it would wait for that, and the window with it.
-            if ui.add_enabled_ui(!app.move_downloads.moving(), |ui| toggle(ui, &mut on, tr!("settings-kept-cleanup"))).inner.changed() {
+            if toggle(ui, &mut on, tr!("settings-kept-cleanup")).changed() {
                 crate::downloads::set_cleanup(on);
                 // Off: what kept playlists downloaded is the listener's from now on.
                 app.relist_kept();

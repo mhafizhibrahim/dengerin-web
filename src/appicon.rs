@@ -412,8 +412,7 @@ mod shortcuts {
     /// it again once the all-users one shows the right icon. With an all-users install
     /// that's the icon of whoever ran the installer, so a Classic user gets a copy too.
     /// Only a copy this made ([`COPY_MARK`], the all-users one's arguments) changes or
-    /// goes; one the user made there, or a per-user install's, is left as it is. Copies from
-    /// before the app was renamed go too ([`remove_old_copies`]).
+    /// goes; one the user made there, or a per-user install's, is left as it is.
     fn per_user_copies(user: &Path, common: &Path, exe: &Path, icon: &Path, changed: &mut Vec<PathBuf>) {
         let mut shared = Vec::new();
         collect(common, 2, &mut shared);
@@ -447,38 +446,12 @@ mod shortcuts {
                 Ok(true)
             });
             match result {
-                Ok(made) => {
-                    if let Some(args) = app_args
-                        && let Err(e) = remove_old_copies(user, common, &own, exe, &args, changed)
-                    {
-                        log::warn!("app icon: removing the shortcut by the app's old name: {e:#}");
-                    }
-                    if made {
-                        changed.push(own);
-                    }
-                }
+                Ok(true) => changed.push(own),
+                Ok(false) => {}
                 Err(e) => log::warn!("app icon: no shortcut of your own for {}: {e:#}", lnk.display()),
             }
         }
     }
-
-    /// Remove the copies [`per_user_copies`] made of the all-users shortcut when it still had
-    /// the app's old name: the installer has replaced that one, so they'd stay as a second
-    /// entry. In its folder then, or beside `own`, where one ends up after going back to a
-    /// version from before the rename.
-    fn remove_old_copies(user: &Path, common: &Path, own: &Path, exe: &Path, args: &str, changed: &mut Vec<PathBuf>) -> anyhow::Result<()> {
-        for old in [user.join(OLD_NAME).join(OLD_LNK), own.with_file_name(OLD_LNK)] {
-            let replaced = old.strip_prefix(user).is_ok_and(|rel| !common.join(rel).exists());
-            if replaced && old.exists() && is_copy(&old, exe, args)? && remove_copy(&old)? {
-                changed.push(old);
-            }
-        }
-        Ok(())
-    }
-
-    /// The Start menu folder and shortcut from before the app was renamed.
-    const OLD_NAME: &str = "dengerin";
-    const OLD_LNK: &str = "dengerin.lnk";
 
     /// The comment on the Start menu copies [`per_user_copies`] makes, so it knows its own.
     const COPY_MARK: &str = "soniv (a copy for this user's app icon)";
@@ -753,51 +726,6 @@ mod shortcuts {
             per_user_copies(&user, &common, &exe, &exe, &mut changed);
             assert_eq!(changed, std::slice::from_ref(&own));
             assert!(!own.exists());
-            std::fs::remove_dir_all(&dir).unwrap();
-        }
-
-        #[test]
-        fn a_copy_by_the_apps_old_name_goes_and_its_icon_stays() {
-            let dir = scratch("renamed");
-            let (user, common) = (dir.join("user"), dir.join("common"));
-            let (exe, wave) = (std::env::current_exe().unwrap(), dir.join("wave.ico"));
-            std::fs::write(&wave, b"icon").unwrap();
-            let shared = common.join("soniv").join("soniv.lnk");
-            let own = user.join("soniv").join("soniv.lnk");
-            let old = user.join("dengerin").join("dengerin.lnk");
-            let run = || {
-                let mut changed = Vec::new();
-                per_user_copies(&user, &common, &exe, &wave, &mut changed);
-                changed.sort();
-                changed
-            };
-
-            // A per-user install's own, with no all-users one.
-            make_link_with(&old, &exe, Some(&wave), None, Some(COPY_MARK));
-            assert!(run().is_empty() && old.exists());
-
-            // The installer gave the renamed all-users one the icon: that one is enough.
-            make_link_showing(&shared, &exe, Some(&wave));
-            assert_eq!(run(), std::slice::from_ref(&old));
-            assert!(!old.parent().unwrap().exists() && !own.exists());
-            assert!(run().is_empty());
-
-            // It has another user's icon: a copy by the new name takes over.
-            make_link(&shared, &exe);
-            make_link_with(&old, &exe, Some(&wave), None, Some(COPY_MARK));
-            assert_eq!(run(), [old.clone(), own.clone()]);
-            assert!(shows_icon(&own, &exe, &wave) && !old.parent().unwrap().exists());
-            assert!(run().is_empty());
-
-            // Back on an older version and forward again: the old name in the new folder.
-            let beside = own.with_file_name("dengerin.lnk");
-            make_link_with(&beside, &exe, Some(&wave), None, Some(COPY_MARK));
-            assert_eq!(run(), std::slice::from_ref(&beside));
-            assert!(!beside.exists() && shows_icon(&own, &exe, &wave));
-
-            // One the user made there stays.
-            make_link_with(&old, &exe, Some(&wave), None, Some("My player"));
-            assert!(run().is_empty() && old.exists());
             std::fs::remove_dir_all(&dir).unwrap();
         }
 
@@ -1189,7 +1117,7 @@ mod desktop {
     mod tests {
         use super::*;
 
-        const ENTRY: &str = "[Desktop Entry]\nType=Application\nName=soniv\nExec=EXE\nIcon=soniv\nStartupWMClass=soniv\nMimeType=x-scheme-handler/soniv;x-scheme-handler/dengerin;\n\n[Desktop Action x]\nIcon=other\n";
+        const ENTRY: &str = "[Desktop Entry]\nType=Application\nName=soniv\nExec=EXE\nIcon=soniv\nStartupWMClass=soniv\nMimeType=x-scheme-handler/soniv;\n\n[Desktop Action x]\nIcon=other\n";
         /// The one install.sh wrote before the app was renamed.
         const OLD_ENTRY: &str = "[Desktop Entry]\nType=Application\nName=YT Music\nExec=EXE\nIcon=soniv\nStartupWMClass=soniv\nMimeType=x-scheme-handler/soniv;\n\n[Desktop Action x]\nIcon=other\n";
 
@@ -1280,12 +1208,12 @@ mod desktop {
         }
 
         #[test]
-        fn an_old_entry_gets_the_name_and_both_links() {
+        fn an_old_entry_gets_the_name_and_link() {
             assert_eq!(up_to_date(OLD_ENTRY), ENTRY);
             assert_eq!(up_to_date(ENTRY), ENTRY);
             // The first ones took no links at all.
             let first = "[Desktop Entry]\nName=YT Music\nComment=c\nExec=/h/soniv\nIcon=soniv\nStartupWMClass=soniv\n";
-            let now = "[Desktop Entry]\nName=soniv\nComment=c\nExec=/h/soniv %u\nMimeType=x-scheme-handler/soniv;x-scheme-handler/dengerin;\nIcon=soniv\nStartupWMClass=soniv\n";
+            let now = "[Desktop Entry]\nName=soniv\nComment=c\nExec=/h/soniv %u\nMimeType=x-scheme-handler/soniv;\nIcon=soniv\nStartupWMClass=soniv\n";
             assert_eq!(up_to_date(first), now);
             assert_eq!(up_to_date(now), now);
         }
@@ -1294,7 +1222,7 @@ mod desktop {
         #[test]
         fn an_old_entry_becomes_the_one_shipped_now() {
             let shipped = include_str!("../linux/soniv.desktop").replace("\r\n", "\n");
-            let old = shipped.replace("Name=soniv\n", "Name=YT Music\n").replace("x-scheme-handler/dengerin;", "");
+            let old = shipped.replace("Name=soniv\n", "Name=YT Music\n");
             assert_ne!(old, shipped);
             assert_eq!(up_to_date(&old), shipped);
             assert_eq!(up_to_date(&shipped), shipped);
@@ -1304,7 +1232,7 @@ mod desktop {
         fn what_the_user_changed_in_the_entry_stays() {
             // Their name, icon, other types and lines, and the names of its actions.
             let theirs = "# mine\n[Desktop Entry]\nName=Tunes\nName[de]=YT Music\nIcon=/d/icons/wave.png\nExec=env A=1 /h/soniv %U\nStartupWMClass=soniv\nMimeType=audio/ogg;x-scheme-handler/soniv\nX-Own=1\n\n[Desktop Action x]\nName=YT Music\n";
-            assert_eq!(up_to_date(theirs), theirs.replace("handler/soniv\n", "handler/soniv;x-scheme-handler/dengerin;\n"));
+            assert_eq!(up_to_date(theirs), theirs);
             // Nothing to change: not a byte of it, its last line's end too.
             let fine = ENTRY.trim_end();
             assert_eq!(up_to_date(fine), fine);

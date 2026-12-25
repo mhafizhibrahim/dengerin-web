@@ -471,16 +471,10 @@ fn hwnd(_: &eframe::CreationContext) -> Option<*mut std::ffi::c_void> {
     None
 }
 
-/// Makes the last run's `soniv.log` in `dir` its `soniv.prev.log`. Versions before the rename
-/// to soniv called them `soniv.log` and `soniv.prev.log`: after an update the last run's is
-/// kept under the new name, and what's left of the old ones goes, so a stale one isn't sent
-/// with a bug report.
+/// Makes the last run's `soniv.log` in `dir` its `soniv.prev.log`, so reopening the app
+/// after a problem doesn't wipe it.
 fn keep_last_log(dir: &std::path::Path) {
-    let (log, old) = (dir.join("soniv.log"), dir.join("dengerin.log"));
-    let last = if log.exists() { &log } else { &old };
-    let _ = std::fs::rename(last, dir.join("soniv.prev.log"));
-    let _ = std::fs::remove_file(&old);
-    let _ = std::fs::remove_file(dir.join("dengerin.prev.log"));
+    let _ = std::fs::rename(dir.join("soniv.log"), dir.join("soniv.prev.log"));
 }
 
 /// Log to stderr in debug builds; release builds have no console, so log to a file
@@ -740,18 +734,6 @@ mod tests {
     }
 
     #[test]
-    fn the_last_log_before_the_rename_is_kept_under_the_new_name() {
-        let after = after_keep_last_log("old", &[("dengerin.log", "last"), ("dengerin.prev.log", "before")]);
-        assert_eq!(after, files(&[("soniv.prev.log", "last")]));
-    }
-
-    #[test]
-    fn old_log_names_go_when_there_is_a_new_one() {
-        let before = [("soniv.log", "last"), ("soniv.prev.log", "before"), ("dengerin.log", "old"), ("dengerin.prev.log", "older")];
-        assert_eq!(after_keep_last_log("both", &before), files(&[("soniv.prev.log", "last")]));
-    }
-
-    #[test]
     fn each_launch_keeps_the_last_log() {
         let after = after_keep_last_log("later", &[("soniv.log", "last"), ("soniv.prev.log", "before")]);
         assert_eq!(after, files(&[("soniv.prev.log", "last")]));
@@ -759,8 +741,8 @@ mod tests {
 
     #[test]
     fn keeping_the_last_log_leaves_other_files_alone() {
-        let others = [("app.ron", "settings"), ("worker.log", "sing"), ("dengerin.log.txt", "a copy")];
-        let after = after_keep_last_log("others", &[others[0], others[1], ("dengerin.log", "last"), others[2]]);
+        let others = [("app.ron", "settings"), ("worker.log", "sing"), ("soniv.log.txt", "a copy")];
+        let after = after_keep_last_log("others", &[others[0], others[1], ("soniv.log", "last"), others[2]]);
         assert_eq!(after, files(&[others[0], others[2], ("soniv.prev.log", "last"), others[1]]));
     }
 }

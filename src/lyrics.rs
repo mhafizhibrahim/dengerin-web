@@ -961,7 +961,7 @@ impl Client {
     }
 }
 
-/// Still the app's old name: the lyrics API only takes requests from names it knows.
+/// The lyrics API only takes requests from names it knows.
 const USER_AGENT: &str = concat!("soniv/", env!("CARGO_PKG_VERSION"), " (+https://github.com/mhafizhibrahim/dengerin-web)");
 
 /// The stream request's form, without its token.

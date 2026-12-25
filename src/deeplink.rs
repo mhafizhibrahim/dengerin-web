@@ -1,7 +1,7 @@
 //! Links the app is launched with: jam links (`soniv://jam/CODE`,
 //! `https://soniv.my.id/jam/?c=CODE`) and YouTube Music or YouTube links
 //! (`link::parse`), which take a shared theme's link too (`soniv://theme/ID`). The scheme
-//! and address from before the app was renamed (`SCHEMES`, `JAM_PAGES`) work as well.
+//! and the older website addresses (`JAM_PAGES`) work as well.
 //!
 //! Clicking a link launches a new process with the URL as its argument. If another
 //! instance is already running, the new one hands the link over a named pipe (a Unix
@@ -13,8 +13,8 @@ use std::sync::Mutex;
 use crate::jam::normalize_code as normalize;
 use crate::link::Link;
 
-/// The app's own URL schemes: its name, and a short alias.
-pub const SCHEMES: [&str; 2] = ["soniv", "dengerin"];
+/// The app's own URL scheme.
+pub const SCHEMES: [&str; 1] = ["soniv"];
 /// The website's page that share links go to, and where it was before.
 const JAM_PAGES: [&str; 3] = ["soniv.my.id/jam", "aerimusic.app/jam", "grapedjuice.github.io/ytm-rs/jam"];
 
@@ -583,7 +583,7 @@ mod tests {
     #[test]
     fn messages_to_the_running_copy() {
         let sent = |word: &str| message(&crate::link::parse(word).unwrap(), word);
-        // As versions from before the app was renamed know them.
+        // The forms the running copy understands.
         assert_eq!(sent("soniv://jam/abc234"), "ABC234");
         assert_eq!(sent("https://soniv.my.id/jam/?c=ABC234"), "ABC234");
         assert_eq!(sent("https://aerimusic.app/jam/?c=ABC234"), "ABC234");

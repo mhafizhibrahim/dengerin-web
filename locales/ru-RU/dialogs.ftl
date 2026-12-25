@@ -110,11 +110,3 @@ dialog-export-playlist = Экспорт плейлиста
 dialog-export-csv = Сохранить как CSV…
 dialog-export-json = Сохранить как JSON…
 dialog-export-extension = Используйте расширение .{ $extension } для этого формата.
-
-dialog-move-downloads-title = soniv теперь называется soniv
-dialog-move-downloads-body = Скачанная музыка лежит в старой папке. Переместить её в новую?
-dialog-move-downloads-from = Старая папка
-dialog-move-downloads-to = Новая папка
-dialog-move-downloads = Переместить в soniv
-dialog-move-downloads-keep = Оставить старую папку
-dialog-move-downloads-moving = Музыка перемещается…

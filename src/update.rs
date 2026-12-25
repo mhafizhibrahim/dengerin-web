@@ -289,15 +289,15 @@ pub fn deb_version(version: &str) -> String {
 /// The Arch package's file, as linux/arch.sh names it: a nightly
 /// (`0.4.1-nightly.20261126`) as `0.4.1.nightly.20261126`, the name copies before 0.4.1
 /// look for. Inside, its pkgver is `0.4.1nightly.20261126`, which pacman puts before 0.4.1.
-fn pacman_package(app: &str, version: &str, arch: &str) -> String {
-    format!("{app}-{}-1-{arch}.pkg.tar.zst", version.replace('-', "."))
+fn pacman_package(version: &str, arch: &str) -> String {
+    format!("{APP}-{}-1-{arch}.pkg.tar.zst", version.replace('-', "."))
 }
 
 /// The .rpm's file, as linux/rpm.sh names it: a nightly (`0.4.1-nightly.20261126`) as
 /// `0.4.1.nightly.20261126`, as the Arch package's. Inside, its version is
 /// `0.4.1~nightly.20261126`, which rpm puts before 0.4.1.
-fn rpm_package(app: &str, version: &str, arch: &str) -> String {
-    format!("{app}-{}-1.{arch}.rpm", version.replace('-', "."))
+fn rpm_package(version: &str, arch: &str) -> String {
+    format!("{APP}-{}-1.{arch}.rpm", version.replace('-', "."))
 }
 
 /// The `.app` bundle a binary is in (`X.app/Contents/MacOS/soniv`).
@@ -305,10 +305,8 @@ pub(crate) fn bundle_of(exe: &Path) -> Option<&Path> {
     exe.ancestors().nth(3).filter(|a| a.extension().is_some_and(|x| x == "app"))
 }
 
-/// What a release's files start with: the app's name, and the one it had before, which is
-/// all that releases from then have. Copies from then look for the old one, so each file
-/// is published under both (.github/scripts/release-files.sh).
-const ASSET_APPS: [&str; 2] = ["soniv", "dengerin"];
+/// What every release asset starts with.
+const APP: &str = "soniv";
 
 /// How this copy was installed, which decides the file it updates from.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -339,22 +337,22 @@ fn kind() -> Kind {
     }
 }
 
-/// The release asset a copy updates from, by the name `app` (one of `ASSET_APPS`).
-fn asset_name(app: &str, kind: Kind, version: &str, os: &str, arch: &str) -> String {
+/// The release asset a copy updates from.
+fn asset_name(kind: Kind, version: &str, os: &str, arch: &str) -> String {
     match kind {
-        Kind::Pacman => return pacman_package(app, version, arch),
-        Kind::Rpm => return rpm_package(app, version, arch),
-        Kind::AppImage => return format!("{app}-{version}-linux-{arch}.AppImage"),
+        Kind::Pacman => return pacman_package(version, arch),
+        Kind::Rpm => return rpm_package(version, arch),
+        Kind::AppImage => return format!("{APP}-{version}-linux-{arch}.AppImage"),
         Kind::Deb => {
             let arch = if arch == "x86_64" { "amd64" } else if arch == "aarch64" { "arm64" } else { arch };
-            return format!("{app}_{}_{arch}.deb", deb_version(version));
+            return format!("{APP}_{}_{arch}.deb", deb_version(version));
         }
         Kind::Installed | Kind::Portable => {}
     }
     let portable = kind == Kind::Portable;
     if os == "linux" {
         let kind = if portable { "portable-" } else { "" };
-        return format!("{app}-{kind}{version}-linux-{arch}.tar.gz");
+        return format!("{APP}-{kind}{version}-linux-{arch}.tar.gz");
     }
     // ARM64 Windows builds have their own assets; x64 keeps the original names.
     let (suffix, setup) = if os == "macos" {
@@ -362,16 +360,13 @@ fn asset_name(app: &str, kind: Kind, version: &str, os: &str, arch: &str) -> Str
     } else {
         (if arch == "aarch64" { "-arm64" } else { "" }.to_owned(), "exe")
     };
-    if portable { format!("{app}-portable-{version}{suffix}.zip") } else { format!("{app}-setup-{version}{suffix}.{setup}") }
+    if portable { format!("{APP}-portable-{version}{suffix}.zip") } else { format!("{APP}-setup-{version}{suffix}.{setup}") }
 }
 
-/// The asset of `release` a copy updates from, by the app's name or else its old one.
+/// The asset of `release` a copy updates from.
 fn find_asset<'a>(release: &'a serde_json::Value, kind: Kind, version: &str, os: &str, arch: &str) -> Option<&'a serde_json::Value> {
-    let assets = release["assets"].as_array()?;
-    ASSET_APPS.iter().find_map(|app| {
-        let want = asset_name(app, kind, version, os, arch);
-        assets.iter().find(|a| a["name"] == want.as_str())
-    })
+    let want = asset_name(kind, version, os, arch);
+    release["assets"].as_array()?.iter().find(|a| a["name"] == want.as_str())
 }
 
 /// The portable build's folder: the download ships a `portable.txt` beside the exe
@@ -658,9 +653,8 @@ impl Updater {
     }
 
     /// How many times the app has been downloaded: every release asset's GitHub download
-    /// count added up (installers, plus the copies the updater fetched). A file published
-    /// under both names (`ASSET_APPS`) has a count for each, so none counts twice. Fetched in
-    /// the background the first time it's asked for; `None` until it arrives.
+    /// count added up (installers, plus the copies the updater fetched). Fetched in the
+    /// background the first time it's asked for; `None` until it arrives.
     pub fn downloads(&self) -> Option<u64> {
         {
             let mut d = self.downloads.lock().unwrap();
@@ -760,7 +754,7 @@ impl Updater {
         // A release published before its installer was built: nothing to install
         // yet, so this isn't an error. The next check picks it up.
         let Some(asset) = find_asset(&release, kind, &version, os, arch) else {
-            log::info!("update: release {tag} has no {} yet", asset_name(ASSET_APPS[0], kind, &version, os, arch));
+            log::info!("update: release {tag} has no {} yet", asset_name(kind, &version, os, arch));
             return Ok(State::UpToDate);
         };
         let want = asset["name"].as_str().unwrap_or_default();
@@ -1136,7 +1130,7 @@ fn client() -> anyhow::Result<reqwest::Client> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ASSET_APPS, Kind, asset_name, asset_sha256, deb_version, file_sha256, find_asset, in_flatpak, launch_nightly, newer, pacman_package, pick_release, rate_limit_wait, rpm_package, wanted};
+    use super::{Kind, asset_name, asset_sha256, deb_version, file_sha256, find_asset, in_flatpak, launch_nightly, newer, pacman_package, pick_release, rate_limit_wait, rpm_package, wanted};
     use reqwest::{StatusCode, header::HeaderMap};
     use serde_json::json;
     use std::time::{Duration, UNIX_EPOCH};
@@ -1199,68 +1193,60 @@ name=com.soniv.desktop
         assert_eq!(deb_version("0.4.1-nightly.20261126.2"), "0.4.1+nightly.20261126.2");
     }
 
-    /// The names linux/arch.sh gives its package, which the Arch copy looks for, as do
-    /// copies before 0.4.1 (the pkgver in it, `0.4.1nightly.*`, is arch.sh's).
+    /// The names linux/arch.sh gives its package, which the Arch copy looks for (the pkgver
+    /// in it, `0.4.1nightly.*`, is arch.sh's).
     #[test]
     fn pacman_packages() {
-        assert_eq!(pacman_package("soniv", "0.4.1", "x86_64"), "soniv-0.4.1-1-x86_64.pkg.tar.zst");
-        assert_eq!(pacman_package("soniv", "0.4.1-nightly.20261126", "x86_64"), "soniv-0.4.1.nightly.20261126-1-x86_64.pkg.tar.zst");
-        assert_eq!(pacman_package("soniv", "0.4.1-nightly.20261126.2", "x86_64"), "soniv-0.4.1.nightly.20261126.2-1-x86_64.pkg.tar.zst");
+        assert_eq!(pacman_package("0.4.1", "x86_64"), "soniv-0.4.1-1-x86_64.pkg.tar.zst");
+        assert_eq!(pacman_package("0.4.1-nightly.20261126", "x86_64"), "soniv-0.4.1.nightly.20261126-1-x86_64.pkg.tar.zst");
+        assert_eq!(pacman_package("0.4.1-nightly.20261126.2", "x86_64"), "soniv-0.4.1.nightly.20261126.2-1-x86_64.pkg.tar.zst");
     }
 
     /// The names linux/rpm.sh gives the .rpm, which the rpm copy looks for (the version
     /// in it, `0.4.1~nightly.*`, is rpm.sh's).
     #[test]
     fn rpm_packages() {
-        assert_eq!(rpm_package("soniv", "0.4.1", "x86_64"), "soniv-0.4.1-1.x86_64.rpm");
-        assert_eq!(rpm_package("soniv", "0.4.1-nightly.20261126", "x86_64"), "soniv-0.4.1.nightly.20261126-1.x86_64.rpm");
-        assert_eq!(rpm_package("soniv", "0.4.1-nightly.20261126.2", "x86_64"), "soniv-0.4.1.nightly.20261126.2-1.x86_64.rpm");
+        assert_eq!(rpm_package("0.4.1", "x86_64"), "soniv-0.4.1-1.x86_64.rpm");
+        assert_eq!(rpm_package("0.4.1-nightly.20261126", "x86_64"), "soniv-0.4.1.nightly.20261126-1.x86_64.rpm");
+        assert_eq!(rpm_package("0.4.1-nightly.20261126.2", "x86_64"), "soniv-0.4.1.nightly.20261126.2-1.x86_64.rpm");
     }
 
-    /// Every file a release has, as copies from before the app was renamed look for it, for
-    /// a release and a nightly: those must never change.
-    const OLD_NAMES: [(Kind, &str, &str, &str, &str); 14] = [
-        (Kind::Installed, "windows", "x86_64", "dengerin-setup-0.4.1.exe", "dengerin-setup-0.4.1-nightly.20261126.exe"),
-        (Kind::Installed, "windows", "aarch64", "dengerin-setup-0.4.1-arm64.exe", "dengerin-setup-0.4.1-nightly.20261126-arm64.exe"),
-        (Kind::Portable, "windows", "x86_64", "dengerin-portable-0.4.1.zip", "dengerin-portable-0.4.1-nightly.20261126.zip"),
-        (Kind::Portable, "windows", "aarch64", "dengerin-portable-0.4.1-arm64.zip", "dengerin-portable-0.4.1-nightly.20261126-arm64.zip"),
-        (Kind::Installed, "macos", "aarch64", "dengerin-setup-0.4.1-macos-aarch64.dmg", "dengerin-setup-0.4.1-nightly.20261126-macos-aarch64.dmg"),
-        (Kind::Installed, "macos", "x86_64", "dengerin-setup-0.4.1-macos-x86_64.dmg", "dengerin-setup-0.4.1-nightly.20261126-macos-x86_64.dmg"),
-        (Kind::Portable, "macos", "aarch64", "dengerin-portable-0.4.1-macos-aarch64.zip", "dengerin-portable-0.4.1-nightly.20261126-macos-aarch64.zip"),
-        (Kind::Portable, "macos", "x86_64", "dengerin-portable-0.4.1-macos-x86_64.zip", "dengerin-portable-0.4.1-nightly.20261126-macos-x86_64.zip"),
-        (Kind::Installed, "linux", "x86_64", "dengerin-0.4.1-linux-x86_64.tar.gz", "dengerin-0.4.1-nightly.20261126-linux-x86_64.tar.gz"),
-        (Kind::Portable, "linux", "x86_64", "dengerin-portable-0.4.1-linux-x86_64.tar.gz", "dengerin-portable-0.4.1-nightly.20261126-linux-x86_64.tar.gz"),
-        (Kind::AppImage, "linux", "x86_64", "dengerin-0.4.1-linux-x86_64.AppImage", "dengerin-0.4.1-nightly.20261126-linux-x86_64.AppImage"),
-        (Kind::Deb, "linux", "x86_64", "dengerin_0.4.1_amd64.deb", "dengerin_0.4.1+nightly.20261126_amd64.deb"),
-        (Kind::Pacman, "linux", "x86_64", "dengerin-0.4.1-1-x86_64.pkg.tar.zst", "dengerin-0.4.1.nightly.20261126-1-x86_64.pkg.tar.zst"),
-        (Kind::Rpm, "linux", "x86_64", "dengerin-0.4.1-1.x86_64.rpm", "dengerin-0.4.1.nightly.20261126-1.x86_64.rpm"),
+    /// Every file a release has, for a stable release and a nightly: those must never change.
+    const ASSET_NAMES: [(Kind, &str, &str, &str, &str); 14] = [
+        (Kind::Installed, "windows", "x86_64", "soniv-setup-0.4.1.exe", "soniv-setup-0.4.1-nightly.20261126.exe"),
+        (Kind::Installed, "windows", "aarch64", "soniv-setup-0.4.1-arm64.exe", "soniv-setup-0.4.1-nightly.20261126-arm64.exe"),
+        (Kind::Portable, "windows", "x86_64", "soniv-portable-0.4.1.zip", "soniv-portable-0.4.1-nightly.20261126.zip"),
+        (Kind::Portable, "windows", "aarch64", "soniv-portable-0.4.1-arm64.zip", "soniv-portable-0.4.1-nightly.20261126-arm64.zip"),
+        (Kind::Installed, "macos", "aarch64", "soniv-setup-0.4.1-macos-aarch64.dmg", "soniv-setup-0.4.1-nightly.20261126-macos-aarch64.dmg"),
+        (Kind::Installed, "macos", "x86_64", "soniv-setup-0.4.1-macos-x86_64.dmg", "soniv-setup-0.4.1-nightly.20261126-macos-x86_64.dmg"),
+        (Kind::Portable, "macos", "aarch64", "soniv-portable-0.4.1-macos-aarch64.zip", "soniv-portable-0.4.1-nightly.20261126-macos-aarch64.zip"),
+        (Kind::Portable, "macos", "x86_64", "soniv-portable-0.4.1-macos-x86_64.zip", "soniv-portable-0.4.1-nightly.20261126-macos-x86_64.zip"),
+        (Kind::Installed, "linux", "x86_64", "soniv-0.4.1-linux-x86_64.tar.gz", "soniv-0.4.1-nightly.20261126-linux-x86_64.tar.gz"),
+        (Kind::Portable, "linux", "x86_64", "soniv-portable-0.4.1-linux-x86_64.tar.gz", "soniv-portable-0.4.1-nightly.20261126-linux-x86_64.tar.gz"),
+        (Kind::AppImage, "linux", "x86_64", "soniv-0.4.1-linux-x86_64.AppImage", "soniv-0.4.1-nightly.20261126-linux-x86_64.AppImage"),
+        (Kind::Deb, "linux", "x86_64", "soniv_0.4.1_amd64.deb", "soniv_0.4.1+nightly.20261126_amd64.deb"),
+        (Kind::Pacman, "linux", "x86_64", "soniv-0.4.1-1-x86_64.pkg.tar.zst", "soniv-0.4.1.nightly.20261126-1-x86_64.pkg.tar.zst"),
+        (Kind::Rpm, "linux", "x86_64", "soniv-0.4.1-1.x86_64.rpm", "soniv-0.4.1.nightly.20261126-1.x86_64.rpm"),
     ];
 
     #[test]
-    fn the_old_file_names_stay() {
-        for (kind, os, arch, stable, nightly) in OLD_NAMES {
-            assert_eq!(asset_name("dengerin", kind, "0.4.1", os, arch), stable);
-            assert_eq!(asset_name("dengerin", kind, "0.4.1-nightly.20261126", os, arch), nightly);
+    fn the_asset_names_stay() {
+        for (kind, os, arch, stable, nightly) in ASSET_NAMES {
+            assert_eq!(asset_name(kind, "0.4.1", os, arch), stable);
+            assert_eq!(asset_name(kind, "0.4.1-nightly.20261126", os, arch), nightly);
         }
     }
 
-    /// The app's own name first, and the old one where a release has no other.
+    /// A release is read by its asset name, and never another kind's or version's.
     #[test]
-    fn a_release_is_read_by_either_name() {
+    fn a_release_is_read_by_name() {
         let release = |names: &[&str]| json!({ "assets": names.iter().map(|n| json!({ "name": n })).collect::<Vec<_>>() });
-        let old: Vec<&str> = OLD_NAMES.iter().flat_map(|n| [n.3, n.4]).collect();
-        let new: Vec<String> = old.iter().map(|n| n.replacen("dengerin", "soniv", 1)).collect();
-        let new: Vec<&str> = new.iter().map(String::as_str).collect();
-        let (before, both) = (release(&old), release(&[old.clone(), new.clone()].concat()));
-        assert_eq!(ASSET_APPS, ["soniv", "dengerin"]);
-        for (kind, os, arch, stable, nightly) in OLD_NAMES {
+        let all: Vec<&str> = ASSET_NAMES.iter().flat_map(|n| [n.3, n.4]).collect();
+        for (kind, os, arch, stable, nightly) in ASSET_NAMES {
             for (version, name) in [("0.4.1", stable), ("0.4.1-nightly.20261126", nightly)] {
                 let found = |r: &serde_json::Value| find_asset(r, kind, version, os, arch).map(|a| a["name"].as_str().unwrap().to_owned());
-                assert_eq!(found(&before).as_deref(), Some(name));
-                assert_eq!(found(&both), Some(name.replacen("dengerin", "soniv", 1)));
-                assert_eq!(found(&release(&new)), Some(name.replacen("dengerin", "soniv", 1)));
-                // Never another kind's, nor another version's.
-                let others: Vec<&str> = old.iter().copied().filter(|n| *n != name).collect();
+                assert_eq!(found(&release(&all)).as_deref(), Some(name));
+                let others: Vec<&str> = all.iter().copied().filter(|n| *n != name).collect();
                 assert_eq!(found(&release(&others)), None);
             }
         }

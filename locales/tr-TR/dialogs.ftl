@@ -101,11 +101,3 @@ dialog-export-playlist = Çalma listesini dışa aktar
 dialog-export-csv = CSV olarak kaydet…
 dialog-export-json = JSON olarak kaydet…
 dialog-export-extension = Bu biçim için .{ $extension } dosya uzantısını kullanın.
-
-dialog-move-downloads-title = soniv artık soniv
-dialog-move-downloads-body = İndirdiğiniz müzikler eski klasörde. Yeni klasöre taşınsın mı?
-dialog-move-downloads-from = Eski klasör
-dialog-move-downloads-to = Yeni klasör
-dialog-move-downloads = soniv klasörüne taşı
-dialog-move-downloads-keep = Eski klasörü koru
-dialog-move-downloads-moving = Müzikleriniz taşınıyor…

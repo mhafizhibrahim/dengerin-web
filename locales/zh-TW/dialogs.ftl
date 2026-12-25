@@ -101,11 +101,3 @@ dialog-export-playlist = 匯出播放清單
 dialog-export-csv = 另存成 CSV…
 dialog-export-json = 另存成 JSON…
 dialog-export-extension = 這個格式請用 .{ $extension } 副檔名。
-
-dialog-move-downloads-title = soniv 現已更名為 soniv
-dialog-move-downloads-body = 你下載的音樂在舊資料夾中。要移到新資料夾嗎？
-dialog-move-downloads-from = 舊資料夾
-dialog-move-downloads-to = 新資料夾
-dialog-move-downloads = 移到 soniv
-dialog-move-downloads-keep = 保留舊資料夾
-dialog-move-downloads-moving = 正在移動你的音樂…

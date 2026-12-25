@@ -14,13 +14,6 @@ use serde::Deserialize;
 
 /// Id of the app's own look, used when a saved theme no longer exists.
 pub const DEFAULT_ID: &str = "soniv";
-/// The id it had before the app was renamed: still in saved settings, files and links.
-const OLD_DEFAULT_ID: &str = "dengerin";
-
-/// The id a theme has now, given that one or the one it had before.
-pub fn current_id(id: &str) -> &str {
-    if id == OLD_DEFAULT_ID { DEFAULT_ID } else { id }
-}
 
 /// The themes the app came with until they were only had from the site, by their ids there:
 /// one still in someone's settings is fetched again (`is_retired`).
@@ -2182,7 +2175,6 @@ pub fn get(id: &str) -> &'static Preset {
 
 /// The theme by this id, if it's here.
 pub fn find(id: &str) -> Option<&'static Preset> {
-    let id = current_id(id);
     all().iter().find(|p| p.id == id).or_else(|| registry().iter().copied().find(|p| p.id == id))
 }
 
@@ -2259,7 +2251,6 @@ pub fn themes_dir(data_dir: &Path) -> PathBuf {
 
 /// Whether `id` is one of the themes the app comes with: no other theme takes it.
 pub fn is_builtin(id: &str) -> bool {
-    let id = current_id(id);
     all().iter().any(|p| p.id == id)
 }
 
@@ -2747,31 +2738,6 @@ mod tests {
         assert!(!dir.exists());
         assert!(!remove(&dir, "classic"));
         assert!(get("classic").name != "Mine" && !is_installed("classic"));
-    }
-
-    /// The app's own theme goes by the id it had before the app was renamed too, and no theme
-    /// from a file takes that id.
-    #[test]
-    fn the_apps_own_theme_answers_to_its_old_id() {
-        let dir = theme_dir("old-id");
-        assert_eq!((DEFAULT_ID, current_id("dengerin"), current_id("soniv"), current_id("classic")), ("soniv", "soniv", "soniv", "classic"));
-        assert!(std::ptr::eq(get("dengerin"), &all()[0]) && get("dengerin").name == "soniv");
-        assert!(is_builtin("dengerin") && all().iter().all(|p| p.id != "dengerin"));
-        assert_eq!(install(&dir, &theme_json("dengerin", "Mine")).err(), Some(InstallError::BuiltIn));
-        assert!(!dir.exists() && !remove(&dir, "dengerin"));
-        // Nor one already in the folder.
-        std::fs::create_dir_all(&dir).unwrap();
-        std::fs::write(dir.join("dengerin.json"), theme_json("dengerin", "Mine")).unwrap();
-        load_installed(&dir);
-        assert!(!is_installed("dengerin") && get("dengerin").name == "soniv");
-        // One that only says it's from the app, by its old name, is like any other.
-        let mut v: serde_json::Value = serde_json::from_str(&theme_json("test-old-source", "Theirs")).unwrap();
-        (v["source"], v["creators"]) = ("dengerin".into(), serde_json::json!(["dengerin"]));
-        std::fs::write(dir.join("test-old-source.json"), v.to_string()).unwrap();
-        load_installed(&dir);
-        assert_eq!(get("test-old-source").source, "dengerin");
-        assert!(remove(&dir, "test-old-source"));
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// An id is a published theme's, and so a safe file name: nothing with a path in it, a

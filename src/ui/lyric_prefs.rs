@@ -83,7 +83,7 @@ impl Prefs {
             weight: get("lyric_weight").and_then(|v| Weight::from_key(&v)),
             deco_scale: super::shell::load_factor(get("lyric_deco_scale"), DECO_SCALE),
             // Kept when it isn't here (`look_here`): it may be on its way (`theme_restored`).
-            look: get("lyric_look").map(|id| crate::preset::current_id(&id).to_owned()).filter(|id| crate::preset::valid_id(id)),
+            look: get("lyric_look").filter(|id| crate::preset::valid_id(id)),
             song_offsets: get("lyric_song_offsets")
                 .and_then(|s| serde_json::from_str::<HashMap<String, f32>>(&s).ok())
                 .map(|m| m.into_iter().map(|(k, v)| (saved_offset_key(k), v)).collect())
@@ -388,7 +388,7 @@ mod tests {
         for none in ["", "../x"] {
             assert!(Prefs::load(&|k| (k == "lyric_look").then(|| none.to_owned())).look.is_none());
         }
-        // The app's own theme, picked before the app was renamed.
+        // The app's own theme.
         let p = Prefs::load(&|k| (k == "lyric_look").then(|| "soniv".to_owned()));
         assert_eq!(p.look.as_deref(), Some("soniv"));
         let _ = std::fs::remove_dir_all(&dir);

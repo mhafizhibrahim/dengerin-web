@@ -28,7 +28,6 @@ mod lists;
 mod lyric_prefs;
 mod lyrics_ask;
 mod mini;
-mod move_downloads;
 mod notes;
 mod presence;
 mod nowplaying;
@@ -1141,9 +1140,6 @@ pub struct App {
     library_removals: undo::LibraryRemovals,
     /// The folder a toast's Open folder opens, with the toast it's for (an export's).
     toast_folder: Option<(String, std::path::PathBuf)>,
-    /// Whether the downloads move to the folder by the app's new name.
-    move_downloads: move_downloads::MoveDownloads,
-
     // updates
     updater: Option<crate::update::Updater>,
     /// The cache Settings › Storage measures and clears.
@@ -1291,12 +1287,10 @@ fn distinct_pins(a: Option<Pin>, b: Option<Pin>) -> (Option<Pin>, Option<Pin>) {
     (a, b)
 }
 
-/// The theme to open with: `set` (a dev hook) if there's one, else the saved one, by the id
-/// it has now.
+/// The theme to open with: `set` (a dev hook) if there's one, else the saved one.
 fn saved_theme(set: Option<String>, get: &dyn Fn(&str) -> Option<String>) -> String {
     // The old "Classic theme" switch is the Classic theme now.
-    let id = set.or_else(|| get("default_theme").filter(|v| v == "1").map(|_| "classic".to_owned())).or_else(|| get("theme"));
-    crate::preset::current_id(id.as_deref().unwrap_or(crate::preset::DEFAULT_ID)).to_owned()
+    set.or_else(|| get("default_theme").filter(|v| v == "1").map(|_| "classic".to_owned())).or_else(|| get("theme")).unwrap_or_else(|| crate::preset::DEFAULT_ID.to_owned())
 }
 
 /// The equalizer's bands as saved: ten comma-separated dB values.
@@ -1375,7 +1369,6 @@ impl App {
         crate::downloads::init(
             backend.data_dir(),
             &get("download_dir").unwrap_or_default(),
-            &get("download_default").unwrap_or_default(),
             get("download_folder_per_list").is_some_and(|v| v == "1"),
             crate::downloads::FileLyrics::from_key(&get("download_lyrics").unwrap_or_default()),
             crate::downloads::FileFormat::from_key(&get("download_format").unwrap_or_default()),
@@ -1833,7 +1826,6 @@ impl App {
             undo: None,
             library_removals: Default::default(),
             toast_folder: None,
-            move_downloads: move_downloads::MoveDownloads::new(get(move_downloads::ASKED_KEY)),
             actions: Vec::new(),
             dialog: None,
             done_adds: Default::default(),
@@ -2649,7 +2641,6 @@ impl eframe::App for App {
             self.upload_files(files);
         }
         self.settings_file_picked(ctx, frame);
-        self.poll_move_downloads(ctx, frame);
         self.themes_poll();
         transfer::poll(self, ctx, now);
         let wayland = integrations::is_wayland(frame);
@@ -3262,7 +3253,6 @@ impl eframe::App for App {
         }
         theme::set_mode(&ctx, bar_light);
         self.draw_dialog(&ctx);
-        self.draw_move_downloads(&ctx, frame);
         palette::show(self, &ctx);
         hotkeys::capture_dialog(self, &ctx);
         notes::card(self, &ctx);
@@ -3464,8 +3454,6 @@ impl App {
         storage.set_string("content_language", self.locale.hl.to_owned());
         storage.set_string("content_country", self.locale.gl.to_owned());
         storage.set_string("download_dir", crate::downloads::saved_folder());
-        storage.set_string("download_default", crate::downloads::default_name().to_owned());
-        storage.set_string(move_downloads::ASKED_KEY, b(self.move_downloads.answered()));
         storage.set_string("download_folder_per_list", b(crate::downloads::per_list()));
         storage.set_string("download_folder_per_artist", b(crate::downloads::per_artist()));
         storage.set_string("download_lyrics", crate::downloads::file_lyrics().key().to_owned());

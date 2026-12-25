@@ -114,12 +114,3 @@ dialog-export-playlist = Export playlist
 dialog-export-csv = Save as CSV…
 dialog-export-json = Save as JSON…
 dialog-export-extension = Use the .{ $extension } file extension for this format.
-# Asked once, on the first start since the app was renamed. soniv is its old name, soniv its new one.
-dialog-move-downloads-title = soniv is now soniv
-dialog-move-downloads-body = Your downloaded music is in the old folder. Move it to the new one?
-# Each before the folder's path, on a line of its own.
-dialog-move-downloads-from = Old folder
-dialog-move-downloads-to = New folder
-dialog-move-downloads = Move to soniv
-dialog-move-downloads-keep = Keep the old folder
-dialog-move-downloads-moving = Moving your music…

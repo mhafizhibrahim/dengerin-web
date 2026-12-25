@@ -9,10 +9,8 @@ use std::path::PathBuf;
 
 use super::App;
 
-/// What a settings file says it is: the app's old name, which older versions look for too.
+/// What a settings file says it is.
 const APP: &str = "soniv settings";
-/// What one may say as well.
-const APP_NOW: &str = "dengerin settings";
 const VERSION: u32 = 1;
 /// No file of preferences comes close; a bigger one isn't read.
 pub const MAX_BYTES: u64 = 1 << 20;
@@ -202,7 +200,7 @@ impl App {
 /// have saved fails the whole file.
 pub fn parse(text: &str) -> Result<BTreeMap<String, String>, Bad> {
     let file: File = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|_| Bad::NotSettings)?;
-    if ![APP, APP_NOW].contains(&file.app.as_str()) {
+    if file.app != APP {
         return Err(Bad::NotSettings);
     }
     if file.version > VERSION {
@@ -235,8 +233,6 @@ mod tests {
             ("session", "secret"),
             ("window", "(maximized:true)"),
             ("download_dir", "D:\\Music"),
-            ("download_default", "soniv"),
-            ("download_move_asked", "1"),
             ("output_device", "speakers"),
             ("autostart", "tray"),
             ("jam_name", "Me"),
@@ -247,7 +243,7 @@ mod tests {
             ("pinned_b_name", "USB Headset"),
         ]);
         let text = export(|k| saved.get(k).map(|v| (*v).to_owned()));
-        for kept_out in ["account_cache", "session", "window", "download_dir", "download_default", "download_move_asked", "output_device", "autostart", "jam_name", "remote_enabled", "secret", "Me", "lyric_pins", "pinned", "lyric_song_offsets", "mini_x11", "desk-card", "Desk Speakers", "usb-headset", "USB Headset"] {
+        for kept_out in ["account_cache", "session", "window", "download_dir", "output_device", "autostart", "jam_name", "remote_enabled", "secret", "Me", "lyric_pins", "pinned", "lyric_song_offsets", "mini_x11", "desk-card", "Desk Speakers", "usb-headset", "USB Headset"] {
             assert!(!text.contains(kept_out), "{kept_out} is in the file");
         }
         let back = parse(&text).unwrap();
@@ -259,7 +255,7 @@ mod tests {
         let text = r#"{"app":"soniv settings","version":1,"settings":{"theme":"midnight","account_cache":"x","session":"y","volume":"1.0","lastfm_session":"z"}}"#;
         assert_eq!(parse(text).unwrap(), BTreeMap::from([("theme".to_owned(), "midnight".to_owned())]));
         let never = [
-            "account_cache", "session", "window", "egui", "download_dir", "download_default", "download_move_asked", "output_device", "output_device_name", "autostart", "jam_name",
+            "account_cache", "session", "window", "egui", "download_dir", "output_device", "output_device_name", "autostart", "jam_name",
             "remote_enabled", "kept_downloaded", "pinned_playlists", "last_add_playlist", "volume", "resume_points", "lyric_pins", "lyric_song_offsets",
             "mini_x11", "pinned_a", "pinned_a_name", "pinned_b", "pinned_b_name",
         ];
@@ -269,14 +265,10 @@ mod tests {
     }
 
     #[test]
-    fn a_file_by_either_of_the_apps_names_is_imported() {
-        for app in ["soniv settings", "dengerin settings"] {
-            let text = serde_json::json!({ "app": app, "version": 1, "settings": { "theme": "soniv" } }).to_string();
-            let settings = parse(&text).unwrap();
-            // The theme by its old id is the app's own, once the app starts again with it.
-            assert_eq!(super::super::saved_theme(None, &|k| settings.get(k).cloned()), "soniv", "{app}");
-        }
-        // Written so that older versions take it too.
+    fn a_settings_file_is_imported() {
+        let text = serde_json::json!({ "app": APP, "version": 1, "settings": { "theme": "soniv" } }).to_string();
+        let settings = parse(&text).unwrap();
+        assert_eq!(super::super::saved_theme(None, &|k| settings.get(k).cloned()), "soniv");
         assert!(export(|k| (k == "theme").then(|| "soniv".to_owned())).contains(r#""app": "soniv settings""#));
     }
 

@@ -98,11 +98,3 @@ dialog-export-playlist = Ekspor playlist
 dialog-export-csv = Simpan sebagai CSV…
 dialog-export-json = Simpan sebagai JSON…
 dialog-export-extension = Gunakan ekstensi file .{ $extension } untuk format ini.
-
-dialog-move-downloads-title = soniv sekarang bernama soniv
-dialog-move-downloads-body = Musik yang kamu unduh ada di folder lama. Pindahkan ke folder baru?
-dialog-move-downloads-from = Folder lama
-dialog-move-downloads-to = Folder baru
-dialog-move-downloads = Pindahkan ke soniv
-dialog-move-downloads-keep = Tetap pakai folder lama
-dialog-move-downloads-moving = Memindahkan musikmu…

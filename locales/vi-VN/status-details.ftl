@@ -71,7 +71,3 @@ status-settings-from-newer-app = Các cài đặt đó đến từ phiên bản 
 status-settings-file-empty = Tệp cài đặt đó không có cài đặt nào. Không có gì bị thay đổi.
 status-settings-file-unreadable = Không đọc được tệp đó. Không có gì bị thay đổi.
 status-settings-bad-value = Tệp cài đặt đó có giá trị ứng dụng không dùng được cho “{ $setting }”. Không có gì bị thay đổi.
-
-status-downloads-moved = Nhạc của bạn hiện ở trong thư mục soniv
-status-downloads-moved-but = Không thể chuyển { $count } tệp, các tệp này vẫn ở thư mục cũ
-status-downloads-not-moved = Không thể chuyển nhạc của bạn. Nhạc vẫn ở thư mục cũ.

@@ -99,11 +99,3 @@ dialog-export-playlist = Xuất danh sách phát
 dialog-export-csv = Lưu dạng CSV…
 dialog-export-json = Lưu dạng JSON…
 dialog-export-extension = Dùng phần mở rộng tệp .{ $extension } cho định dạng này.
-
-dialog-move-downloads-title = soniv nay là soniv
-dialog-move-downloads-body = Nhạc bạn đã tải đang ở thư mục cũ. Chuyển sang thư mục mới?
-dialog-move-downloads-from = Thư mục cũ
-dialog-move-downloads-to = Thư mục mới
-dialog-move-downloads = Chuyển sang soniv
-dialog-move-downloads-keep = Giữ thư mục cũ
-dialog-move-downloads-moving = Đang chuyển nhạc của bạn…

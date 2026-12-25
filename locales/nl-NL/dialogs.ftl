@@ -101,11 +101,3 @@ dialog-export-playlist = Afspeellijst exporteren
 dialog-export-csv = Opslaan als CSV…
 dialog-export-json = Opslaan als JSON…
 dialog-export-extension = Gebruik de bestandsextensie .{ $extension } voor dit formaat.
-
-dialog-move-downloads-title = soniv heet nu soniv
-dialog-move-downloads-body = Je gedownloade muziek staat in de oude map. Naar de nieuwe verplaatsen?
-dialog-move-downloads-from = Oude map
-dialog-move-downloads-to = Nieuwe map
-dialog-move-downloads = Naar soniv verplaatsen
-dialog-move-downloads-keep = Oude map houden
-dialog-move-downloads-moving = Je muziek wordt verplaatst…
