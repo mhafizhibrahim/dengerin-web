@@ -1,0 +1,4 @@
+Contact: https://github.com/mhafizhibrahim/dengerin-web/security/advisories/new
+Preferred-Languages: en, id
+Canonical: https://soniv.my.id/.well-known/security.txt
+Policy: https://github.com/mhafizhibrahim/dengerin-web/blob/main/SECURITY.md
