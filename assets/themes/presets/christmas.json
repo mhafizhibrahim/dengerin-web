@@ -7,9 +7,65 @@
   "accent": "#bcd8ff",
   "background": { "mode": "kawarp", "solid": "#0b1018", "np_dim": 0.85, "scrim": 0.3 },
   "lyrics": {
-    "rem": 16,
-    "opacity_transition": { "secs": 0.195 },
-    "blur_transition": { "secs": 0.35 }
+    "font": "Segoe UI",
+    "font_rem": [
+      [
+        0,
+        4
+      ]
+    ],
+    "anchor": 0.28,
+    "past": [
+      [
+        0,
+        4
+      ]
+    ],
+    "upcoming": [
+      [
+        1,
+        1.5
+      ],
+      [
+        1,
+        3
+      ],
+      [
+        1,
+        5
+      ],
+      [
+        1,
+        8
+      ]
+    ],
+    "opacity_transition": {
+      "secs": 0.4
+    },
+    "blur_transition": {
+      "secs": 0.4
+    },
+    "line_ease": [
+      0,
+      0,
+      0.58,
+      1
+    ],
+    "past_opacity_transition": {
+      "secs": 0.6
+    },
+    "past_blur_transition": {},
+    "line_fade_secs": 0.4,
+    "letter_wave": {
+      "on": false
+    },
+    "wobble": false,
+    "word_rise_px": 3,
+    "word_rise_secs": 0.2,
+    "glow_alpha": 0.0001,
+    "long_glow_alpha": 1,
+    "word_rise_ratio": 1,
+    "scroll_secs": 0.4
   },
   "cover": { "radius": 12, "shadow": 0.55, "shadow_blur": 60 },
   "now_playing": { "title_align": "left", "title_px": 28, "artist_px": 17 },

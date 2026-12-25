@@ -2603,6 +2603,30 @@ mod tests {
         assert!(get(PREVIOUS_DEFAULT_ID).app.home_snow.is_none() && get("classic").app.home_snow.is_none(), "an original theme got snow");
     }
 
+    /// The app's own two themes share their lyrics look; Classic keeps the stock one.
+    #[test]
+    fn the_own_themes_share_their_lyrics_style() {
+        let a = &get(DEFAULT_ID).lyrics;
+        let b = &get(PREVIOUS_DEFAULT_ID).lyrics;
+        for l in [a, b] {
+            assert_eq!(l.font, "Segoe UI");
+            assert_eq!(l.font_rem, vec![[0.0, 4.0]]);
+            assert_eq!(l.anchor, 0.28);
+            assert_eq!(l.past, vec![[0.0, 4.0]]);
+            assert_eq!(l.upcoming, vec![[1.0, 1.5], [1.0, 3.0], [1.0, 5.0], [1.0, 8.0]]);
+            assert_eq!((l.opacity_transition.secs, l.blur_transition.secs), (0.4, 0.4));
+            assert_eq!(l.line_ease, Some([0.0, 0.0, 0.58, 1.0]));
+            assert_eq!(l.past_opacity_transition.map(|t| t.secs), Some(0.6));
+            assert_eq!(l.line_fade_secs, 0.4);
+            assert!(!l.letter_wave.on && !l.wobble);
+            assert_eq!((l.word_rise_px, l.word_rise_secs, l.word_rise_ratio), (3.0, 0.2, 1.0));
+            assert_eq!((l.glow_alpha, l.long_glow_alpha, l.scroll_secs), (0.0001, 1.0, 0.4));
+        }
+        let c = &get("classic").lyrics;
+        assert_eq!(c.anchor, 0.37);
+        assert!(c.past.is_empty() && c.upcoming.is_empty());
+    }
+
     /// The playlists' heading has its + unless a theme turns it off.
     #[test]
     fn playlists_plus_is_on_unless_a_theme_says_false() {
