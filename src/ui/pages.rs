@@ -73,6 +73,7 @@ pub fn page(app: &mut App, ui: &mut Ui, now: f64) {
     selection_bar(app, ui.ctx(), &page, out.inner_rect);
     // Infinite scroll on home: fetch the next shelves when nearing the bottom.
     if page == Page::Home {
+        super::snow::paint(app, ui, now);
         let remaining = out.content_size.y - (out.state.clamped_offset().y + out.inner_rect.height());
         if let Some(h) = &mut app.home {
             // A failed fetch reports nothing (it's a quiet request): allow a retry later.

@@ -47,6 +47,7 @@ mod settings_file;
 mod seek_wheel;
 mod shell;
 mod shuffle;
+mod snow;
 mod sing;
 mod titlebar;
 mod volume_wheel;
@@ -1287,10 +1288,25 @@ fn distinct_pins(a: Option<Pin>, b: Option<Pin>) -> (Option<Pin>, Option<Pin>) {
     (a, b)
 }
 
-/// The theme to open with: `set` (a dev hook) if there's one, else the saved one.
+/// The theme to open with: `set` (a dev hook) if there's one, else the saved one, moving
+/// long-time listeners off the old default once. `"christmas_default"` records that move so
+/// a later choice of the old default stays chosen.
 fn saved_theme(set: Option<String>, get: &dyn Fn(&str) -> Option<String>) -> String {
+    if let Some(forced) = set {
+        return forced;
+    }
     // The old "Classic theme" switch is the Classic theme now.
-    set.or_else(|| get("default_theme").filter(|v| v == "1").map(|_| "classic".to_owned())).or_else(|| get("theme")).unwrap_or_else(|| crate::preset::DEFAULT_ID.to_owned())
+    let old = if get("default_theme").filter(|v| v == "1").is_some() {
+        "classic".to_owned()
+    } else {
+        get("theme").unwrap_or_default()
+    };
+    let moved = get("christmas_default").is_some();
+    if old.is_empty() || (!moved && old == crate::preset::PREVIOUS_DEFAULT_ID) {
+        crate::preset::DEFAULT_ID.to_owned()
+    } else {
+        old
+    }
 }
 
 /// The equalizer's bands as saved: ten comma-separated dB values.
@@ -2827,6 +2843,10 @@ impl eframe::App for App {
             pace::repaint_after(ctx, Duration::from_millis(33));
         } else if self.buffering {
             ctx.request_repaint_after(Duration::from_millis(250));
+        } else if snow::active(self) {
+            // Slow, gentle flakes need far fewer frames than the screen's refresh; no
+            // frames at all when the snow isn't on Home in season.
+            pace::repaint_after(ctx, snow::FRAME_GAP);
         }
     }
 
@@ -3515,6 +3535,7 @@ impl App {
         storage.set_string("discord", serde_json::to_string(&self.discord_prefs).unwrap_or_default());
         storage.set_string("remote_enabled", b(self.remote_enabled));
         storage.set_string("default_theme", b(false));
+        storage.set_string("christmas_default", "1".to_owned());
         if dev_var("YTM_APPEARANCE").is_none() {
             storage.set_string("appearance", self.appearance.key().to_owned());
             storage.set_string("custom_accent", self.accent_source.key());
@@ -4090,8 +4111,12 @@ mod time_tests {
 
     #[test]
     fn the_saved_theme_goes_by_the_id_it_has_now() {
-        let saved = |theme: &'static str| move |k: &str| (k == "theme").then(|| theme.to_owned());
-        assert_eq!(saved_theme(None, &|_| None), "soniv");
+        let saved = |theme: &'static str| move |k: &str| match k {
+            "theme" => Some(theme.to_owned()),
+            "christmas_default" => Some("1".to_owned()),
+            _ => None,
+        };
+        assert_eq!(saved_theme(None, &|_| None), "christmas");
         assert_eq!(saved_theme(None, &saved("soniv")), "soniv");
         assert_eq!(saved_theme(None, &saved("lucid")), "lucid");
         assert_eq!(saved_theme(Some("soniv".into()), &saved("lucid")), "soniv");
@@ -4099,11 +4124,29 @@ mod time_tests {
     }
 
     #[test]
+    fn the_old_default_moves_to_christmas_only_once() {
+        let no_mark = |theme: Option<&'static str>| move |k: &str| match k {
+            "theme" => theme.map(str::to_owned),
+            _ => None,
+        };
+        assert_eq!(saved_theme(None, &no_mark(None)), "christmas");
+        assert_eq!(saved_theme(None, &no_mark(Some("soniv"))), "christmas");
+        assert_eq!(saved_theme(None, &no_mark(Some("classic"))), "classic");
+        assert_eq!(saved_theme(Some("soniv".into()), &no_mark(Some("lucid"))), "soniv");
+        let marked = |k: &str| match k {
+            "theme" => Some("soniv".to_owned()),
+            "christmas_default" => Some("1".to_owned()),
+            _ => None,
+        };
+        assert_eq!(saved_theme(None, &marked), "soniv");
+    }
+
+    #[test]
     fn a_theme_that_no_longer_comes_with_the_app_stays_the_saved_one() {
         // Drawn as the app's own till it's back, without that being what's saved next.
         let id = saved_theme(None, &|k| (k == "theme").then(|| "lucid".to_owned()));
         assert!(crate::preset::is_retired(&id) && crate::preset::find(&id).is_none());
-        assert_eq!((crate::preset::get(&id).id.as_str(), id.as_str()), ("soniv", "lucid"));
+        assert_eq!((crate::preset::get(&id).id.as_str(), id.as_str()), ("christmas", "lucid"));
     }
 
     #[test]

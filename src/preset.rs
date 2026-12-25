@@ -2,7 +2,7 @@
 //! out looks stock, never like another theme. Better Lyrics community themes
 //! (github.com/better-lyrics/themes) are ported from their stylesheets, in YouTube Music's
 //! units (1 rem = 10 px). No code may branch on a theme's id: everything a theme can do is a
-//! field here, available to all of them. The app comes with the two in
+//! field here, available to all of them. The app comes with the ones in
 //! `assets/themes/presets/<id>.json`; the rest are installed from where they're shared.
 
 use std::path::{Path, PathBuf};
@@ -12,8 +12,11 @@ use std::sync::{OnceLock, RwLock};
 use egui::Color32;
 use serde::Deserialize;
 
-/// Id of the app's own look, used when a saved theme no longer exists.
-pub const DEFAULT_ID: &str = "soniv";
+/// Default theme, opened on a fresh install and used when a saved theme no longer exists.
+pub const DEFAULT_ID: &str = "christmas";
+
+/// The default before Christmas became it: a saved id of this is moved once on upgrade.
+pub const PREVIOUS_DEFAULT_ID: &str = "soniv";
 
 /// The themes the app came with until they were only had from the site, by their ids there:
 /// one still in someone's settings is fetched again (`is_retired`).
@@ -1440,6 +1443,41 @@ pub enum ChipStyle {
     Ghost,
 }
 
+/// Soft seasonal snow over Home: a theme's own choice, off for every theme that leaves it out.
+#[derive(Clone, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct HomeSnow {
+    /// Inclusive `(month, day)` the snow shows from and until, wrapping over New Year.
+    pub from: (u8, u8),
+    pub until: (u8, u8),
+    pub flakes: usize,
+    /// Smallest and largest radius, px.
+    pub radius: [f32; 2],
+    /// Falling speed range, px/s.
+    pub speed: [f32; 2],
+    /// Horizontal sway range, px.
+    pub sway: [f32; 2],
+    /// Opacity range, 0..1.
+    pub alpha: [f32; 2],
+    /// "#rrggbb" tint of the flakes.
+    pub tint: String,
+}
+
+impl Default for HomeSnow {
+    fn default() -> Self {
+        Self {
+            from: (12, 20),
+            until: (1, 6),
+            flakes: 32,
+            radius: [0.8, 2.0],
+            speed: [8.0, 20.0],
+            sway: [2.0, 5.0],
+            alpha: [0.12, 0.30],
+            tint: "#e8f3ff".into(),
+        }
+    }
+}
+
 #[derive(Clone, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct AppStyle {
@@ -1553,6 +1591,8 @@ pub struct AppStyle {
     pub top_songs_cols: u32,
     /// The theme's own icons, by name: home, explore, library, previous, next, up_next, lyrics, song, video.
     pub icons: std::collections::HashMap<String, VectorIcon>,
+    /// Soft seasonal snow on Home, when the theme asks for it.
+    pub home_snow: Option<HomeSnow>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -2039,6 +2079,7 @@ impl Default for AppStyle {
             queue_look: QueueLook::default(),
             top_songs_cols: 1,
             icons: Default::default(),
+            home_snow: None,
         }
     }
 }
@@ -2542,11 +2583,24 @@ mod tests {
             assert!(l.font_rem.windows(2).all(|w| w[0][0] < w[1][0]), "{file}: font_rem out of order");
             assert!(!l.font_rem.is_empty() || l.font_vw.is_some(), "{file}: no lyric size");
             assert!(p.cover.spin_secs > 0.0 && l.rem > 0.0, "{file}: zero rem or spin");
+            if let Some(s) = &p.app.home_snow {
+                assert!(s.flakes > 0 && s.flakes <= 128, "{file}: bad snow flake count");
+                assert!(hex(&s.tint).is_some(), "{file}: bad snow tint {}", s.tint);
+                for (m, d) in [s.from, s.until] {
+                    assert!((1..=12).contains(&m) && (1..=31).contains(&d), "{file}: bad snow date {m}-{d}");
+                }
+                for [lo, hi] in [s.radius, s.speed, s.sway, s.alpha] {
+                    assert!(lo.is_finite() && hi.is_finite() && lo >= 0.0 && lo <= hi, "{file}: bad snow range {lo}..{hi}");
+                }
+                assert!(s.alpha[1] <= 1.0, "{file}: snow alpha over 1");
+            }
         }
         assert_eq!(all().len(), FILES.len());
         assert_eq!(get("nope").id, DEFAULT_ID);
         assert_eq!(all()[0].id, DEFAULT_ID);
         assert_eq!(all()[1].id, "classic");
+        assert!(get(DEFAULT_ID).app.home_snow.is_some(), "the default theme has no snow");
+        assert!(get(PREVIOUS_DEFAULT_ID).app.home_snow.is_none() && get("classic").app.home_snow.is_none(), "an original theme got snow");
     }
 
     /// The playlists' heading has its + unless a theme turns it off.
@@ -2579,12 +2633,12 @@ mod tests {
         assert!(all().iter().all(|p| !p.app.sidebar_full_height && p.chrome.bar_align == BarAlign::Window), "a built-in theme changed");
     }
 
-    /// Only the app's own two come with it. The ones that did are for anyone to install, by
+    /// The app's own themes come with it. The ones that did are for anyone to install, by
     /// the ids they had.
     #[test]
-    fn the_app_comes_with_two_themes() {
+    fn the_app_comes_with_its_themes() {
         let ids: Vec<&str> = all().iter().map(|p| p.id.as_str()).collect();
-        assert_eq!(ids, ["soniv", "classic"]);
+        assert_eq!(ids, ["christmas", "classic", "soniv"]);
         assert_eq!(RETIRED.len(), 28);
         for id in RETIRED {
             assert!(valid_id(id) && !is_builtin(id) && is_retired(id), "{id}");

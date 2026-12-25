@@ -266,10 +266,10 @@ mod tests {
 
     #[test]
     fn a_settings_file_is_imported() {
-        let text = serde_json::json!({ "app": APP, "version": 1, "settings": { "theme": "soniv" } }).to_string();
+        let text = serde_json::json!({ "app": APP, "version": 1, "settings": { "theme": "midnight" } }).to_string();
         let settings = parse(&text).unwrap();
-        assert_eq!(super::super::saved_theme(None, &|k| settings.get(k).cloned()), "soniv");
-        assert!(export(|k| (k == "theme").then(|| "soniv".to_owned())).contains(r#""app": "soniv settings""#));
+        assert_eq!(super::super::saved_theme(None, &|k| settings.get(k).cloned()), "midnight");
+        assert!(export(|k| (k == "theme").then(|| "midnight".to_owned())).contains(r#""app": "soniv settings""#));
     }
 
     #[test]
