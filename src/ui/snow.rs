@@ -81,9 +81,10 @@ fn in_season((m, d): (u8, u8), snow: &HomeSnow) -> bool {
 fn local_md() -> (u8, u8) {
     let secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
     let days = (secs / 86_400) as i64;
-    let (year, month, day) = ymd_from_days(days);
+    let (_, month, day) = ymd_from_days(days);
     #[cfg(windows)]
     {
+        let (year, ..) = ymd_from_days(days);
         use windows::Win32::Foundation::SYSTEMTIME;
         use windows::Win32::System::Time::SystemTimeToTzSpecificLocalTime;
         let sod = (secs % 86_400) as u32;
