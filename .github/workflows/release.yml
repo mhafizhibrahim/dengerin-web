@@ -2,9 +2,8 @@ name: Release
 
 # Builds an installer and a portable download for every platform from the tagged source:
 # Windows (setup exe and portable zip, x64 and ARM64), Linux (install.sh tarball, .deb, .rpm, AppImage,
-# portable tarball, and an Arch .pkg.tar.zst when it builds), then attaches them all to the GitHub release for that tag,
-# each under two names: soniv-..., and dengerin-..., the app's name before, which copies from
-# then update from. Only the AppImage, .rpm and Arch package may be missing.
+# portable tarball, and an Arch .pkg.tar.zst when it builds), then attaches them all to the GitHub release for that tag.
+# Only the AppImage, .rpm and Arch package may be missing.
 # Releases are written as drafts (with notes) and published here only once every
 # file is attached, so the app's updater, which reads the published releases, never
 # sees one without them. If no release exists yet, one is created as a draft to be

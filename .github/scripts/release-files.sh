@@ -1,13 +1,9 @@
 #!/usr/bin/env bash
-# Puts every file of a release under both of its names: the app's (soniv-...), and the one
-# from before it was renamed (dengerin-...), which is all that copies from then look for when
-# they update. Fails if any file is missing or empty, naming each; the AppImage, .rpm and
-# Arch package may be missing (the release goes ahead without one whose build failed), but
-# not empty. Run by the release workflow before it publishes.
+# Verifies that every release file is present and non-empty before the release
+# workflow publishes. The AppImage, .rpm and Arch package may be missing (the
+# release goes ahead without one whose build failed), but not empty.
 #
 #   bash .github/scripts/release-files.sh <version> <dir>
-#
-# src/update.rs asks for the same names (a test there lists the old ones).
 set -euo pipefail
 
 version=${1:?usage: release-files.sh <version> <dir>}
@@ -27,14 +23,14 @@ optional=(
 failed=0
 for file in "${required[@]}" "${optional[@]}"; do
   if [ -s "$dir/soniv$file" ]; then
-    cp "$dir/soniv$file" "$dir/dengerin$file"
+    :
   elif [ -e "$dir/soniv$file" ]; then
     echo "::error::empty: soniv$file" >&2
     failed=1
   elif [[ " ${optional[*]} " == *" $file "* ]]; then
-    echo "::warning::missing, going ahead without it: soniv$file (and so dengerin$file)"
+    echo "::warning::missing, going ahead without it: soniv$file"
   else
-    echo "::error::missing: soniv$file (and so dengerin$file)" >&2
+    echo "::error::missing: soniv$file" >&2
     failed=1
   fi
 done
