@@ -131,8 +131,8 @@ procedure RemoveOldShortcuts(Folder: String);
 begin
   if FileExists(ExpandConstant('{group}\{#AppName}.lnk')) then
   begin
-    DeleteFile(Folder + '\soniv.lnk');
-    DeleteFile(Folder + '\Uninstall soniv.lnk');
+    DeleteFile(Folder + '\dengerin.lnk');
+    DeleteFile(Folder + '\Uninstall dengerin.lnk');
   end;
 end;
 
@@ -141,12 +141,12 @@ begin
   // After [Icons], and once nothing can roll the install back.
   if CurStep <> ssPostInstall then
     Exit;
-  RemoveOldShortcuts(ExpandConstant('{autoprograms}\soniv'));
-  RemoveDir(ExpandConstant('{autoprograms}\soniv'));
+  RemoveOldShortcuts(ExpandConstant('{autoprograms}\dengerin'));
+  RemoveDir(ExpandConstant('{autoprograms}\dengerin'));
   // Going back to a version from before the rename puts them in the new folder.
   RemoveOldShortcuts(ExpandConstant('{group}'));
   if FileExists(ExpandConstant('{autodesktop}\{#AppName}.lnk')) then
-    DeleteFile(ExpandConstant('{autodesktop}\soniv.lnk'));
+    DeleteFile(ExpandConstant('{autodesktop}\dengerin.lnk'));
 end;
 
 // Removes the link scheme the app registered for this user at launch, if it still opens this
