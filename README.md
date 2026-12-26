@@ -2,12 +2,12 @@
   <img src="assets/icon/icon.png" alt="soniv app icon" width="96">
   <h1>soniv</h1>
   <p><strong>All your music. One native player.</strong></p>
-  <p>A native Windows and Linux music player built in Rust with egui and rodio. No Electron, no hidden browser: a 20.7 MB portable download and about 101 MB of private memory at rest.</p>
+  <p>A native Windows, Linux and Android music player built in Rust with egui and rodio. No Electron, no hidden browser: a 20.7 MB portable download and about 101 MB of private memory at rest on Windows.</p>
   
   <p>
     <a href="https://github.com/mhafizhibrahim/dengerin-web/releases/latest"><img src="https://img.shields.io/github/v/release/mhafizhibrahim/dengerin-web?style=flat-square&color=ff4e45" alt="Latest release"></a>
     <a href="https://github.com/mhafizhibrahim/dengerin-web/releases"><img src="https://img.shields.io/github/downloads/mhafizhibrahim/dengerin-web/total?style=flat-square&color=ff4e45" alt="Downloads"></a>
-    <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux-333?style=flat-square" alt="Platforms">
+    <img src="https://img.shields.io/badge/platform-Windows%20%7C%20Linux%20%7C%20Android-333?style=flat-square" alt="Platforms">
     <a href="LICENSE"><img src="https://img.shields.io/github/license/mhafizhibrahim/dengerin-web?style=flat-square&color=333" alt="License: GPL-3.0"></a>
   </p>
 
@@ -28,7 +28,7 @@
 
 ## Why soniv
 
-soniv is a standalone music player for Windows and Linux, not a website wrapped in a desktop shell. The whole interface is drawn natively with egui: no Electron runtime, no hidden Chromium process, and no continuous repaint loop when the window is idle.
+soniv is a standalone music player for Windows, Linux and Android, not a website wrapped in a desktop shell. The whole interface is drawn natively with egui: no Electron runtime, no hidden Chromium process, and no continuous repaint loop when the window is idle.
 
 **Light by the numbers** (v0.1.0, Windows 11, fresh profile at rest after startup):
 
@@ -44,7 +44,7 @@ Measured directly from `release/native/soniv.exe` on Windows 11; private memory 
 What makes soniv its own app:
 - **Self-hosted services:** the [theme marketplace](https://themes.soniv.my.id) and the [Listen together relay](https://soniv.my.id/jam) run on soniv's own domain. No audio goes through the relay, and community themes you had installed are restored when the app starts.
 - **One Discord identity:** Rich Presence is always **Listening to Soniv**, with a single **Download Soniv** button pointing to [soniv.my.id](https://soniv.my.id). There are no app-ID or button settings to configure.
-- **Windows and Linux first:** a self-drawn title bar and Mica or Acrylic on Windows 11, tray support on Wayland, system media controls, and native packages for both desktops.
+- **Windows and Linux first, Android too:** a self-drawn title bar and Mica or Acrylic on Windows 11, tray support on Wayland, system media controls, native packages for both desktops, and an arm64 APK with a phone layout and background playback.
 - **Themes without an editor:** install from the gallery or a theme link, import a JSON file, and pick from the most downloaded community themes in Settings.
 
 ## Table of contents
@@ -126,7 +126,7 @@ Community themes live on [themes.soniv.my.id](https://themes.soniv.my.id), where
 
 Downloads for every platform are on the [latest release](https://github.com/mhafizhibrahim/dengerin-web/releases/latest). Once installed, soniv keeps itself up to date; you can turn this off, or switch to nightly builds, in **Settings › About › Updates**.
 
-Windows downloads are `soniv-setup-<version>.exe` (installer) and `soniv-portable-<version>.zip` (20.7 MB portable), and Linux builds are listed below.
+Windows downloads are `soniv-setup-<version>.exe` (installer) and `soniv-portable-<version>.zip` (20.7 MB portable), Linux builds are listed below, and Android gets `soniv-<version>-android-arm64.apk`.
 
 Update checks use GitHub's API, which allows 60 requests an hour without a token, shared by everyone on your IP address. Behind a busy VPN, proxy or shared network, that can run out. If Settings says GitHub is limiting update checks, create a [personal access token](https://github.com/settings/personal-access-tokens/new) (it needs no permissions; public repositories only) and set it as the `YTM_GITHUB_TOKEN` environment variable. soniv sends it only to `api.github.com`.
 
@@ -157,6 +157,15 @@ On Fedora, openSUSE and their derivatives you can instead download `soniv-<versi
 On other x86-64 distributions with glibc 2.35 or newer (Ubuntu 22.04's) you can also download `soniv-<version>-linux-x86_64.AppImage`, make it executable (`chmod +x`) and run it. It uses your system's libraries, so it needs GTK 3, WebKitGTK 4.1, GStreamer's good plugins (`gst-plugins-good` on Arch; without them sign-in freezes at Google's captcha) and the other libraries the installer would put in, and FUSE to start. It updates itself like the installed app: a new version downloads in the background and takes the AppImage file's place when the app closes, or at once with Restart to update. Where it can't replace the file (one that isn't yours, or in a folder you can't write to), it only says a new version is out and links to the new AppImage.
 
 Sign-ins are kept in your keyring (GNOME Keyring or KWallet). To uninstall, run `~/.local/lib/soniv/install.sh --uninstall`.
+
+</details>
+
+<details>
+<summary><b>Android</b></summary>
+
+Download `soniv-<version>-android-arm64.apk` (Android 8.0 / API 26 or newer, arm64 phones) and open it on your phone; Android asks to allow installs from your browser. The app checks for newer APKs the same way the desktop app checks for updates, and installs them when you ask. It uses a phone layout with a bottom tab bar and a mini player, and keeps music playing with the screen off through a media notification with play, pause, previous and next controls.
+
+The Android port is experimental. Downloads go to the app's own folder (`Android/data/app.soniv/files/Music`) rather than a folder you pick; lyrics sources that need a verification window don't work; and some songs may need a stream source such as `yt-dlp` with Node.js. The APK is self-signed, so an update from a different signing key has to be installed fresh; enabling or disabling **Settings › About › Updates** and the privacy opt-out works the same as on desktop. See [android/README.md](android/README.md) to build it yourself.
 
 </details>
 
@@ -233,7 +242,7 @@ The relay in `server/` is a separate Cloudflare Worker, also in Rust ([workers-r
 
 ## Notes
 
-- The interface and audio playback are native. Google and Spotify sign-in open temporary system webview windows (WebView2 on Windows, WebKitGTK on Linux).
+- The interface and audio playback are native. Google and Spotify sign-in open temporary system webview windows (WebView2 on Windows, WebKitGTK on Linux, Android System WebView on Android).
 - Lyrics come from the providers Better Lyrics uses (Better Lyrics, Unison, LRCLib and others), so availability depends on the track. Translations come from the lyrics when included, otherwise from Unison or Google Translate; machine translations and romanization can be rough.
 - The first song after launch can take about 5 seconds to start while the app prepares YouTube's player. After that, songs start instantly.
 - Premium-only and age-restricted songs play through your signed-in account. With YouTube Premium they play natively; without it, age-restricted songs fall back to `yt-dlp`, which uses Node.js. If Node.js isn't installed, soniv downloads it once (about 35 MB) the first time it's needed.
