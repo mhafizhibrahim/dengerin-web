@@ -6,6 +6,18 @@ license = "GPL-3.0-only"
 repository = "https://github.com/mhafizhibrahim/dengerin-web"
 description = "Native YouTube Music client"
 
+[features]
+# Builds the Android library (android/README.md): cargo ndk ... build --example soniv_android --features android-lib
+android-lib = []
+
+# The Android app is this crate built as a cdylib, which a bin can't be; as an example
+# with a feature of its own, desktop builds (and --all-targets) skip it.
+[[example]]
+name = "soniv_android"
+path = "src/main.rs"
+crate-type = ["cdylib"]
+required-features = ["android-lib"]
+
 [dependencies]
 anyhow = "1.0.104"
 base64 = "0.22.1"
@@ -39,10 +51,7 @@ serde_json = "1.0.151"
 # Listening history: SQLite, built in (no system library).
 rusqlite = { version = "0.44.0", default-features = false, features = ["bundled"] }
 souvlaki = "0.8.3"
-tao = "0.37.1"
 tokio = { version = "1.53.2", features = ["rt-multi-thread", "macros", "sync", "time", "net", "io-util"] }
-wry = "0.57.0"
-rfd = "0.17.2"
 url = "2.5.8"
 # The opt-in renderer: Vulkan, Metal on macOS (renderer.rs).
 wgpu = { version = "30.0.1", default-features = false, features = ["std", "parking_lot", "wgsl", "vulkan", "metal"] }
@@ -97,6 +106,14 @@ uuid = { version = "1.27", features = ["v4"] }
 # downloads (sing/install.rs). Nothing of it is linked into the app.
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "load-dynamic"] }
 
+[target.'cfg(not(target_os = "android"))'.dependencies]
+# Desktop shell: no Android backend for these.
+tao = "0.37.1"
+wry = "0.57.0"
+tray-icon = "0.26.1"
+# File dialogs: no Android backend.
+rfd = "0.17.2"
+
 [target.'cfg(windows)'.dependencies]
 # Sing on the GPU through DirectML.
 ort = { version = "=2.0.0-rc.15", default-features = false, features = ["directml"] }
@@ -130,9 +147,18 @@ objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "NSApplication", "NSBitmapImageRep", "NSButton", "NSControl", "NSGraphics", "NSImage", "NSImageRep", "NSMenu", "NSMenuItem", "NSResponder", "NSScreen", "NSTrackingArea", "NSView", "NSWindow", "NSWorkspace"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "objc2-core-foundation", "NSAppleEventDescriptor", "NSAppleEventManager", "NSGeometry", "NSObjCRuntime", "NSProcessInfo", "NSString", "NSUserDefaults"] }
 
-[target.'cfg(not(target_os = "linux"))'.dependencies]
-# The tray icon on Windows and macOS.
-tray-icon = "0.26.1"
+[target.'cfg(target_os = "android")'.dependencies]
+# Android has no system OpenSSL; build it in, as on Linux.
+openssl = { version = "0.10", features = ["vendored"] }
+# The Activity handle android_main receives (main.rs); the same one winit uses.
+android-activity = { version = "0.6", features = ["game-activity"] }
+# Calls to the app's Activity (android.rs), with the version souvlaki's Android part uses.
+jni = "0.21"
+# winit needs one Activity backend on Android.
+eframe = { version = "0.37", default-features = false, features = ["android-game-activity"] }
+# No pregenerated QuickJS bindings for Android; generate them (needs libclang).
+rquickjs = { version = "0.15.0", features = ["bindgen"] }
+
 
 [target.'cfg(any(windows, target_os = "macos"))'.dependencies]
 # Recognize song: recording what plays (capture.rs). The version rodio plays through, so
@@ -177,6 +203,11 @@ winresource = "0.1.31"
 # On Windows, detaching removes the seek handler too, so turning the media controls off
 # and on doesn't stack them (#884), and a song without a cover doesn't keep the last one's:
 # see the soniv notes in vendor/souvlaki/src/platform/windows/mod.rs.
+# souvlaki on Android shows the media notification and takes its buttons, through the app's
+# PlaybackService (JNI): see the soniv note in vendor/souvlaki/src/platform/android/mod.rs.
+# winit on Android also takes the soft keyboard's text (TextEvent), as Backspace and
+# Ime::Commit, and keeps its window through the background, as minimized, for songs to go on
+# there: see the soniv notes in vendor/winit/src/platform_impl/android/mod.rs.
 # winit with X11 windows taking a scale that changes after they open (#208) and Windows
 # throttling move repaints (~30 fps) and skipping duplicate resize paints in the size/move
 # loop so dragging and resizing run at the monitor's refresh rate without freezing video:

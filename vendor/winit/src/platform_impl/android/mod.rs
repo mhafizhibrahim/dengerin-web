@@ -34,6 +34,11 @@ pub(crate) use crate::icon::NoIcon as PlatformIcon;
 
 static HAS_FOCUS: AtomicBool = AtomicBool::new(true);
 
+/// soniv: the app is in the background and its surface is gone. Its window counts as
+/// minimized meanwhile, rather than eframe being told `Suspended`, for which it drops the
+/// window, and with it everything it runs without drawing: the next song, media buttons.
+static NO_SURFACE: AtomicBool = AtomicBool::new(false);
+
 /// Returns the minimum `Option<Duration>`, taking into account that `None`
 /// equates to an infinite timeout, not a zero timeout (so can't just use
 /// `Option::min`)
@@ -143,6 +148,8 @@ pub struct EventLoop<T: 'static> {
     cause: StartCause,
     ignore_volume_keys: bool,
     combining_accent: Option<char>,
+    /// The soft keyboard's text as of the last `TextEvent` (soniv: see `handle_input_event`).
+    ime_text: String,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -192,6 +199,7 @@ impl<T: 'static> EventLoop<T> {
             cause: StartCause::Init,
             ignore_volume_keys: attributes.ignore_volume_keys,
             combining_accent: None,
+            ime_text: String::new(),
         })
     }
 
@@ -212,10 +220,14 @@ impl<T: 'static> EventLoop<T> {
 
             match event {
                 MainEvent::InitWindow { .. } => {
+                    // soniv: the old surface is let go of only now, for the new one.
+                    if NO_SURFACE.swap(false, Ordering::Relaxed) {
+                        callback(event::Event::Suspended, self.window_target());
+                    }
                     callback(event::Event::Resumed, self.window_target());
                 },
                 MainEvent::TerminateWindow { .. } => {
-                    callback(event::Event::Suspended, self.window_target());
+                    NO_SURFACE.store(true, Ordering::Relaxed);
                 },
                 MainEvent::WindowResized { .. } => resized = true,
                 MainEvent::RedrawNeeded { .. } => pending_redraw = true,
@@ -362,6 +374,33 @@ impl<T: 'static> EventLoop<T> {
         self.pending_redraw = pending_redraw;
     }
 
+    /// soniv: `keycode` pressed and let go, for what the soft keyboard doesn't send as keys.
+    fn press<F>(&self, keycode: Keycode, callback: &mut F)
+    where
+        F: FnMut(event::Event<T>, &RootAEL),
+    {
+        for state in [event::ElementState::Pressed, event::ElementState::Released] {
+            let event = event::WindowEvent::KeyboardInput {
+                device_id: event::DeviceId(DeviceId(0)),
+                event: event::KeyEvent {
+                    state,
+                    physical_key: keycodes::to_physical_key(keycode),
+                    logical_key: keycodes::to_logical(None, keycode),
+                    location: keycodes::to_location(keycode),
+                    repeat: false,
+                    text: None,
+                    platform_specific: KeyEventExtra {},
+                },
+                // egui drops presses that are marked synthetic.
+                is_synthetic: false,
+            };
+            callback(
+                event::Event::WindowEvent { window_id: window::WindowId(WindowId), event },
+                self.window_target(),
+            );
+        }
+    }
+
     fn handle_input_event<F>(
         &mut self,
         android_app: &AndroidApp,
@@ -473,6 +512,27 @@ impl<T: 'static> EventLoop<T> {
                     },
                 }
             },
+            // soniv: a soft keyboard sends what's typed as the whole text of its buffer, not
+            // as key presses. Turn what changed since the last one into what winit's other
+            // platforms send: Backspace for each character taken out, the characters put in
+            // as one `Ime::Commit`. (The cursor and the composing span aren't followed.)
+            InputEvent::TextEvent(state) => {
+                let old: Vec<char> = std::mem::replace(&mut self.ime_text, state.text.clone()).chars().collect();
+                let new: Vec<char> = state.text.chars().collect();
+                let head = old.iter().zip(&new).take_while(|(a, b)| a == b).count();
+                let tail = old[head..].iter().rev().zip(new[head..].iter().rev()).take_while(|(a, b)| a == b).count();
+                let removed = old.len() - head - tail;
+                let inserted: String = new[head..new.len() - tail].iter().collect();
+                let window_event = |event| event::Event::WindowEvent { window_id: window::WindowId(WindowId), event };
+                for _ in 0..removed {
+                    self.press(Keycode::Del, callback);
+                }
+                if !inserted.is_empty() {
+                    callback(window_event(event::WindowEvent::Ime(event::Ime::Commit(inserted))), self.window_target());
+                }
+            },
+            // soniv: the soft keyboard's Search, Done or Go is Enter in a one-line box.
+            InputEvent::TextAction(_) => self.press(Keycode::Enter, callback),
             _ => {
                 warn!("Unknown android_activity input event {event:?}")
             },
@@ -549,7 +609,7 @@ impl<T: 'static> EventLoop<T> {
         self.pending_redraw |= self.redraw_flag.get_and_reset();
 
         timeout =
-            if self.running && (self.pending_redraw || self.user_events_receiver.has_incoming()) {
+            if (self.running && self.pending_redraw) || self.user_events_receiver.has_incoming() {
                 // If we already have work to do then we don't want to block on the next poll
                 Some(Duration::ZERO)
             } else {
@@ -577,10 +637,10 @@ impl<T: 'static> EventLoop<T> {
                     //
                     // For now, user_events and redraw_requests are the only reasons to expect
                     // a wake up here so we can ignore the wake up if there are no events/requests.
-                    // We also ignore wake ups while suspended.
+                    // soniv: user events count in the background too; only drawing waits.
                     self.pending_redraw |= self.redraw_flag.get_and_reset();
-                    if !self.running
-                        || (!self.pending_redraw && !self.user_events_receiver.has_incoming())
+                    if !(self.running && self.pending_redraw)
+                        && !self.user_events_receiver.has_incoming()
                     {
                         return;
                     }
@@ -886,7 +946,8 @@ impl Window {
     pub fn set_minimized(&self, _minimized: bool) {}
 
     pub fn is_minimized(&self) -> Option<bool> {
-        None
+        // soniv: see `NO_SURFACE`.
+        Some(NO_SURFACE.load(Ordering::Relaxed))
     }
 
     pub fn set_maximized(&self, _maximized: bool) {}

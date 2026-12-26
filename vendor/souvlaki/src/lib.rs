@@ -7,6 +7,12 @@ use std::{fmt::Debug, time::Duration};
 
 pub use config::*;
 pub use platform::{Error, MediaControls};
+/// soniv: a media button pressed in the Android app, for the activity to hand over.
+#[cfg(target_os = "android")]
+pub use platform::dispatch as android_command;
+/// soniv: the app's other calls to its activity go the same way.
+#[cfg(target_os = "android")]
+pub use platform::call as android_call;
 
 /// The status of media playback.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -58,10 +64,10 @@ pub enum MediaControlEvent {
     SetVolume(f64),
     /// Open the URI in the media player.
     OpenUri(String),
-    /// ytm-rs: turn shuffle on or off (MPRIS's `Shuffle`). Once handled, the app tells
+    /// soniv: turn shuffle on or off (MPRIS's `Shuffle`). Once handled, the app tells
     /// `MediaControls::set_shuffle` what it is now. (*MPRIS only*)
     SetShuffle(bool),
-    /// ytm-rs: the repeat mode asked for (MPRIS's `LoopStatus`). Once handled, the app
+    /// soniv: the repeat mode asked for (MPRIS's `LoopStatus`). Once handled, the app
     /// tells `MediaControls::set_loop_status` what it is now. (*MPRIS only*)
     SetLoopStatus(LoopStatus),
 
@@ -71,7 +77,7 @@ pub enum MediaControlEvent {
     Quit,
 }
 
-/// ytm-rs: what repeats, as MPRIS's `LoopStatus` has it.
+/// soniv: what repeats, as MPRIS's `LoopStatus` has it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LoopStatus {
     None,
