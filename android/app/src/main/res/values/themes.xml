@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The app draws its own light and dark; this is what shows before its first frame, and
+         under the system bars. -->
+    <style name="Theme.App.Base" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:windowBackground">@color/window</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+    <style name="Theme.App" parent="Theme.App.Base" />
+</resources>

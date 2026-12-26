@@ -1,0 +1,6 @@
+.gradle/
+build/
+local.properties
+app/build/
+# The Rust library, built by cargo-ndk (see README.md).
+app/src/main/jniLibs/
