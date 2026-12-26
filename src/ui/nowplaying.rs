@@ -44,7 +44,10 @@ pub fn overlay(app: &mut App, ctx: &egui::Context, now: f64) {
     // and around a floating bar it shows the whole way.
     let sheet = screen.translate(vec2(0.0, screen.height() * (1.0 - t)));
     // Its content, where it sits once the sheet is up: above the bar, moving with the sheet.
-    let content_h = if app.fullscreen { screen.height() } else { screen.height() - app.bar_height() };
+    // A phone's has the player in it, in place of the bar.
+    let phone = super::shell::narrow() && !app.fullscreen;
+    let under = if phone { super::mobile::PLAYER_H } else { app.bar_height() };
+    let content_h = if app.fullscreen { screen.height() } else { screen.height() - under };
     let rect = Rect::from_min_size(sheet.min, vec2(sheet.width(), content_h));
     let look = app.look();
     let video_only = app.fullscreen && app.video_full;
@@ -86,12 +89,23 @@ pub fn overlay(app: &mut App, ctx: &egui::Context, now: f64) {
                     ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
                 }
             }
-            let [pad_x, pad_y] = look.now_playing.fullscreen_padding.filter(|_| app.fullscreen).unwrap_or([32.0, 20.0]);
+            let [pad_x, pad_y] = look.now_playing.fullscreen_padding.filter(|_| app.fullscreen).unwrap_or(if phone { [20.0, 8.0] } else { [32.0, 20.0] });
             let area = rect.shrink2(vec2(pad_x, pad_y));
             let behind = behind_panel(app, ui.ctx(), area, now);
-            backdrop(app, ui, sheet, shown, now, behind);
+            // Under a phone's status bar and gesture bar too, where nothing else goes.
+            let all = ctx.viewport_rect();
+            let full = all.translate(vec2(0.0, all.height() * (1.0 - t)));
+            let full = if t < 1.0 { full.with_min_y(sheet.top() - (screen.top() - all.top())) } else { full };
+            let seen = full.intersect(all);
+            let mut under = ui.new_child(egui::UiBuilder::new().max_rect(all));
+            under.set_clip_rect(seen);
+            backdrop(app, &mut under, full, seen, now, behind);
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area));
             body(app, &mut child, now);
+            if phone {
+                let r = Rect::from_min_max(pos2(area.left(), rect.bottom()), pos2(area.right(), sheet.bottom()));
+                super::mobile::player(app, ui, r, now);
+            }
             // A finger swiping down it closes it, as on the bar; not one dragging the
             // lyrics, the seek line or the window. After `body`, so those drags are known.
             if t >= 1.0 {
@@ -818,7 +832,8 @@ fn np_content(app: &mut App, ui: &mut Ui, content: Rect, track: &crate::model::T
     let narrow = !portrait && !wide;
     let corner = wide && layout == Layout::Corner;
     let fs_corner = wide && app.fullscreen && cs.fullscreen.is_some_and(|f| f.corner_layout);
-    let lyrics_only = narrow || corner || fs_corner || layout == Layout::LyricsOnly;
+    // On a phone the panel takes all of it: under a cover, only a line or two would show.
+    let lyrics_only = narrow || super::shell::narrow() || corner || fs_corner || layout == Layout::LyricsOnly;
     // reCover: the backdrop cover sits on the left, so the lyrics take the right side. With
     // covers hidden there's nothing there, and they take the middle.
     let bleeds = look.background.fullbleed(app.fullscreen);
@@ -1103,6 +1118,9 @@ fn art_max_px(cs: &crate::preset::CoverStyle, fullscreen: bool, window_w: Option
 
 /// Size of the artwork laid out in `col`.
 fn art_side(cs: &crate::preset::CoverStyle, col: Rect, fullscreen: bool, window_w: f32) -> f32 {
+    if super::shell::narrow() && !fullscreen {
+        return col.width().min(col.height() - 24.0).max(120.0);
+    }
     let fs = cs.fullscreen.filter(|_| fullscreen).unwrap_or_default();
     let width_frac = fs.width_frac;
     let side = match fs.size_vh.or(cs.size_vh) {
@@ -1597,7 +1615,8 @@ fn cover_column(app: &mut App, ui: &mut Ui, col: Rect, track: &crate::model::Tra
     let title_y = art.bottom().min(col.bottom() - title_px - artist_px - 24.0) + if joined { pad.max(12.0) } else { 22.0 };
     let line = track.artist_line();
     // With the theme's card (`np_content` puts it in the corner), no title here.
-    if !np.shows_info_card(app.fullscreen) && np.shows_title(app.fullscreen) {
+    // Nor on a phone, whose player has it.
+    if !np.shows_info_card(app.fullscreen) && np.shows_title(app.fullscreen) && !super::shell::narrow() {
         let (title_font, artist_font) = if np.title_lyric_font {
             (theme::lyric_font(&look.lyrics.font, np.title_weight, title_px), theme::lyric_font(&look.lyrics.font, np.artist_weight, artist_px))
         } else {
@@ -1859,7 +1878,7 @@ pub(super) fn wake_video_controls(ctx: &egui::Context) {
 }
 
 /// How far into `track` it's playing, a seek being dragged counted, and its length, in seconds.
-fn song_times(app: &App, track: &crate::model::Track) -> (f32, f32) {
+pub(super) fn song_times(app: &App, track: &crate::model::Track) -> (f32, f32) {
     let status = app.audio.status.clone();
     let total = status.duration().map(|d| d.as_secs_f32()).or(track.duration.map(|d| d as f32)).unwrap_or(0.0);
     (app.seek_drag.unwrap_or(status.position_smooth().as_secs_f32()).min(total.max(0.0)), total)
@@ -1867,7 +1886,7 @@ fn song_times(app: &App, track: &crate::model::Track) -> (f32, f32) {
 
 /// A seek bar on dark, its line through the middle of `hit`, filled in `fill`, thickening
 /// with a knob and the time under the pointer above it while pointed at or dragged.
-fn seek_line(app: &mut App, ui: &mut Ui, hit: Rect, id: egui::Id, (pos, total): (f32, f32), fill: Color32) -> egui::Response {
+pub(super) fn seek_line(app: &mut App, ui: &mut Ui, hit: Rect, id: egui::Id, (pos, total): (f32, f32), fill: Color32) -> egui::Response {
     let line_y = hit.center().y;
     let seek = ui.interact(hit, id, Sense::click_and_drag());
     let seek = if total > 0.0 { seek.on_hover_cursor(egui::CursorIcon::PointingHand) } else { seek };

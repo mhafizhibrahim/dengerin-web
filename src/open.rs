@@ -62,6 +62,11 @@ fn command(target: &OsStr, original: Option<&Original>) -> Command {
 /// Open a link or a path with the desktop's opener.
 #[cfg(all(unix, not(target_os = "macos")))]
 pub fn url(target: impl AsRef<OsStr>) -> std::io::Result<()> {
+    #[cfg(target_os = "android")]
+    if let Some(link) = target.as_ref().to_str().filter(|t| t.starts_with("http")) {
+        crate::android::open_url(link);
+        return Ok(());
+    }
     use std::process::Stdio;
     let original = Original::from_env(|k| std::env::var_os(k));
     let mut child = command(target.as_ref(), original.as_ref()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn()?;

@@ -758,12 +758,37 @@ pub fn chip(ui: &mut Ui, label: &str, selected: bool) -> Response {
     chip_at_least(ui, label, selected, 0.0)
 }
 
+/// Chips one after another, `add` drawing each: on more lines where they don't fit, or on a
+/// phone in one that scrolls sideways.
+pub fn chip_row(ui: &mut Ui, id: &str, labels: &[&str], mut add: impl FnMut(&mut Ui, usize)) {
+    if !super::shell::narrow() {
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = vec2(10.0, 10.0);
+            (0..labels.len()).for_each(|i| add(ui, i));
+        });
+        return;
+    }
+    let widths: Vec<f32> = labels.iter().map(|l| chip_text(ui, l, false).size().x + CHIP_PAD).collect();
+    h_scroll_widths(ui, id, 0, &widths, 8.0, |ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        (0..labels.len()).for_each(|i| add(ui, i));
+    });
+}
+
+/// Both sides of a chip's label together.
+const CHIP_PAD: f32 = 28.0;
+
+fn chip_text(ui: &Ui, label: &str, selected: bool) -> std::sync::Arc<egui::Galley> {
+    let chips = &crate::preset::active().app.chip_look;
+    let weight = if selected { chips.selected_weight.unwrap_or(chips.weight) } else { chips.weight };
+    ui.painter().layout_no_wrap(label.to_owned(), theme::weighted(weight, 13.5), Color32::PLACEHOLDER)
+}
+
 /// A chip at least `width` wide, its label in the middle: a row of them sharing a width.
 pub fn chip_at_least(ui: &mut Ui, label: &str, selected: bool, width: f32) -> Response {
     let chips = &crate::preset::active().app.chip_look;
-    let weight = if selected { chips.selected_weight.unwrap_or(chips.weight) } else { chips.weight };
-    let text = ui.painter().layout_no_wrap(label.to_owned(), theme::weighted(weight, 13.5), Color32::PLACEHOLDER);
-    let (rect, resp) = ui.allocate_exact_size(vec2((text.size().x + 28.0).max(width), chips.height), Sense::click());
+    let text = chip_text(ui, label, selected);
+    let (rect, resp) = ui.allocate_exact_size(vec2((text.size().x + CHIP_PAD).max(width), chips.height), Sense::click());
     let resp = named(resp, label).on_hover_cursor(egui::CursorIcon::PointingHand);
     let h = theme::anim_bool(ui.ctx(), resp.id.with("h"), resp.hovered(), 0.15);
     let s = theme::anim_bool(ui.ctx(), resp.id.with("s"), selected, 0.2);
@@ -2644,7 +2669,7 @@ pub fn track_row_with_artist_links(ui: &mut Ui, t: &Track, o: &RowOpts, video_id
     // Hidden at rest in some themes, not gone: it's there on hover, and right click opens the same menu.
     let more_id = base.id.with("more");
     let open_id = more_id.with("open");
-    if !rl.hover_menu || hovered || ui.data(|d| d.get_temp::<bool>(open_id).unwrap_or(false)) {
+    if !rl.hover_menu || super::shell::narrow() || hovered || ui.data(|d| d.get_temp::<bool>(open_id).unwrap_or(false)) {
         let more = more_button(ui, more_rect, more_id, crate::tr!("ui-song-options"));
         menu_popup(&more).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| song_menu(ui, t, None, o.liked, o.remove.as_ref(), o.queue_remove, acts));
         if rl.hover_menu {
@@ -2840,7 +2865,11 @@ pub fn shelf_header_buttons(ui: &mut Ui, title: &str, strap: Option<&str>, strap
     let mut res = (false, false);
     let mut clicked = None;
     let look = &crate::preset::active().app;
-    ui.add_space(26.0);
+    // A finger drags the shelf itself, and a phone's title needs the arrows' room.
+    let phone = super::shell::narrow();
+    let arrows = arrows.filter(|_| !phone);
+    let heading_px = if phone { look.heading_px.min(21.0) } else { look.heading_px };
+    ui.add_space(if phone { 20.0 } else { 26.0 });
     ui.horizontal(|ui| {
         if let Some(url) = strap_thumb {
             let (r, _) = ui.allocate_exact_size(Vec2::splat(40.0), Sense::hover());
@@ -2857,7 +2886,7 @@ pub fn shelf_header_buttons(ui: &mut Ui, title: &str, strap: Option<&str>, strap
         let icons = 2 * usize::from(arrows.is_some()) + usize::from(hide.is_some());
         let mut room = icons as f32 * (34.0 + ui.spacing().item_spacing.x);
         room += buttons.iter().map(|b| pill_width(ui, b.label, b.glyph) + ui.spacing().item_spacing.x).sum::<f32>();
-        let heading = egui::RichText::new(title).font(theme::weighted(look.heading_weight, look.heading_px)).extra_letter_spacing(look.heading_tracking_em * look.heading_px).color(theme::text());
+        let heading = egui::RichText::new(title).font(theme::weighted(look.heading_weight, heading_px)).extra_letter_spacing(look.heading_tracking_em * heading_px).color(theme::text());
         let icon_only = buttons.iter().any(|b| b.glyph.is_some())
             && egui::WidgetText::from(heading.clone()).into_galley(ui, Some(egui::TextWrapMode::Extend), f32::INFINITY, egui::TextStyle::Body).size().x > ui.available_width() - room;
         if icon_only {
@@ -3074,6 +3103,9 @@ fn h_scroll_with<R>(
     has_more: bool,
     add: impl FnOnce(&mut Ui) -> R,
 ) -> (R, bool) {
+    // A phone shows part of the next card at the edge, which says there's more without arrows.
+    let edge = vec![full; page_widths.len()];
+    let page_widths = if super::shell::narrow() { &edge[..] } else { page_widths };
     let sid = egui::Id::unique(("hscroll", id));
     let reveal = ui.ctx().data_mut(|d| d.remove_temp::<usize>(shelf_reveal_id(id)));
     let (inner, arrows, reached_end) = scroll_strip(ui, sid, reveal, nudge, full, content_width, xs, stops, page_widths, has_more, add);

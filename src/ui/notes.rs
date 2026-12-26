@@ -265,6 +265,11 @@ pub struct NotesDialog {
     pub ready: bool,
 }
 
+/// The button that installs a downloaded update.
+pub fn install_label() -> &'static str {
+    if cfg!(target_os = "android") { crate::tr!("window-install-update") } else { crate::tr!("settings-restart-to-update") }
+}
+
 pub fn dialog(app: &mut App, ctx: &egui::Context) {
     let Some(d) = app.notes_dialog.clone() else { return };
     let body = app.updater.as_ref().and_then(|u| u.notes(&d.version));
@@ -299,6 +304,8 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
             ui.add_space(6.0);
             let sub = if available.is_some() {
                 crate::tr!("window-notes-status", version = crate::update::current_version(), step = crate::update::package_step())
+            } else if ready && cfg!(target_os = "android") {
+                crate::tr!("window-update-downloaded", version = d.version.as_str())
             } else if ready {
                 crate::tr!("window-installed-when-closed", version = d.version.as_str())
             } else if d.version == crate::update::current_version() {
@@ -333,14 +340,14 @@ pub fn dialog(app: &mut App, ctx: &egui::Context) {
                 ui.spacing_mut().item_spacing.x = 10.0;
                 if let Some(url) = &deb_url {
                     if widgets::pill(ui, crate::tr!("settings-download"), None, true).clicked() {
-                        ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                        app.get_update(ui.ctx(), url);
                         close = true;
                     }
                     close |= widgets::pill(ui, crate::tr!("window-later"), None, false).clicked();
                 } else if available.is_some() {
                     close = widgets::pill(ui, crate::tr!("ui-close"), None, true).clicked();
                 } else if ready {
-                    restart = widgets::pill(ui, crate::tr!("settings-restart-to-update"), None, true).clicked();
+                    restart = widgets::pill(ui, install_label(), None, true).clicked();
                     close = widgets::pill(ui, crate::tr!("window-later"), None, false).clicked();
                 } else {
                     close = widgets::pill(ui, crate::tr!("ui-close"), None, true).clicked();

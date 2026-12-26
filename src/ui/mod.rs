@@ -28,6 +28,7 @@ mod lists;
 mod lyric_prefs;
 mod lyrics_ask;
 mod mini;
+mod mobile;
 mod notes;
 mod presence;
 mod nowplaying;
@@ -1176,6 +1177,9 @@ pub struct App {
     source_test: Arc<std::sync::Mutex<SourceTest>>,
     /// Close and start again (the proxy changed).
     restart_app: bool,
+    /// The system bars' icons, as last asked for: dark ones on a light page.
+    #[cfg(target_os = "android")]
+    light_bars: Option<bool>,
     /// The media controls' cover as a local file (video id, `file://` path), fetched
     /// through the proxy: Windows would otherwise download the URL itself, directly.
     media_cover: Arc<std::sync::Mutex<Option<(String, String)>>>,
@@ -1698,6 +1702,8 @@ impl App {
             source_note: None,
             source_test: Default::default(),
             restart_app: false,
+            #[cfg(target_os = "android")]
+            light_bars: None,
             media_cover: Default::default(),
             radio_pending: None,
             radio_asks: 0,
@@ -2046,6 +2052,50 @@ impl App {
         }
     }
 
+    /// Whether [`Self::nav_back`] has something to go back from.
+    fn can_go_back(&self) -> bool {
+        self.fullscreen || self.np_open || self.settings_open || self.search_all_shown().is_some() || !self.back.is_empty()
+    }
+
+    /// Android's Back, from the button or the edge swipe: what's open closes first, then the
+    /// pages, then the app goes out of sight. It never reaches egui as itself.
+    #[cfg(target_os = "android")]
+    fn system_back(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        use egui::{Event, Key};
+        let is_back = |e: &Event| matches!(e, Event::Key { key: Key::BrowserBack, .. });
+        let pressed = raw.events.iter().any(|e| matches!(e, Event::Key { key: Key::BrowserBack, pressed: true, repeat: false, .. }));
+        raw.events.retain(|e| !is_back(e));
+        if !pressed {
+            return;
+        }
+        let over = egui::Popup::is_any_open(ctx) || ctx.memory(|m| m.top_modal_layer()).is_some() || self.dialog.is_some() || self.palette.is_open();
+        if over {
+            // They all close on Escape.
+            for pressed in [true, false] {
+                raw.events.push(Event::Key { key: Key::Escape, physical_key: None, pressed, repeat: false, modifiers: egui::Modifiers::NONE });
+            }
+        } else if ctx.text_edit_focused() {
+            ctx.memory_mut(|m| {
+                if let Some(id) = m.focused() {
+                    m.surrender_focus(id);
+                }
+            });
+        } else if self.settings_open && !self.np_open && (self.settings_page || !self.settings_query.is_empty()) {
+            self.settings_query.clear();
+            self.settings_page = false;
+        } else if self.selection.active {
+            self.selection.clear();
+        } else if self.can_go_back() {
+            self.nav_back(ctx);
+        } else if self.page != Page::Home {
+            self.page = Page::Home;
+            self.page_loaded();
+        } else {
+            crate::android::background();
+        }
+        ctx.request_repaint();
+    }
+
     fn nav_forward(&mut self) {
         if let Some(p) = self.forward.pop() {
             self.back.push(std::mem::replace(&mut self.page, p));
@@ -2370,6 +2420,9 @@ impl App {
     }
 
     fn bar_height(&self) -> f32 {
+        if shell::narrow() {
+            return mobile::height(self);
+        }
         let c = &self.look().chrome;
         if c.player_bar == crate::preset::PlayerBar::Floating { c.bar_height + c.bar_margin[1] } else { c.bar_height }
     }
@@ -2747,6 +2800,13 @@ impl eframe::App for App {
         }
         self.occlusion.poll(ctx, frame, shown);
         self.occluded = shown && ctx.input(|i| i.viewport().occluded == Some(true));
+        // Android can end the app any time it's out of sight: saved as it goes.
+        #[cfg(target_os = "android")]
+        if minimized && !self.window_hidden
+            && let Some(long_ago) = std::time::Instant::now().checked_sub(AUTO_SAVE)
+        {
+            self.last_saved = long_ago;
+        }
         self.window_hidden = self.in_tray || minimized || self.occluded;
         self.save_hidden(ctx, frame);
         self.trim_hidden(ctx);
@@ -2852,6 +2912,27 @@ impl eframe::App for App {
 
     fn ui(&mut self, ui: &mut Ui, frame: &mut eframe::Frame) {
         let ctx = ui.ctx().clone();
+        // The root ui spans the whole window, under the status bar and the gesture bar.
+        // Under those, the page's color on top and the bar's at the bottom (now playing's
+        // darkest over both), with icons on them that show.
+        #[cfg(target_os = "android")]
+        {
+            let (all, clear) = (ctx.viewport_rect(), ctx.content_rect());
+            let np = theme::anim_bool_timed(&ctx, "np-open", self.np_open && self.current().is_some(), self.look().app.np_open_secs).min(1.0);
+            let light = theme::light() && np < 0.5;
+            let base = shell::base_color(self);
+            ui.painter().rect_filled(all, 0.0, base);
+            let bar = theme::over(theme::panel(0.97), base);
+            ui.painter().rect_filled(all.with_min_y(clear.bottom()), 0.0, theme::lerp_color(bar, base, np));
+            if self.light_bars != Some(light) {
+                self.light_bars = Some(light);
+                crate::android::set_light_bars(light);
+            }
+        }
+        #[cfg(target_os = "android")]
+        let mut safe = ui.new_child(egui::UiBuilder::new().max_rect(ctx.content_rect()));
+        #[cfg(target_os = "android")]
+        let ui = &mut safe;
         // Linux: links asked for this frame are opened with the session's own environment (see `open`).
         let _links = crate::open::DrainLinks(ctx.clone());
         self.shortcuts(&ctx);
@@ -2884,6 +2965,7 @@ impl eframe::App for App {
         }
         self.sync_spectrum();
         let screen = ctx.content_rect();
+        shell::note_width(screen.width());
 
         self.sync_look();
         self.art_blend = self.art_blend_at(now);
@@ -2976,7 +3058,8 @@ impl eframe::App for App {
             // Not drawn, but now playing's own backdrop runs on the same clock.
             shell::background_clock(self, now);
         } else {
-            shell::background(self, ui, screen, now);
+            // Up under a phone's status bar too.
+            shell::background(self, ui, screen.with_min_y(ctx.viewport_rect().top()), now);
         }
         // Song menus everywhere (now playing's too) offer Hide or Unhide by it.
         ctx.data_mut(|d| d.insert_temp(egui::Id::unique("hidden-tracks"), Arc::clone(&self.hidden_tracks)));
@@ -3048,11 +3131,25 @@ impl eframe::App for App {
             egui::Panel::bottom("player").resizable(false)
                 .exact_size(self.bar_height())
                 // Over now playing its fill goes on the bar's own layer, with the rest of it.
-                .frame(if over_np.is_some() && !floating { egui::Frame::new() } else { frame })
+                .frame(if shell::narrow() {
+                    egui::Frame::new().fill(theme::panel(0.97))
+                } else if over_np.is_some() && !floating {
+                    egui::Frame::new()
+                } else {
+                    frame
+                })
                 .show_separator_line(false)
                 .show(ui, |ui| {
                     if bar_light != light {
                         ui.style_mut().visuals = ctx.global_style().visuals.clone();
+                    }
+                    // A phone: tabs and a mini player, not the desktop's bar.
+                    if shell::narrow() {
+                        // Now playing has its own player, all the way down.
+                        if np < 1.0 {
+                            mobile::bar(self, ui);
+                        }
+                        return;
                     }
                     if floating {
                         // Drawn over the page once that's down, for it to frost.
@@ -3100,8 +3197,10 @@ impl eframe::App for App {
             // As wide as it's drawn: the rail's width once collapsed.
             let full_side = shell::sidebar_w(self, &ctx);
             let collapse = shell::sidebar_collapse(self, &ctx);
-            let side_w = full_side - (full_side - shell::rail_w(self)) * collapse;
-            let side = egui::Panel::left("nav").resizable(false)
+            let narrow = shell::narrow();
+            // A phone has the tab bar instead.
+            let side_w = if narrow { 0.0 } else { full_side - (full_side - shell::rail_w(self)) * collapse };
+            let side = (!narrow).then(|| egui::Panel::left("nav").resizable(false)
                 .exact_size(side_w)
                 .frame(side_frame)
                 .show_separator_line(false)
@@ -3115,9 +3214,9 @@ impl eframe::App for App {
                         shell::vgradient(ui.painter(), band, Color32::TRANSPARENT, shell::base_color(self));
                     }
                     shell::sidebar(self, ui)
-                });
+                }));
             // Once it's all the way open, and Now Playing isn't over it: its edge drags.
-            if collapse < 0.01 && !shell::is_rail(self) && (np == 0.0 || shell::sidebar_resizing(&ctx)) {
+            if let Some(side) = side.as_ref().filter(|_| collapse < 0.01 && !shell::is_rail(self) && (np == 0.0 || shell::sidebar_resizing(&ctx))) {
                 shell::sidebar_resize_handle(self, &ctx, side.response.rect - side_frame.outer_margin);
             } else {
                 shell::sidebar_resize_settle(self, &ctx);
@@ -3174,13 +3273,13 @@ impl eframe::App for App {
                     .show(ui, |ui| ui.max_rect())
                     .inner;
                 // Now playing covers the sidebar: as it opens, the bar goes where it is without one.
-                let slot = r.with_min_x(r.left() - side.response.rect.width());
+                let slot = r.with_min_x(r.left() - side.as_ref().map_or(0.0, |s| s.response.rect.width()));
                 floating_slot = Some(shell::floating_rect_beside(look, slot, r.left()).lerp_towards(&shell::floating_rect(look, slot), np));
-                side_foot = Some(side.response.rect.with_min_y(screen.bottom() - self.bar_height()));
+                side_foot = side.as_ref().map(|s| s.response.rect.with_min_y(screen.bottom() - self.bar_height()));
             }
             let sheet = app_style.sheet.map_or((Color32::TRANSPARENT, 0), |[a, r]| (theme::glass(a), r as u8));
             let _content = egui::CentralPanel::default()
-                .frame(egui::Frame::new().fill(sheet.0).corner_radius(egui::CornerRadius { nw: sheet.1, ne: 0, sw: 0, se: 0 }).inner_margin(egui::Margin { left: 28, right: 0, top: titlebar::top_margin(14, 42.0), bottom: 0 }))
+                .frame(egui::Frame::new().fill(sheet.0).corner_radius(egui::CornerRadius { nw: sheet.1, ne: 0, sw: 0, se: 0 }).inner_margin(egui::Margin { left: if narrow { 12 } else { 28 }, right: if narrow { 12 } else { 0 }, top: titlebar::top_margin(14, 42.0), bottom: 0 }))
                 .show(ui, |ui| {
                     let glass = crate::shader::glass_ready() && !light;
                     let under_top = glass && app_style.glass.top_bar.is_some();
@@ -3216,7 +3315,7 @@ impl eframe::App for App {
                     shell::top_bar(self, &mut row)
                 });
             #[cfg(target_os = "macos")]
-            {
+            if let Some(side) = &side {
                 let open_right = side.response.rect.left() + full_side - f32::from(side_frame.outer_margin.right);
                 let r = titlebar::sidebar_button_rect(&ctx, open_right, _content.inner, collapse);
                 shell::macos_sidebar_button(self, ui, r);
@@ -3303,6 +3402,12 @@ impl eframe::App for App {
 
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
         self.zoom = ctx.zoom_factor();
+        #[cfg(target_os = "android")]
+        if let Some(insets) = crate::android_insets(ctx.pixels_per_point()) {
+            raw.safe_area_insets = Some(insets);
+        }
+        #[cfg(target_os = "android")]
+        self.system_back(ctx, raw);
         dev::dev_script(ctx, raw);
         if self.focus_mini_active
             && raw.events.iter().any(|e| matches!(e, egui::Event::PointerButton { pressed: true, .. }))
@@ -3372,7 +3477,9 @@ impl eframe::App for App {
         // A downloaded update installs as the app closes (and relaunches it when the
         // user asked to restart).
         let update_ready = self.updater.as_ref().is_some_and(|u| matches!(u.state(), crate::update::State::Ready { .. }));
-        if let Some(u) = &self.updater
+        // (Not on Android, which installs it when it's asked for.)
+        if !cfg!(target_os = "android")
+            && let Some(u) = &self.updater
             && (self.restart_for_update || self.auto_update || (self.restart_app && update_ready))
         {
             u.install(self.restart_for_update || self.restart_app);
@@ -3662,6 +3769,12 @@ fn frame_pace(raw: &egui::RawInput, full_rate: bool) {
 
 /// Start this exe again once this process has saved and exited.
 fn relaunch() {
+    #[cfg(target_os = "android")]
+    {
+        crate::android::restart();
+        // The app closing behind this would end it first.
+        std::thread::sleep(Duration::from_secs(3));
+    }
     let Ok(exe) = std::env::current_exe() else { return };
     log::info!("restarting");
     crate::update::start_after_exit(&exe);

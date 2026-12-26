@@ -603,7 +603,18 @@ pub fn rail_w(app: &App) -> f32 {
 /// Whether the sidebar shows as a rail: the listener's choice, turned around in a theme
 /// that starts as one, so the same button opens and closes it either way.
 pub fn is_rail(app: &App) -> bool {
-    app.sidebar_collapsed != app.look().app.nav_item.rail
+    narrow() || app.sidebar_collapsed != app.look().app.nav_item.rail
+}
+
+/// The window is a phone's width: the sidebar stays a rail, whatever the setting.
+static NARROW: AtomicBool = AtomicBool::new(false);
+
+pub fn note_width(w: f32) {
+    NARROW.store(w < 600.0, Ordering::Relaxed);
+}
+
+pub fn narrow() -> bool {
+    NARROW.load(Ordering::Relaxed)
 }
 
 /// How collapsed the sidebar is, 0 (full) to 1 (icon rail), eased over the toggle.
@@ -1283,25 +1294,30 @@ pub fn top_bar(app: &mut App, ui: &mut Ui) -> Rect {
         }
         #[cfg(target_os = "macos")]
         ui.add_space((36.0 + ui.spacing().item_spacing.x) * sidebar_collapse(app, ui.ctx()));
-        let back = icon_button(ui, icon::CHEVRON_LEFT, 20.0, crate::tr!("nav-back"), false);
-        if back.clicked() {
+        // On a phone only with somewhere to go: the first pages are the tabs'.
+        let back = (!narrow() || app.can_go_back()).then(|| icon_button(ui, icon::CHEVRON_LEFT, 20.0, crate::tr!("nav-back"), false));
+        if back.as_ref().is_some_and(|b| b.clicked()) {
             app.nav_back(ui.ctx());
         }
-        if icon_button(ui, icon::CHEVRON_RIGHT, 20.0, crate::tr!("nav-forward"), false).clicked() {
+        let back = back.map_or(Rect::from_min_size(ui.cursor().min, Vec2::ZERO), |b| b.rect);
+        // A phone has no room for these: its search box and account button come first.
+        if !narrow() && icon_button(ui, icon::CHEVRON_RIGHT, 20.0, crate::tr!("nav-forward"), false).clicked() {
             app.nav_forward();
         }
-        if refresh_button(ui).clicked() {
+        if !narrow() && refresh_button(ui).clicked() {
             app.refresh();
         }
         if show_logo && cfg!(target_os = "macos") {
             brand(app, ui);
         }
-        ui.add_space(12.0);
+        ui.add_space(if narrow() { 0.0 } else { 12.0 });
+        // From the window's edge; a phone's page has its margin already.
+        let edge = if narrow() { 0.0 } else { 20.0 };
 
         // Room for the account button, and the window buttons when they're over this row;
         // in a narrow window the box gives way rather than run under them.
-        let reserve = if in_notch { 0.0 } else { 50.0 } + super::titlebar::right_gap(ui.ctx(), ui.max_rect(), 20.0);
-        let narrowest = if super::titlebar::custom() { 120.0 } else { 240.0 };
+        let reserve = if in_notch { 0.0 } else { 50.0 } + super::titlebar::right_gap(ui.ctx(), ui.max_rect(), edge);
+        let narrowest = if super::titlebar::custom() || narrow() { 120.0 } else { 240.0 };
         let sl = &app.look().app.search_look;
         let (lead, width) = search_box_layout(
             ui.max_rect().x_range(),
@@ -1472,7 +1488,7 @@ pub fn top_bar(app: &mut App, ui: &mut Ui) -> Rect {
         }
 
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.add_space(super::titlebar::right_gap(ui.ctx(), ui.max_rect(), 20.0));
+            ui.add_space(super::titlebar::right_gap(ui.ctx(), ui.max_rect(), edge));
             if !in_notch {
                 let (r, resp) = ui.allocate_exact_size(Vec2::splat(36.0), Sense::click());
                 account_button(app, ui, r, resp, 18.0);
@@ -1482,7 +1498,7 @@ pub fn top_bar(app: &mut App, ui: &mut Ui) -> Rect {
                 widgets::loader(ui);
             }
         });
-        back.rect
+        back
     }).inner
 }
 
@@ -1513,6 +1529,8 @@ fn account_button(app: &mut App, ui: &mut Ui, r: Rect, resp: egui::Response, rad
 /// Search suggestions dropdown under the search box.
 pub fn suggestions(app: &mut App, ctx: &egui::Context) {
     let Some(rect) = app.search_rect else { return };
+    // As wide as a phone's page, not just the box.
+    let rect = if narrow() { Rect::from_x_y_ranges(ctx.content_rect().x_range().shrink(12.0), rect.y_range()) } else { rect };
     // Through a press on a remove button too: its release briefly takes the box's focus.
     let show = (app.search_focused || app.forget_held || app.search_menu) && suggesting_any(app) && !app.np_open;
     let t = theme::anim_bool(ctx, "suggest-open", show, 0.15);

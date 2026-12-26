@@ -16,6 +16,8 @@
 //! (loose, or in another list's folder) stays where it is. With `per_artist` on too, an
 //! album's folder goes in one named after its artist.
 
+#[cfg(target_os = "android")]
+use crate::nodialog as rfd;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -140,6 +142,12 @@ fn music_folder() -> PathBuf {
 
 fn music_folder_or(other: Option<std::ffi::OsString>) -> PathBuf {
     if let Some(dir) = other.filter(|d| !d.is_empty()) {
+        return dir.into();
+    }
+    // Android has no home or Music folder: android_main names the app's own folder on
+    // shared storage (no permission needed).
+    #[cfg(target_os = "android")]
+    if let Some(dir) = std::env::var_os("YTM_DOWNLOADS") {
         return dir.into();
     }
     directories::UserDirs::new()

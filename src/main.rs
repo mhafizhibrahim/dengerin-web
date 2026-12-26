@@ -1,4 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+// Android runs stubs for the desktop shell (tray, sign-in window), so parts go unused there.
+#![cfg_attr(target_os = "android", allow(dead_code, unused_imports))]
 
 // First: its tr! is used everywhere after.
 #[macro_use]
@@ -27,6 +29,10 @@ mod covers;
 mod deeplink;
 mod destination;
 mod discord;
+#[cfg(target_os = "android")]
+mod android;
+#[cfg(target_os = "android")]
+mod nodialog;
 mod elsewhere;
 #[cfg(target_os = "macos")]
 mod dock_icon;
@@ -43,6 +49,10 @@ mod lastfm;
 mod scrobble_store;
 #[cfg(test)]
 mod scrobble_tests;
+#[cfg(not(target_os = "android"))]
+mod login;
+#[cfg(target_os = "android")]
+#[path = "login_android.rs"]
 mod login;
 mod link;
 mod listenbrainz;
@@ -74,8 +84,16 @@ mod theme;
 mod themes_site;
 mod transfer;
 mod translate;
+#[cfg(not(target_os = "android"))]
+mod tray;
+#[cfg(target_os = "android")]
+#[path = "tray_android.rs"]
 mod tray;
 mod trim;
+#[cfg(not(target_os = "android"))]
+mod turnstile;
+#[cfg(target_os = "android")]
+#[path = "turnstile_android.rs"]
 mod turnstile;
 mod tv;
 mod ui;
@@ -87,13 +105,104 @@ mod ytm;
 mod vault;
 mod ytmapi;
 
+#[cfg(target_os = "android")]
+use nodialog as rfd;
 use std::sync::{Arc, OnceLock};
 
 use crossbeam_channel::unbounded;
 
 /// Window size on first launch, and the smallest it may be (points).
 pub const DEFAULT_SIZE: [f32; 2] = [1200.0, 780.0];
+// A phone's window is its screen: no minimum to grow to.
+#[cfg(not(target_os = "android"))]
 pub const MIN_SIZE: [f32; 2] = [760.0, 480.0];
+#[cfg(target_os = "android")]
+pub const MIN_SIZE: [f32; 2] = [1.0, 1.0];
+
+/// The Activity the app runs in, handed over by `android_main` for `run_native`.
+#[cfg(target_os = "android")]
+static ANDROID_APP: OnceLock<android_activity::AndroidApp> = OnceLock::new();
+
+/// The system bars' room (top, left, right, bottom, in pixels) and the keyboard's height,
+/// from `MainActivity`.
+#[cfg(target_os = "android")]
+static BARS: [std::sync::atomic::AtomicI32; 5] = [const { std::sync::atomic::AtomicI32::new(0) }; 5];
+
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_soniv_MainActivity_setInsets(
+    _env: *mut std::ffi::c_void,
+    _class: *mut std::ffi::c_void,
+    top: i32,
+    left: i32,
+    right: i32,
+    bottom: i32,
+    keyboard: i32,
+) {
+    for (slot, v) in BARS.iter().zip([top, left, right, bottom, keyboard]) {
+        slot.store(v, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// A button of the media notification, the lock screen or a headset (`PlaybackService`),
+/// handed to the media controls' event handler (see `media.rs`).
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_app_soniv_MainActivity_onMediaCommand(
+    _env: *mut std::ffi::c_void,
+    _class: *mut std::ffi::c_void,
+    command: i32,
+    argument: i64,
+) {
+    souvlaki::android_command(command, argument);
+}
+
+/// The room the status bar, the gesture bar and the keyboard take from the window, in points.
+#[cfg(target_os = "android")]
+pub fn android_insets(pixels_per_point: f32) -> Option<egui::SafeAreaInsets> {
+    use std::sync::atomic::Ordering::Relaxed;
+    let app = ANDROID_APP.get()?;
+    let (win, r) = (app.native_window()?, app.content_rect());
+    let px = |v: i32| (v.max(0) as f32) / pixels_per_point;
+    let m = egui::epaint::MarginF32 {
+        top: px(BARS[0].load(Relaxed).max(r.top)),
+        left: px(BARS[1].load(Relaxed).max(r.left)),
+        right: px(BARS[2].load(Relaxed).max(win.width() - r.right)),
+        bottom: px(BARS[3].load(Relaxed).max(win.height() - r.bottom).max(BARS[4].load(Relaxed))),
+    };
+    static LAST: std::sync::Mutex<Option<[i32; 4]>> = std::sync::Mutex::new(None);
+    let now = [m.top as i32, m.left as i32, m.right as i32, m.bottom as i32];
+    if LAST.lock().unwrap().replace(now) != Some(now) {
+        log::info!("system bars: {m:?} pt (bars {:?} px, content {r:?}, ppp {pixels_per_point})", BARS.each_ref().map(|b| b.load(Relaxed)));
+    }
+    Some(egui::SafeAreaInsets(m))
+}
+
+/// Whether the soft keyboard is up.
+#[cfg(target_os = "android")]
+pub fn android_keyboard() -> bool {
+    BARS[4].load(std::sync::atomic::Ordering::Relaxed) > 0
+}
+
+/// Android starts the app here (GameActivity loads this library), not at `main`.
+#[cfg(target_os = "android")]
+#[unsafe(no_mangle)]
+fn android_main(app: android_activity::AndroidApp) {
+    // There is no home directory: keep the data in the app's own storage.
+    if let Some(dir) = app.internal_data_path() {
+        // SAFETY: first thing on the app's only thread so far.
+        unsafe { std::env::set_var("YTM_DATA_DIR", dir) };
+    }
+    // Downloads go to the app's folder on shared storage: Android/data/<id>/files/Music.
+    if let Some(dir) = app.external_data_path() {
+        // SAFETY: as above.
+        unsafe { std::env::set_var("YTM_DOWNLOADS", dir.join("Music")) };
+    }
+    let _ = ANDROID_APP.set(app);
+    if let Err(e) = main() {
+        log::error!("soniv stopped: {e}");
+    }
+}
 
 fn main() -> eframe::Result {
     // glibc gives each thread that allocates its own heap (up to 8 per core), and what a
@@ -222,6 +331,8 @@ fn main() -> eframe::Result {
             ..Default::default()
         },
         wgpu_options: renderer::wgpu_options(),
+        #[cfg(target_os = "android")]
+        android_app: ANDROID_APP.get().cloned(),
         ..Default::default()
     };
 

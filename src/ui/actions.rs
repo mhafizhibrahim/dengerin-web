@@ -949,7 +949,12 @@ impl App {
     /// Open or close now playing, carrying the queue drawer's open state into Up next (#1075).
     pub(super) fn set_np_open(&mut self, open: bool) {
         if open && !self.np_open {
-            self.np_tab = np_tab_on_open(self.np_tab, self.queue_open);
+            // A phone's opens on the cover, with the lyrics and the queue a tap away.
+            self.np_tab = if super::shell::narrow() {
+                NpTab::Art
+            } else {
+                np_tab_on_open(self.np_tab, self.queue_open)
+            };
         }
         self.np_open = open;
     }
