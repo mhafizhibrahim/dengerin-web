@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Verifies that every release file is present and non-empty before the release
-# workflow publishes. The AppImage, .rpm and Arch package may be missing (the
-# release goes ahead without one whose build failed), but not empty.
+# workflow publishes. The AppImage, .rpm, Arch package and Android APK may be
+# missing (the release goes ahead without one whose build failed), but not empty.
 #
 #   bash .github/scripts/release-files.sh <version> <dir>
 set -euo pipefail
@@ -19,6 +19,7 @@ required=(
 optional=(
   "-$version-linux-x86_64.AppImage"
   "-$dotted-1.x86_64.rpm" "-$dotted-1-x86_64.pkg.tar.zst"
+  "-$version-android-arm64.apk"
 )
 failed=0
 for file in "${required[@]}" "${optional[@]}"; do

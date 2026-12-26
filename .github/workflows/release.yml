@@ -2,8 +2,8 @@ name: Release
 
 # Builds an installer and a portable download for every platform from the tagged source:
 # Windows (setup exe and portable zip, x64 and ARM64), Linux (install.sh tarball, .deb, .rpm, AppImage,
-# portable tarball, and an Arch .pkg.tar.zst when it builds), then attaches them all to the GitHub release for that tag.
-# Only the AppImage, .rpm and Arch package may be missing.
+# portable tarball, and an Arch .pkg.tar.zst when it builds), and Android (arm64 APK), then attaches
+# them all to the GitHub release for that tag. Only the AppImage, .rpm, Arch package and APK may be missing.
 # Releases are written as drafts (with notes) and published here only once every
 # file is attached, so the app's updater, which reads the published releases, never
 # sees one without them. If no release exists yet, one is created as a draft to be
@@ -39,7 +39,7 @@ env:
   # What goes into the downloads: the code, assets, build and packaging. Only changes
   # here make a nightly, or appear in its notes; the site, docs, Markdown, the worker in
   # server/, .github and the like don't change the app.
-  APP_PATHS: "src assets build.rs Cargo.toml Cargo.lock vendor installer linux :(exclude)*.md"
+  APP_PATHS: "src assets build.rs Cargo.toml Cargo.lock vendor installer linux android :(exclude)*.md"
 
 jobs:
   # The version to build, and for a nightly its build number, or whether there's
@@ -286,9 +286,89 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
-  # Signs a stable release's Windows files through SignPath Foundation. Signing needs manual
-  # approval in SignPath, so nightlies stay unsigned. The attach job only takes Windows files
-  # from here: an unsigned build can never be published to a stable release.
+  # The Android arm64 APK: the same Rust crate as a cdylib, built with cargo-ndk and packaged
+  # by Gradle (android/build.sh). A stable self-signed key can be supplied as secrets so the
+  # app's in-app updater can install newer APKs over older ones; without one the APK is
+  # debug-signed, which is still installable but not update-stable across fresh runners.
+  # If this fails, the release still goes out without the APK.
+  android:
+    needs: prepare
+    if: needs.prepare.outputs.skip != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    continue-on-error: true
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      YTM_VERSION: ${{ needs.prepare.outputs.version }}
+      ANDROID_NDK_VERSION: 27.1.12297006
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: android-actions/setup-android@v3
+
+      - name: Install Android platform 35, build tools and NDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install \
+            "platforms;android-35" "build-tools;36.0.0" "ndk;$ANDROID_NDK_VERSION"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/$ANDROID_NDK_VERSION" >> "$GITHUB_ENV"
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Install libclang and cargo-ndk
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libclang-dev
+          cargo install cargo-ndk --locked
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.4.1'
+
+      # The keystore is a base64-encoded JKS kept in secrets. Without it, Gradle falls back
+      # to the debug key (see android/app/build.gradle.kts).
+      - name: Decode the release keystore
+        if: env.ANDROID_KEYSTORE_BASE64 != ''
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/android"
+          base64 -d <<< "$ANDROID_KEYSTORE_BASE64" > "$RUNNER_TEMP/android/soniv.jks"
+          echo "YTM_KEYSTORE=$RUNNER_TEMP/android/soniv.jks" >> "$GITHUB_ENV"
+
+      - name: Build the APK
+        env:
+          YTM_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          YTM_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          YTM_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          # A numeric, increasing versionCode from the version name (e.g. 0.1.3 -> 1003).
+          IFS=. read -r major minor patch <<< "${YTM_VERSION%%-*}"
+          export YTM_VERSION_CODE=$((major * 100000 + minor * 1000 + patch))
+          NO_INSTALL=1 RELEASE=1 sh android/build.sh
+          mkdir -p out
+          cp android/app/build/outputs/apk/release/app-release.apk \
+            "out/soniv-$VERSION-android-arm64.apk"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: android
+          path: out/soniv-${{ env.VERSION }}-android-arm64.apk
+          if-no-files-found: error
+          compression-level: 0
+
+  # Signs a stable release's Windows files through SignPath Foundation when its credentials
+  # are configured. Signing needs manual approval in SignPath, so nightlies stay unsigned.
+  # Without working credentials (the Foundation rejected our free application), the Windows
+  # files are published unsigned rather than holding the release forever.
   sign-windows:
     if: >-
       !cancelled() && github.ref_type == 'tag' && needs.prepare.outputs.nightly == '' &&
@@ -298,6 +378,7 @@ jobs:
     timeout-minutes: 180
     env:
       VERSION: ${{ needs.prepare.outputs.version }}
+      SIGNPATH_READY: ${{ secrets.SIGNPATH_API_TOKEN != '' && vars.SIGNPATH_ORGANIZATION_ID != '' && vars.SIGNPATH_PROJECT_SLUG != '' && vars.SIGNPATH_SIGNING_POLICY_SLUG != '' }}
     steps:
       - uses: actions/download-artifact@v5
         with:
@@ -353,6 +434,7 @@ jobs:
           retention-days: 1
 
       - name: Sign with SignPath
+        if: env.SIGNPATH_READY == 'true'
         uses: signpath/github-action-submit-signing-request@v3
         with:
           api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
@@ -368,6 +450,7 @@ jobs:
       # Stop here unless both installers and both portable executables carry a valid
       # SignPath Foundation Authenticode signature and the expected PE version info.
       - name: Verify signatures
+        if: env.SIGNPATH_READY == 'true'
         run: |
           $ErrorActionPreference = 'Stop'
           Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -396,6 +479,17 @@ jobs:
             Move-Item -Force $zip "signed\soniv-portable-$($env:VERSION)$suffix.zip"
           }
 
+      # No SignPath credentials: publish the checked Windows files as they are (unsigned).
+      - name: Use unsigned Windows files
+        if: env.SIGNPATH_READY != 'true'
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Force signed | Out-Null
+          foreach ($suffix in @('', '-arm64')) {
+            Copy-Item "unsigned\soniv-setup-$($env:VERSION)$suffix.exe" "signed\soniv-setup-$($env:VERSION)$suffix.exe"
+            Copy-Item "unsigned\soniv-portable-$($env:VERSION)$suffix.zip" "signed\soniv-portable-$($env:VERSION)$suffix.zip"
+          }
+
       - uses: actions/upload-artifact@v5
         with:
           name: signed-windows-x64
@@ -414,13 +508,13 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # Waits for the Arch package, but goes ahead without it if it failed.
+  # Waits for the Arch package and the APK, but goes ahead without either if it failed.
   attach:
     if: >-
       !cancelled() && github.ref_type == 'tag' && needs.prepare.outputs.nightly == '' &&
       needs.windows.result == 'success' && needs.linux.result == 'success' &&
       needs.sign-windows.result == 'success'
-    needs: [prepare, windows, linux, arch, sign-windows]
+    needs: [prepare, windows, linux, arch, android, sign-windows]
     runs-on: ubuntu-latest
     steps:
       # Only for the script below: the token isn't left in the checkout.
@@ -428,8 +522,9 @@ jobs:
         with:
           persist-credentials: false
 
-      # Only the signed Windows files and the Linux/Arch packages are attached; the
-      # unsigned Windows artifacts are never fetched here.
+      # Only the signed (or, without SignPath, checked unsigned) Windows files and the
+      # Linux/Arch/Android packages are attached; the raw unsigned Windows artifacts
+      # are never fetched here.
       - uses: actions/download-artifact@v5
         with:
           name: signed-windows-x64
@@ -447,6 +542,12 @@ jobs:
         continue-on-error: true
         with:
           name: arch
+          path: files
+      - uses: actions/download-artifact@v5
+        id: android-files
+        continue-on-error: true
+        with:
+          name: android
           path: files
 
       # Each file under the app's name and its old one, which copies from before the rename
@@ -474,7 +575,7 @@ jobs:
     if: >-
       !cancelled() && needs.prepare.outputs.nightly != '' &&
       needs.windows.result == 'success' && needs.linux.result == 'success'
-    needs: [prepare, windows, linux, arch]
+    needs: [prepare, windows, linux, arch, android]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
