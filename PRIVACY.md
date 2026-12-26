@@ -21,4 +21,6 @@ soniv has no accounts of its own and collects nothing about you. It only talks t
 
 The app itself sends no analytics, telemetry or crash reports.
 
+**Limit automatic online features:** on Windows, the installer offers this option; selecting it writes `privacy-opt-out.txt` into the soniv data folder (`%APPDATA%\soniv\data`). Setting the `YTM_NO_NETWORK` environment variable has the same effect on any platform. While that marker or variable is set, the app makes no automatic update checks, theme marketplace checks, online lyrics lookups or SponsorBlock requests. Playing or searching for music still contacts YouTube Music when you ask for it. To allow those automatic features again, delete `privacy-opt-out.txt` (or unset `YTM_NO_NETWORK`).
+
 **Listening history** (Settings › Storage › Keep listening history, on unless you turn it off) notes on your PC which songs you play, when, and how much of each you hear, for your listening stats. It's kept in `history.db` in the app's data folder, never sent anywhere, and you can export it or clear it in the same place. Each play also carries a short code made from your account and channel (a hash, not the ID itself), to tell accounts apart, and exports include it.

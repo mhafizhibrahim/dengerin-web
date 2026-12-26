@@ -181,7 +181,8 @@ impl App {
     /// Every frame: what a launch asks the theme site, when it's time. Nothing is said of it
     /// when there's no answer: the next launch asks again.
     pub(super) fn tick_themes(&mut self, ctx: &egui::Context, now: f64) {
-        if self.themes.updates.checked {
+        if self.themes.updates.checked || crate::network_limited() {
+            self.themes.updates.checked = true;
             return;
         }
         // A test run in the background asks only a copy of the site's.

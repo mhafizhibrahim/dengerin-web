@@ -47,6 +47,16 @@ SetupIconFile=..\assets\icon\icon.ico
 UninstallDisplayIcon={app}\{#AppExe}
 CloseApplications=yes
 
+; Set only for signed release builds (Inno Setup's VersionInfoVersion needs numbers,
+; so nightly versions such as 0.2.34-nightly.20261110 leave these unset).
+#ifdef SigningVersion
+VersionInfoCompany=huezastudios
+VersionInfoDescription=soniv installer
+VersionInfoProductName=soniv
+VersionInfoProductVersion={#SigningVersion}
+VersionInfoVersion={#SigningVersion}
+#endif
+
 #ifdef Arm64
 [Messages]
 ; Setup shows this when the processor isn't allowed, and on ARM64 that only happens on an
@@ -60,6 +70,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "{#BinDir}\{#AppExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\PRIVACY.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\NOTICE"; DestDir: "{app}"; Flags: ignoreversion
 ; Settings › App icon's icons, where every user can read them, for the shortcuts below.
@@ -96,6 +107,49 @@ Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchProgram,{#AppName}}"; Flags
 const
   // Settings › App icon's icons but Classic, as named in appicon.rs (a test checks).
   IconVariants = ',official,smilering,gear,wave,vinyl,lyrics,duet,kawarp,fluent,';
+
+var
+  PrivacyPage: TWizardPage;
+  PrivacyLimit: TNewCheckBox;
+
+// SignPath's conditions require the privacy policy to be shown during installation
+// and an option to disable the automatic features that talk to online services.
+procedure InitializeWizard();
+var
+  Policy: TNewMemo;
+begin
+  PrivacyPage := CreateCustomPage(wpLicense, 'Privacy and online features',
+    'soniv connects to online services for music, lyrics and updates. Review the summary and choose whether to limit automatic online features.');
+  Policy := TNewMemo.Create(PrivacyPage);
+  Policy.Parent := PrivacyPage.Surface;
+  Policy.SetBounds(0, 0, PrivacyPage.SurfaceWidth, PrivacyPage.SurfaceHeight - 60);
+  Policy.ReadOnly := True;
+  Policy.ScrollBars := ssVertical;
+  Policy.Text :=
+    'soniv has no accounts of its own and collects nothing about you.' + #13#10 + #13#10 +
+    'For the features you use, it contacts YouTube Music and Google (browsing, playback, sign-in), lyric services (Better Lyrics, Unison, LRCLib, Google Translate), SponsorBlock and GitHub (updates), plus optional services you connect yourself such as Last.fm, ListenBrainz, Spotify, Discord and AirPlay speakers.' + #13#10 + #13#10 +
+    'The full policy is in PRIVACY.md in the install folder and online at https://github.com/mhafizhibrahim/dengerin-web/blob/main/PRIVACY.md. soniv sends no analytics, telemetry or crash reports.' + #13#10 + #13#10 +
+    'Checking "Limit automatic online features" turns off automatic update checks, theme marketplace checks, online lyrics lookups and SponsorBlock. Playing or searching for music still contacts YouTube Music when you ask for it. To allow those features later, delete privacy-opt-out.txt in the soniv data folder.';
+
+  PrivacyLimit := TNewCheckBox.Create(PrivacyPage);
+  PrivacyLimit.Parent := PrivacyPage.Surface;
+  PrivacyLimit.SetBounds(0, PrivacyPage.SurfaceHeight - 48, PrivacyPage.SurfaceWidth, 40);
+  PrivacyLimit.Caption := 'Limit automatic online features';
+end;
+
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Dir, Marker: String;
+begin
+  if (CurStep <> ssPostInstall) or (PrivacyLimit = nil) or not PrivacyLimit.Checked then
+    Exit;
+  Dir := ExpandConstant('{userappdata}\soniv\data');
+  if not ForceDirectories(Dir) then
+    Exit;
+  Marker := Dir + '\privacy-opt-out.txt';
+  if not SaveStringToFile(Marker, 'limit-automatic-online-features' + #13#10, False) then
+    Log('Could not write privacy opt-out marker: ' + Marker);
+end;
 
 // The icon for the app's shortcuts: the one picked in Settings › App icon (the app saves its
 // name in its data folder) when it's one of IconVariants and in {app}\icons, else the exe's

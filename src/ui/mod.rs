@@ -1593,7 +1593,7 @@ impl App {
             audio_cache_gb,
             listening_on,
             listening,
-            local_network: get("local_network").is_some_and(|v| v == "1"),
+            local_network: !crate::network_limited() && get("local_network").is_some_and(|v| v == "1"),
             backup_prompt: BackupPrompt::default(),
             reveal_backup_setting: false,
             backup_setting_highlight_until: 0.0,
@@ -1634,7 +1634,7 @@ impl App {
             language,
             updater: None,
             storage: Default::default(),
-            auto_update: get("auto_update").is_none_or(|v| v == "1"),
+            auto_update: !crate::network_limited() && get("auto_update").is_none_or(|v| v == "1"),
             update_nightly: crate::update::launch_nightly(
                 get("update_channel").as_deref(),
                 get("last_version").as_deref(),
@@ -1745,7 +1745,7 @@ impl App {
             artist_column: artist_column(get("artist_column").as_deref()),
             hide_covers: get("hide_covers").is_some_and(|v| v == "1"),
             time_left: get("time_left").is_some_and(|v| v == "1"),
-            sponsorblock: get("sponsorblock").is_some_and(|v| v == "1"),
+            sponsorblock: !crate::network_limited() && get("sponsorblock").is_some_and(|v| v == "1"),
             gapless: get("gapless").is_none_or(|v| v == "1"),
             crossfade: get("crossfade").is_some_and(|v| v == "1"),
             handoff: false,
@@ -3451,7 +3451,9 @@ impl App {
         storage.set_string("audio_cache", b(self.audio_cache));
         storage.set_string("listening_history", b(self.listening_on));
         storage.set_string("audio_cache_gb", self.audio_cache_gb.to_string());
-        storage.set_string("local_network", b(self.local_network));
+        if !crate::network_limited() {
+            storage.set_string("local_network", b(self.local_network));
+        }
         storage.set_string("play_songs", b(self.play_songs));
         storage.set_string("show_video", b(self.show_video));
         storage.set_string("video_quality", self.video_quality.to_string());
@@ -3489,7 +3491,9 @@ impl App {
         storage.set_string("pinned_b", pb.map(|d| d.key()).unwrap_or_default());
         storage.set_string("pinned_b_name", pb_name.unwrap_or_default());
         storage.set_string("language", self.language.clone().unwrap_or_default());
-        storage.set_string("auto_update", b(self.auto_update));
+        if !crate::network_limited() {
+            storage.set_string("auto_update", b(self.auto_update));
+        }
         storage.set_string("update_channel", if self.update_nightly { "nightly" } else { "stable" }.to_owned());
         // eframe has just saved the window's geometry. Minimized or in the tray that's
         // 0×0 at -32000, which would reopen as a speck: keep the last real one instead.
@@ -3572,7 +3576,9 @@ impl App {
         storage.set_string("artist_column", b(self.artist_column));
         storage.set_string("hide_covers", b(self.hide_covers));
         storage.set_string("time_left", b(self.time_left));
-        storage.set_string("sponsorblock", b(self.sponsorblock));
+        if !crate::network_limited() {
+            storage.set_string("sponsorblock", b(self.sponsorblock));
+        }
         storage.set_string("download_liked", b(self.download_liked));
         storage.set_string("keep_downloaded_playlists", b(self.keep_downloaded_playlists));
         storage.set_string("kept_cleanup", b(crate::downloads::cleanup()));

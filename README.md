@@ -130,7 +130,7 @@ Windows downloads are `soniv-setup-<version>.exe` (installer) and `soniv-portabl
 
 Update checks use GitHub's API, which allows 60 requests an hour without a token, shared by everyone on your IP address. Behind a busy VPN, proxy or shared network, that can run out. If Settings says GitHub is limiting update checks, create a [personal access token](https://github.com/settings/personal-access-tokens/new) (it needs no permissions; public repositories only) and set it as the `YTM_GITHUB_TOKEN` environment variable. soniv sends it only to `api.github.com`.
 
-soniv collects nothing about you; see [Privacy](PRIVACY.md) for every service it talks to and why.
+soniv collects nothing about you; see [Privacy](PRIVACY.md) for every service it talks to and why. Windows releases are code signed through SignPath Foundation; see the [Code signing policy](docs/code-signing-policy.md).
 
 <details open>
 <summary><b>Windows</b></summary>

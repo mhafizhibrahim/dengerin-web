@@ -116,9 +116,18 @@ jobs:
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
 
+      # Release builds get numeric PE version info in the setup exe, which SignPath's
+      # artifact configuration checks. Nightly versions are not numeric.
       - name: Build installer
+        env:
+          SIGNING_VERSION: ${{ github.ref_type == 'tag' && needs.prepare.outputs.nightly == '' && env.VERSION || '' }}
         run: |
-          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q ${{ matrix.iscc }} "/DAppVersion=$env:VERSION" installer\soniv.iss
+          $isccArgs = @('/Q')
+          if ($env:SIGNING_VERSION) { $isccArgs += "/DSigningVersion=$env:SIGNING_VERSION" }
+          if ('${{ matrix.iscc }}') { $isccArgs += '${{ matrix.iscc }}' }
+          $isccArgs += "/DAppVersion=$env:VERSION"
+          $isccArgs += 'installer\soniv.iss'
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" @isccArgs
           if ($LASTEXITCODE) { exit 1 }
 
       # The portable zip: the exe, the marker that makes it portable, README and LICENSE.
@@ -277,12 +286,101 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  # Signs a stable release's Windows files through SignPath Foundation. Signing needs manual
+  # approval in SignPath, so nightlies stay unsigned. The attach job only takes Windows files
+  # from here: an unsigned build can never be published to a stable release.
+  sign-windows:
+    if: >-
+      !cancelled() && github.ref_type == 'tag' && needs.prepare.outputs.nightly == '' &&
+      needs.windows.result == 'success'
+    needs: [prepare, windows]
+    runs-on: windows-latest
+    timeout-minutes: 180
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/download-artifact@v5
+        with:
+          path: unsigned
+          merge-multiple: true
+
+      # SignPath's GitHub connector downloads this artifact as a zip and passes it to the
+      # windows-release artifact configuration, which expects the four files at its root.
+      - name: Upload unsigned Windows files
+        id: upload
+        uses: actions/upload-artifact@v5
+        with:
+          name: windows-unsigned
+          path: |
+            unsigned/soniv-setup-${{ env.VERSION }}.exe
+            unsigned/soniv-setup-${{ env.VERSION }}-arm64.exe
+            unsigned/soniv-portable-${{ env.VERSION }}.zip
+            unsigned/soniv-portable-${{ env.VERSION }}-arm64.zip
+          if-no-files-found: error
+          retention-days: 1
+
+      - name: Sign with SignPath
+        uses: signpath/github-action-submit-signing-request@v3
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG }}
+          artifact-configuration-slug: windows-release
+          github-artifact-id: ${{ steps.upload.outputs.artifact-id }}
+          wait-for-completion: true
+          wait-for-completion-timeout-in-seconds: 7200
+          output-artifact-directory: signed
+          parameters: |
+            version: "${{ needs.prepare.outputs.version }}"
+
+      # Stop here unless both installers and both portable executables carry a valid
+      # SignPath Foundation Authenticode signature.
+      - name: Verify signatures
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $check = {
+            param($Path)
+            $sig = Get-AuthenticodeSignature -FilePath $Path
+            if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notlike '*SignPath Foundation*') {
+              throw "Invalid signature on $Path : $($sig.Status) / $($sig.SignerCertificate.Subject)"
+            }
+            Write-Host "Verified $Path : $($sig.SignerCertificate.Subject)"
+          }
+          foreach ($suffix in @('', '-arm64')) {
+            & $check "signed\soniv-setup-$env:VERSION$suffix.exe"
+            $zip = "signed\soniv-portable-$env:VERSION$suffix.zip"
+            $dir = Join-Path $PWD ("extract$suffix")
+            [System.IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path $zip), $dir)
+            & $check (Join-Path $dir 'soniv.exe')
+          }
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: signed-windows-x64
+          path: |
+            signed/soniv-setup-${{ env.VERSION }}.exe
+            signed/soniv-portable-${{ env.VERSION }}.zip
+          if-no-files-found: error
+          retention-days: 1
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: signed-windows-arm64
+          path: |
+            signed/soniv-setup-${{ env.VERSION }}-arm64.exe
+            signed/soniv-portable-${{ env.VERSION }}-arm64.zip
+          if-no-files-found: error
+          retention-days: 1
+
   # Waits for the Arch package, but goes ahead without it if it failed.
   attach:
     if: >-
       !cancelled() && github.ref_type == 'tag' && needs.prepare.outputs.nightly == '' &&
-      needs.windows.result == 'success' && needs.linux.result == 'success'
-    needs: [prepare, windows, linux, arch]
+      needs.windows.result == 'success' && needs.linux.result == 'success' &&
+      needs.sign-windows.result == 'success'
+    needs: [prepare, windows, linux, arch, sign-windows]
     runs-on: ubuntu-latest
     steps:
       # Only for the script below: the token isn't left in the checkout.
@@ -290,10 +388,26 @@ jobs:
         with:
           persist-credentials: false
 
+      # Only the signed Windows files and the Linux/Arch packages are attached; the
+      # unsigned Windows artifacts are never fetched here.
       - uses: actions/download-artifact@v5
         with:
+          name: signed-windows-x64
           path: files
-          merge-multiple: true
+      - uses: actions/download-artifact@v5
+        with:
+          name: signed-windows-arm64
+          path: files
+      - uses: actions/download-artifact@v5
+        with:
+          name: linux
+          path: files
+      - uses: actions/download-artifact@v5
+        id: arch-files
+        continue-on-error: true
+        with:
+          name: arch
+          path: files
 
       # Each file under the app's name and its old one, which copies from before the rename
       # update from; stops here if one is missing that the release can't do without.

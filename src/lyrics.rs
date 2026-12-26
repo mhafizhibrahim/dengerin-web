@@ -567,6 +567,9 @@ impl Client {
             self.remember(q.video_id, netease_on, &set);
             return Ok(set);
         }
+        if crate::network_limited() {
+            return Ok(LyricsSet::default());
+        }
         log::info!("lyrics cache: miss for {}", q.video_id);
         let netease = async {
             if netease_on { self.fetch_netease(q).await } else { Ok(vec![]) }

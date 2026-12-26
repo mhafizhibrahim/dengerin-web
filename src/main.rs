@@ -155,6 +155,7 @@ fn main() -> eframe::Result {
         return Ok(());
     }
     init_logging();
+    init_network_limited();
     settle_window_system();
     trim_heap_periodically();
     update::clean_portable();
@@ -666,9 +667,26 @@ pub fn data_dir() -> std::path::PathBuf {
     directories::ProjectDirs::from("", "", "soniv").expect("no home directory").data_dir().to_path_buf()
 }
 
+// The installer's "Limit automatic online features" option writes this file into the data
+// folder; YTM_NO_NETWORK does the same for other installs. Both turn off automatic requests
+// to online services while leaving playback and search available when the user asks for them.
+static NETWORK_LIMITED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+fn privacy_opt_out(dir: &std::path::Path, env_set: bool) -> bool {
+    env_set || dir.join("privacy-opt-out.txt").exists()
+}
+
+pub fn init_network_limited() {
+    let _ = NETWORK_LIMITED.set(privacy_opt_out(&data_dir(), std::env::var_os("YTM_NO_NETWORK").is_some()));
+}
+
+pub fn network_limited() -> bool {
+    NETWORK_LIMITED.get().copied().unwrap_or(false)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{keep_last_log, saved_on, should_show_startup_dialog, startup_error_description, use_x11};
+    use super::{keep_last_log, privacy_opt_out, saved_on, should_show_startup_dialog, startup_error_description, use_x11};
     use std::path::Path;
 
     #[test]
@@ -695,6 +713,18 @@ mod tests {
         assert!(should_show_startup_dialog(false, true));
         assert!(!should_show_startup_dialog(true, true));
         assert!(!should_show_startup_dialog(false, false));
+    }
+
+    #[test]
+    fn privacy_opt_out_follows_the_marker_file_or_env() {
+        let dir = std::env::temp_dir().join(format!("ytm-privacy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!privacy_opt_out(&dir, false));
+        assert!(privacy_opt_out(&dir, true));
+        std::fs::write(dir.join("privacy-opt-out.txt"), "limit-automatic-online-features\n").unwrap();
+        assert!(privacy_opt_out(&dir, false));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

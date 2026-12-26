@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Paste into SignPath as Artifact Configuration "windows-release" (see docs/code-signing-policy.md). -->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file path="soniv-setup-${version}.exe"
+             product-name="soniv" product-version="${version}" file-version="${version}">
+      <authenticode-sign/>
+    </pe-file>
+    <pe-file path="soniv-setup-${version}-arm64.exe"
+             product-name="soniv" product-version="${version}" file-version="${version}">
+      <authenticode-sign/>
+    </pe-file>
+    <zip-file path="soniv-portable-${version}.zip">
+      <pe-file path="soniv.exe"
+               product-name="soniv" product-version="${version}" file-version="${version}">
+        <authenticode-sign/>
+      </pe-file>
+    </zip-file>
+    <zip-file path="soniv-portable-${version}-arm64.zip">
+      <pe-file path="soniv.exe"
+               product-name="soniv" product-version="${version}" file-version="${version}">
+        <authenticode-sign/>
+      </pe-file>
+    </zip-file>
+  </zip-file>
+</artifact-configuration>
