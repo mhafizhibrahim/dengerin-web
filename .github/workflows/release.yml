@@ -116,8 +116,8 @@ jobs:
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
 
-      # Release builds get numeric PE version info in the setup exe, which SignPath's
-      # artifact configuration checks. Nightly versions are not numeric.
+      # Release builds get numeric PE version info in the setup exe, which the release
+      # workflow checks before submitting to SignPath. Nightly versions are not numeric.
       - name: Build installer
         env:
           SIGNING_VERSION: ${{ github.ref_type == 'tag' && needs.prepare.outputs.nightly == '' && env.VERSION || '' }}
@@ -304,18 +304,51 @@ jobs:
           path: unsigned
           merge-multiple: true
 
-      # SignPath's GitHub connector downloads this artifact as a zip and passes it to the
-      # windows-release artifact configuration, which expects the four files at its root.
+      # The free SignPath subscription has no ${version} parameters, so the four files are
+      # copied to fixed names before submission. SignPath's GitHub connector downloads this
+      # artifact as a zip and passes it to the windows-release artifact configuration, which
+      # expects the four files at its root.
+      - name: Prepare canonical names and check PE metadata
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          New-Item -ItemType Directory -Force canonical | Out-Null
+          $copies = @(
+            @("unsigned\soniv-setup-$($env:VERSION).exe",          'canonical\soniv-setup.exe'),
+            @("unsigned\soniv-setup-$($env:VERSION)-arm64.exe",    'canonical\soniv-setup-arm64.exe'),
+            @("unsigned\soniv-portable-$($env:VERSION).zip",       'canonical\soniv-portable.zip'),
+            @("unsigned\soniv-portable-$($env:VERSION)-arm64.zip", 'canonical\soniv-portable-arm64.zip')
+          )
+          foreach ($pair in $copies) {
+            Copy-Item $pair[0] $pair[1]
+          }
+          $check = {
+            param($Path)
+            $vi = (Get-Item $Path).VersionInfo
+            $fileVersion = $vi.FileVersion
+            if ($vi.ProductName -ne 'soniv' -or $vi.ProductVersion -ne $env:VERSION -or ($fileVersion -ne $env:VERSION -and $fileVersion -ne "$($env:VERSION).0")) {
+              throw "Unexpected PE metadata on $Path : $($vi.ProductName) / $($vi.ProductVersion) / $fileVersion (expected soniv / $env:VERSION)"
+            }
+            Write-Host "Metadata ok: $Path : $($vi.ProductName) / $($vi.ProductVersion) / $fileVersion"
+          }
+          & $check 'canonical\soniv-setup.exe'
+          & $check 'canonical\soniv-setup-arm64.exe'
+          foreach ($suffix in @('', '-arm64')) {
+            $dir = Join-Path $PWD ("unsigned-check$suffix")
+            [System.IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path "canonical\soniv-portable$suffix.zip"), $dir)
+            & $check (Join-Path $dir 'soniv.exe')
+          }
+
       - name: Upload unsigned Windows files
         id: upload
         uses: actions/upload-artifact@v5
         with:
           name: windows-unsigned
           path: |
-            unsigned/soniv-setup-${{ env.VERSION }}.exe
-            unsigned/soniv-setup-${{ env.VERSION }}-arm64.exe
-            unsigned/soniv-portable-${{ env.VERSION }}.zip
-            unsigned/soniv-portable-${{ env.VERSION }}-arm64.zip
+            canonical/soniv-setup.exe
+            canonical/soniv-setup-arm64.exe
+            canonical/soniv-portable.zip
+            canonical/soniv-portable-arm64.zip
           if-no-files-found: error
           retention-days: 1
 
@@ -331,11 +364,9 @@ jobs:
           wait-for-completion: true
           wait-for-completion-timeout-in-seconds: 7200
           output-artifact-directory: signed
-          parameters: |
-            version: "${{ needs.prepare.outputs.version }}"
 
       # Stop here unless both installers and both portable executables carry a valid
-      # SignPath Foundation Authenticode signature.
+      # SignPath Foundation Authenticode signature and the expected PE version info.
       - name: Verify signatures
         run: |
           $ErrorActionPreference = 'Stop'
@@ -346,14 +377,23 @@ jobs:
             if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notlike '*SignPath Foundation*') {
               throw "Invalid signature on $Path : $($sig.Status) / $($sig.SignerCertificate.Subject)"
             }
-            Write-Host "Verified $Path : $($sig.SignerCertificate.Subject)"
+            $vi = (Get-Item $Path).VersionInfo
+            $fileVersion = $vi.FileVersion
+            if ($vi.ProductName -ne 'soniv' -or $vi.ProductVersion -ne $env:VERSION -or ($fileVersion -ne $env:VERSION -and $fileVersion -ne "$($env:VERSION).0")) {
+              throw "Unexpected PE metadata on $Path : $($vi.ProductName) / $($vi.ProductVersion) / $fileVersion"
+            }
+            Write-Host "Verified $Path : $($sig.SignerCertificate.Subject) / $($vi.ProductVersion)"
           }
           foreach ($suffix in @('', '-arm64')) {
-            & $check "signed\soniv-setup-$env:VERSION$suffix.exe"
-            $zip = "signed\soniv-portable-$env:VERSION$suffix.zip"
+            $setup = "signed\soniv-setup$suffix.exe"
+            & $check $setup
+            $zip = "signed\soniv-portable$suffix.zip"
             $dir = Join-Path $PWD ("extract$suffix")
             [System.IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path $zip), $dir)
             & $check (Join-Path $dir 'soniv.exe')
+            # Restore the versioned release names expected by release-files.sh.
+            Move-Item -Force $setup "signed\soniv-setup-$($env:VERSION)$suffix.exe"
+            Move-Item -Force $zip "signed\soniv-portable-$($env:VERSION)$suffix.zip"
           }
 
       - uses: actions/upload-artifact@v5

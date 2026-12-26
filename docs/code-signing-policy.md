@@ -11,7 +11,7 @@ The signed files are:
 - `soniv-setup-<version>.exe` and `soniv-setup-<version>-arm64.exe` (the installers)
 - `soniv.exe` inside `soniv-portable-<version>.zip` and `soniv-portable-<version>-arm64.zip`
 
-The [artifact configuration](../.github/signpath/windows-release.xml) enforces that every signed binary has `ProductName=soniv` and `ProductVersion`/`FileVersion` equal to the release version. The release workflow verifies each signed file's Authenticode signature before attaching it to the release; an unsigned Windows build is never published to a stable release.
+The [artifact configuration](../.github/signpath/windows-release.xml) restricts `ProductName=soniv` on every signed binary. The release workflow checks `ProductVersion`/`FileVersion` against the release version before submission and verifies each signed file's Authenticode signature and SignPath Foundation publisher before attaching it to the release; an unsigned Windows build is never published to a stable release.
 
 ## Roles
 
